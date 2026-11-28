@@ -1,8 +1,8 @@
 class_name Backdrop
 extends Node3D
-## The world's borders, beyond the playable map (out to ±EXTENT m): a high snowy range closes the north, wooded
-## hills run east and west, and to the south dark volcanic lowlands rise into four volcanoes — the largest one
-## smoking, with lava glowing in its gullies at night.
+## The world's borders, beyond the playable map (out to ±EXTENT m): a high snowy range closes the north.
+## East, west and south stay low — the horizon there is open country, not a wall of peaks. The ash plume
+## rises from the crater near Varkai.
 ## The relief is baked offline with hydraulic erosion (tools/gen_backdrop.py → assets/textures/backdrop): height
 ## above the map's edge, water flow, sediment, normals and AO. At start-up a worker thread turns it into one mesh
 ## (40 m cells near the map, coarser further out) standing on the terrain's edge heights, plus an absolute-height
@@ -15,19 +15,11 @@ const INNER := 4200.0  # = ForestWorld.HALF: the terrain mesh covers everything 
 const HMAX := 6000.0   # gen_backdrop.py HMAX: 16-bit height range
 const HM_PATH := "res://assets/textures/backdrop/T_Backdrop_HM.png"
 const N_PATH := "res://assets/textures/backdrop/T_Backdrop_N.png"
-## [x, z, height, radius, crater radius, smoke]  (south = +z) — keep in sync with gen_backdrop.py
-const VOLCANOES := [
-	[1350.0, 7500.0, 2700.0, 3900.0, 380.0, 1.0],
-	[-2250.0, 6000.0, 1800.0, 2700.0, 240.0, 0.25],
-	[4650.0, 5700.0, 1350.0, 2300.0, 200.0, 0.0],
-	[-5550.0, 5300.0, 1100.0, 2000.0, 170.0, 0.0],
-]
-
 var world: ForestWorld
 var _mesh_inst: MeshInstance3D
 var _material: ShaderMaterial
-var _smoke: Array[ShaderMaterial] = []
-var _plumes: Array[MeshInstance3D] = []
+var _column: CPUParticles3D
+var _smoke: ShaderMaterial
 var _task := -1
 var _abort := false
 var _n := 0
@@ -58,46 +50,52 @@ func build(w: ForestWorld) -> void:
 	_material.set_shader_parameter("map_half", INNER)
 	if world._terrain_mat:
 		_material.set_shader_parameter("rock_tex", world._terrain_mat.get_shader_parameter("albedo_tex"))
-	for v: Array in VOLCANOES:
-		if float(v[5]) <= 0.0:
-			continue
-		var m := ShaderMaterial.new()
-		m.shader = preload("res://world/shaders/volcano_smoke.gdshader")
-		m.set_shader_parameter("noise_tex", noise)
-		m.set_shader_parameter("strength", float(v[5]))
-		m.set_shader_parameter("height", 2600.0 * float(v[5]) + 600.0)
-		m.set_shader_parameter("width_base", 120.0 + 260.0 * float(v[5]))
-		m.set_shader_parameter("width_top", 500.0 + 1300.0 * float(v[5]))
-		_smoke.append(m)
-		var plume := MeshInstance3D.new()
-		plume.mesh = _plume_mesh()
-		plume.material_override = m
-		plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		plume.custom_aabb = AABB(Vector3(-4000, -100, -4000), Vector3(8000, 6000, 8000))
-		plume.name = "VolcanoSmoke"
-		plume.visible = false  # placed once the heights are in
-		plume.set_meta("volcano", v)
-		add_child(plume)
-		_plumes.append(plume)
+	var vent := ForestWorld.VOLCANO
+	_smoke = ShaderMaterial.new()
+	_smoke.shader = preload("res://world/shaders/volcano_smoke.gdshader")
+	_smoke.set_shader_parameter("noise_tex", noise)
+	_column = CPUParticles3D.new()
+	_column.name = "VolcanoSmoke"
+	_column.amount = 54
+	_column.lifetime = 18.0
+	_column.preprocess = 18.0
+	_column.position = world.ground_point(vent.x, vent.y)
+	_column.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	_column.emission_sphere_radius = 7.0
+	_column.direction = Vector3.UP
+	_column.spread = 9.0
+	_column.initial_velocity_min = 13.0
+	_column.initial_velocity_max = 18.0
+	_column.gravity = Vector3(0.4, 0.12, 0.2)
+	_column.angle_min = -180.0
+	_column.angle_max = 180.0
+	_column.angular_velocity_min = -6.0
+	_column.angular_velocity_max = 6.0
+	var growth := Curve.new()
+	growth.add_point(Vector2(0.0, 0.22))
+	growth.add_point(Vector2(0.5, 0.63))
+	growth.add_point(Vector2(1.0, 1.0))
+	_column.scale_amount_curve = growth
+	_column.scale_amount_min = 72.0
+	_column.scale_amount_max = 115.0
+	var ash := Gradient.new()
+	ash.set_color(0, Color(0.24, 0.20, 0.18, 0.6))
+	ash.add_point(0.3, Color(0.30, 0.29, 0.28, 0.76))
+	ash.add_point(0.75, Color(0.48, 0.47, 0.46, 0.42))
+	ash.set_color(ash.get_point_count() - 1, Color(0.58, 0.58, 0.59, 0.0))
+	_column.color_ramp = ash
+	var quad := QuadMesh.new()
+	quad.material = _smoke
+	_column.mesh = quad
+	_column.draw_order = CPUParticles3D.DRAW_ORDER_VIEW_DEPTH
+	_column.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_column)
 	var img := hm.get_image()
 	if img.is_compressed():
 		img.decompress()
 	img.clear_mipmaps()
 	img.convert(Image.FORMAT_RGBA8)
 	_task = WorkerThreadPool.add_task(_compute.bind(img), false, "Backdrop")
-
-
-static func _plume_mesh() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rows := 24
-	for i in rows:
-		var t0 := float(i) / rows
-		var t1 := float(i + 1) / rows
-		for q: Vector2 in [Vector2(0, t0), Vector2(1, t0), Vector2(1, t1), Vector2(0, t0), Vector2(1, t1), Vector2(0, t1)]:
-			st.set_uv(q)
-			st.add_vertex(Vector3(q.x - 0.5, q.y, 0.0))
-	return st.commit()
 
 
 ## Grid coordinates along one axis: 40 m steps out to FINE_TO, then growing steps out to EXTENT.
@@ -142,12 +140,17 @@ func _edge(x: float, z: float) -> float:
 func _masks(x: float, z: float) -> Color:
 	var cheb := maxf(absf(x), absf(z))
 	var nz := -z / maxf(cheb, 1.0)
-	var crater := 0.0
-	for v: Array in VOLCANOES:
-		var d := Vector2(x - float(v[0]), z - float(v[1])).length()
-		var cr := float(v[4])
-		crater = maxf(crater, 1.0 - smoothstep(cr * 0.6, cr * 4.0, d))
-	return Color(smoothstep(0.45, 0.95, nz), smoothstep(0.45, 0.95, -nz), crater, 1.0)
+	return Color(smoothstep(0.45, 0.95, nz), smoothstep(0.45, 0.95, -nz), 0.0, 1.0)
+
+
+## How much of the baked border relief stays. The northern arc keeps its range; every other horizon
+## drops to a low rise so peaks are not the skyline from every camp.
+func _range_keep(x: float, z: float) -> float:
+	var cheb := maxf(absf(x), absf(z))
+	if cheb <= INNER:
+		return 1.0
+	var nz := -z / maxf(cheb, 1.0)
+	return lerpf(0.035, 1.0, smoothstep(0.25, 0.78, nz))
 
 
 func _compute(img: Image) -> void:
@@ -175,13 +178,15 @@ func _compute(img: Image) -> void:
 		var z := -EXTENT + 2.0 * EXTENT * iz / (_n - 1)
 		for ix in _n:
 			var x := -EXTENT + 2.0 * EXTENT * ix / (_n - 1)
+			var rise := _bake[iz * _n + ix]
 			var e := 60.0
 			if absf(x) > INNER or absf(z) > INNER:
 				if absf(z) >= absf(x):
 					e = en[ix] if z < 0.0 else es[ix]
 				else:
 					e = ew[iz] if x < 0.0 else ee[iz]
-			abs_h[iz * _n + ix] = _bake[iz * _n + ix] + e
+				rise *= _range_keep(x, z)
+			abs_h[iz * _n + ix] = rise + e
 	if _abort:
 		return
 	var ax := _axis()
@@ -201,7 +206,7 @@ func _compute(img: Image) -> void:
 			if cheb <= INNER:  # the overlap ring under the terrain's edge, tucked a little lower inward
 				y = world._terrain_height(x, z) - 25.0 * smoothstep(0.0, 60.0, INNER - cheb)
 			else:
-				y = _edge(x, z) + _bake_at(x, z)
+				y = _edge(x, z) + _bake_at(x, z) * _range_keep(x, z)
 			verts[iz * n + ix] = Vector3(x, y, z)
 			cols[iz * n + ix] = _masks(x, z)
 	var normals := PackedVector3Array()
@@ -249,13 +254,15 @@ func _finish(arrays: Array, abs_h: PackedFloat32Array) -> void:
 	_mesh_inst.material_override = _material
 	_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_mesh_inst)
-	for p in _plumes:
-		var v: Array = p.get_meta("volcano")
-		p.position = Vector3(float(v[0]), _edge(float(v[0]), float(v[1])) + _bake_at(float(v[0]), float(v[1])) - 60.0, float(v[1]))
-		p.visible = true
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_process_work(delta)
+	PerfMonitor.add_usec(&"backdrop", int(Time.get_ticks_usec() - t0))
+
+
+func _process_work(_delta: float) -> void:
 	if world == null or _material == null or world.day_night == null:
 		return
 	var dn := world.day_night
@@ -264,24 +271,19 @@ func _process(_delta: float) -> void:
 	var haze_col: Color = env.fog_light_color
 	var dens := env.fog_density * 0.65
 	var far_dens := clampf(env.fog_density * 0.22, 0.00004, 0.00012)
-	var glow := lerpf(4.0, 0.2, day)
 	_material.set_shader_parameter("haze_color", haze_col)
 	_material.set_shader_parameter("haze_density", dens)
 	_material.set_shader_parameter("haze_far_density", far_dens)
 	_material.set_shader_parameter("haze_energy", lerpf(0.25, 1.0, day))
-	_material.set_shader_parameter("lava_glow", glow)
 	_material.set_shader_parameter("sun_dir", dn.sun.global_transform.basis.z)
 	var h := dn.time_hours
 	var morning := clampf(1.0 - absf(h - 7.0) / 3.0, 0.0, 1.0)
 	_material.set_shader_parameter("mist", 0.18 + 0.35 * morning)
 	var light := (dn.sun.light_color * clampf(dn.sun.light_energy * 0.5, 0.0, 1.0)).lerp(Color(0.12, 0.14, 0.2), 1.0 - day)
 	var wd := world.weather.wind_dir.normalized() if world.weather else Vector2(0.8, 0.6)
-	for m in _smoke:
-		m.set_shader_parameter("haze_color", haze_col * lerpf(0.25, 1.0, day))
-		m.set_shader_parameter("haze_density", far_dens)
-		m.set_shader_parameter("lava_glow", glow)
-		m.set_shader_parameter("light", light)
-		m.set_shader_parameter("drift", wd * 1400.0)
+	_smoke.set_shader_parameter("ash_light", light)
+	var wind := wd * (0.25 + world.weather.wind if world.weather else 0.45)
+	_column.gravity = Vector3(wind.x, 0.12, wind.y)
 
 
 func _exit_tree() -> void:

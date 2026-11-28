@@ -1,7 +1,21 @@
 class_name Campfire
 extends StaticBody3D
 ## Placed campfire: fuel, ignition by friction (hold), warmth, light, cooking, crafting station.
-## Visuals are PLACEHOLDER graybox primitives + CPU particles.
+## Behaviour is a state machine (FireState) stepped a few times a second; the look, light and sound are a
+## FireFX (world/fire), which eases toward what the state asks for.
+##
+##   EXTINGUISHED  cold; fuel may be laid ready
+##   IGNITING      caught: grows over IGNITE_TIME to its burning level
+##   BURNING_LOW / NORMAL / HIGH   by the fuel left, one step lower in the rain or with wet wood
+##   DYING         out of fuel or drowned by rain: the flames sink over DYING_TIME
+##   EMBERS        no flames: the coals stay hot (warmth, cooking, they keep animals off) for EMBER_TIME,
+##                 faster in the rain; fuel added on live coals catches again by itself
+##
+## Rain (Weather.rain_at, so roofs and shelters keep it off): burns the fuel faster, lowers the fire, wets the
+## wood (more smoke, duller flames) and, heavy and for long enough, drowns an exposed fire.
+## Eternal (tended) camp fires in the settlements never run out or drown.
+
+enum FireState { EXTINGUISHED, IGNITING, BURNING_LOW, BURNING_NORMAL, BURNING_HIGH, DYING, EMBERS }
 
 const MAX_FUEL := 1200.0
 const IGNITE_HOLD := 4.0
@@ -10,23 +24,54 @@ const WARM_RADIUS := 4.0
 const WARM_FALLOFF := 8.5
 const STATION_RADIUS := 3.5
 const COOK_SLOTS := 3
+## Seconds a freshly lit fire takes to reach its burning level, and a dying one to lose its flames.
+const IGNITE_TIME := 6.0
+const DYING_TIME := 10.0
+## How long the coals stay hot after the flames (simulated seconds, dry weather).
+const EMBER_TIME := 900.0
+## Fuel (seconds of burning) above which the fire burns NORMAL / HIGH.
+const FUEL_NORMAL := 150.0
+const FUEL_HIGH := 700.0
+## Heavy rain (rain_at above DOUSE_RAIN) on an exposed fire for this long puts it out (scaled by how heavy).
+const DOUSE_RAIN := 0.7
+const DOUSE_TIME := 150.0
+## Standing in the fire: damage per second at full flame (cause "burn").
+const BURN_DPS := 6.0
+const BURN_RADIUS := 0.55
+## Logic step (seconds): fuel, rain and state are updated this often, not every frame.
+const TICK := 0.25
+## Warmth / flame strength per state (the warmth of the coals fades with ember_heat).
+const HEAT := {FireState.EXTINGUISHED: 0.0, FireState.IGNITING: 0.6, FireState.BURNING_LOW: 0.65,
+	FireState.BURNING_NORMAL: 1.0, FireState.BURNING_HIGH: 1.2, FireState.DYING: 0.5, FireState.EMBERS: 0.4}
+const FLAME := {FireState.EXTINGUISHED: 0.0, FireState.IGNITING: 0.8, FireState.BURNING_LOW: 0.45,
+	FireState.BURNING_NORMAL: 0.85, FireState.BURNING_HIGH: 1.25, FireState.DYING: 0.0, FireState.EMBERS: 0.0}
 
 var structure_type: StringName = &"campfire"
+## Look of the fire (FireFX.PRESETS): campfire, kiln, ceremonial... and its size.
+@export var fx_preset: StringName = &"campfire"
+@export var fx_size := 1.0
+## Profiling: the fire without its light.
+var fx_light_off := false
 var structure_id := ""
 var fuel := 0.0
+## True while there are flames to light, cook and warm by (IGNITING .. BURNING_HIGH).
 var lit := false
 ## Faction camp fires are tended by their people: they never run out.
 var eternal := false
 var cooking: Array = []  # [{id: StringName, t: float}]
+var state: FireState = FireState.EXTINGUISHED
+var state_time := 0.0
+## Heat left in the coals (0..1).
+var ember_heat := 0.0
+## Wetness of the wood (0..1).
+var wetness := 0.0
+var _douse := 0.0
+var _rain := 0.0
+var _tick := 0.0
+var _burn_t := 0.0
 
-var _light: OmniLight3D
-var _flames: CPUParticles3D
-var _logs: Array[MeshInstance3D] = []
+var fx: FireFX
 var _food_root: Node3D
-var _flicker_t := 0.0
-var _crackle: AudioStreamPlayer3D
-## A tall plume of smoke from a lit fire: how you spot your camp from across the valley.
-var _smoke: CPUParticles3D
 
 
 func _ready() -> void:
@@ -44,36 +89,19 @@ func _build() -> void:
 	var pit := AssetLib.instance(AssetLib.PROPS[&"fire_pit"])
 	pit.scale = Vector3.ONE * 0.85
 	add_child(pit)
-	for i in 4:
-		var lg := Graybox.part_mat(self, Graybox.cylinder(0.045, 0.06, 0.75, 7), Graybox.tex("Log", Color.WHITE, 2.0).duplicate(),
-			Vector3(0, 0.16, 0), Vector3(62, 45.0 * i + 10.0, 0))
-		_logs.append(lg)
-	_light = OmniLight3D.new()
-	_light.light_color = Color(1.0, 0.62, 0.3)
-	_light.omni_range = 11.0
-	_light.light_energy = 2.2
-	_light.shadow_enabled = true
-	_light.position = Vector3(0, 0.7, 0)
-	# Far fires stop lighting (and casting point shadows: 6 extra scene renders each) — the plume and the
-	# flames still show where they are.
-	_light.distance_fade_enabled = true
-	_light.distance_fade_begin = 110.0
-	_light.distance_fade_length = 30.0
-	_light.distance_fade_shadow = 45.0
-	add_child(_light)
-	_flames = make_flames()
-	add_child(_flames)
-	_smoke = _make_smoke()
-	add_child(_smoke)
+	fx = FireFX.new()
+	fx.name = "Fire"
+	fx.preset = fx_preset
+	fx.size = fx_size
+	fx.light_enabled = not fx_light_off
+	add_child(fx)
 	_food_root = Node3D.new()
 	_food_root.position = Vector3(0, 0.35, 0)
 	add_child(_food_root)
-	_crackle = Sfx.make_loop_3d(&"fire_loop", 2.0)
-	_crackle.position = Vector3(0, 0.4, 0)
-	add_child(_crackle)
 	Graybox.add_shape(self, Graybox.cyl_shape(0.7, 0.4), Vector3(0, 0.2, 0))
 
 
+## The old particle flames, kept for the opening cinematic's beacon fires.
 static func make_flames() -> CPUParticles3D:
 	var flames := CPUParticles3D.new()
 	flames.amount = 70
@@ -121,52 +149,190 @@ static func make_flames() -> CPUParticles3D:
 	return flames
 
 
+# ---------------------------------------------------------------- simulation
+
 func _process(delta: float) -> void:
-	if lit:
-		_burn(delta)
-		_flicker_t += delta * 9.0
-		_light.light_energy = 2.0 + sin(_flicker_t) * 0.18 + sin(_flicker_t * 2.3) * 0.12
-		var w: Weather = get_tree().get_first_node_in_group("weather") as Weather
-		var wind := w.wind_dir * (0.25 + w.wind * 0.6) if w else Vector2(0.2, 0.1)
-		_smoke.gravity = Vector3(wind.x, 0.35, wind.y)  # the plume leans downwind
+	_tick += delta
+	if _tick < TICK:
+		return
+	var dt := _tick
+	_tick = 0.0
+	_step(dt)
+	_burn_check(dt)
 
 
+## Time skip (sleep, far away): stepped in chunks so states, rain and coals play out in order.
 func simulate(seconds: float) -> void:
-	if lit:
-		_burn(seconds)
+	var left := seconds
+	while left > 0.0:
+		var dt := minf(left, 10.0)
+		_step(dt)
+		left -= dt
+		if state == FireState.EXTINGUISHED and fuel <= 0.0 and cooking.is_empty():
+			break
+
+
+func _weather() -> Weather:
+	return get_tree().get_first_node_in_group("weather") as Weather if is_inside_tree() else null
 
 
 func _rain_factor() -> float:
-	var w := get_tree().get_first_node_in_group("weather") as Weather if is_inside_tree() else null
-	return 1.0 + 3.0 * w.rain_at(global_position) if w else 1.0
+	return 1.0 + 3.0 * _rain
 
 
-func _burn(dt: float) -> void:
+func _step(dt: float) -> void:
+	var w := _weather()
+	_rain = w.rain_at(global_position + Vector3(0, 0.5, 0)) if w else 0.0
+	state_time += dt
 	if eternal:
-		for c: Dictionary in cooking:
-			c.t = float(c.t) + dt
+		_step_eternal(dt)
 		return
-	var burn := minf(dt * _rain_factor(), fuel)
-	fuel -= burn
-	for c: Dictionary in cooking:
-		c.t = float(c.t) + burn / _rain_factor()
-	if fuel <= 0.0:
-		fuel = 0.0
-		lit = false
+	var flames := state in [FireState.IGNITING, FireState.BURNING_LOW, FireState.BURNING_NORMAL, FireState.BURNING_HIGH]
+	# rain wets the wood, a burning fire dries it
+	if _rain > 0.0:
+		wetness = minf(wetness + _rain * dt / 90.0, 1.0)  # a downpour soaks faster than the fire dries it
+	if flames:
+		wetness = maxf(wetness - dt / 200.0 * HEAT[state], 0.0)
+	if flames:
+		var burn := minf(dt * _rain_factor(), fuel)
+		fuel -= burn
+		_cook(burn / _rain_factor() * clampf(HEAT[state], 0.8, 1.2))
+		ember_heat = minf(ember_heat + dt / 60.0, 1.0)
+		# drowned: heavy rain on an exposed fire long enough, sooner when the wood is soaked
+		if _rain >= DOUSE_RAIN:
+			_douse += dt * _rain * (1.0 + wetness)
+		else:
+			_douse = maxf(_douse - dt * 0.5, 0.0)
+		if fuel <= 0.0:
+			fuel = 0.0
+			_set_state(FireState.DYING)
+		elif _douse >= DOUSE_TIME:
+			_douse = 0.0
+			_set_state(FireState.DYING)
+		elif state == FireState.IGNITING:
+			if state_time >= IGNITE_TIME:
+				_set_state(_burning_level())
+		elif state != _burning_level():
+			_set_state(_burning_level())
+	match state:
+		FireState.DYING:
+			if state_time >= DYING_TIME:
+				_set_state(FireState.EMBERS if ember_heat > 0.05 else FireState.EXTINGUISHED)
+		FireState.EMBERS:
+			_cook(dt * 0.6 * ember_heat)
+			ember_heat = maxf(ember_heat - dt / EMBER_TIME * (1.0 + 6.0 * _rain), 0.0)
+			if fuel > 0.0 and ember_heat > 0.15 and _rain < DOUSE_RAIN:
+				_set_state(FireState.IGNITING)  # fuel on live coals catches by itself
+			elif ember_heat <= 0.0:
+				_set_state(FireState.EXTINGUISHED)
+		FireState.EXTINGUISHED:
+			ember_heat = 0.0
+	_push_fx()
+
+
+func _step_eternal(dt: float) -> void:
+	_cook(dt)
+	fuel = MAX_FUEL
+	ember_heat = 1.0
+	wetness = 0.0
+	var want := FireState.BURNING_NORMAL if _rain < 0.5 else FireState.BURNING_LOW
+	if state != want and not (state == FireState.IGNITING and state_time < IGNITE_TIME):
+		_set_state(want)
+	_push_fx()
+
+
+func _burning_level() -> FireState:
+	var level := FireState.BURNING_LOW
+	if fuel > FUEL_HIGH:
+		level = FireState.BURNING_HIGH
+	elif fuel > FUEL_NORMAL:
+		level = FireState.BURNING_NORMAL
+	# rain on it or wet wood: a step lower
+	if (_rain > 0.3 or wetness > 0.5) and level != FireState.BURNING_LOW:
+		level = (level - 1) as FireState
+	return level
+
+
+func _set_state(s: FireState) -> void:
+	if s == state:
+		return
+	state = s
+	state_time = 0.0
+	var was_lit := lit
+	lit = s in [FireState.IGNITING, FireState.BURNING_LOW, FireState.BURNING_NORMAL, FireState.BURNING_HIGH]
+	if was_lit != lit:
 		_refresh()
 
+
+func _cook(seconds: float) -> void:
+	for c: Dictionary in cooking:
+		c.t = float(c.t) + seconds
+
+
+## Flames, coals, rain and wetness to the look (FireFX eases toward them).
+func _push_fx() -> void:
+	if fx == null:
+		return
+	var flame: float = FLAME[state]
+	if state == FireState.IGNITING:
+		flame = lerpf(0.15, FLAME[_burning_level()], clampf(state_time / IGNITE_TIME, 0.0, 1.0))
+	fx.target_intensity = flame * (1.0 - wetness * 0.25)
+	fx.ember_heat = ember_heat if state != FireState.EXTINGUISHED else 0.0
+	fx.wetness = wetness
+	fx.steam = _rain if (lit or ember_heat > 0.1) else 0.0
+	fx.char_amount = clampf(0.25 + (1.0 - fuel / MAX_FUEL) * 0.75, 0.0, 1.0) if fuel > 0.0 or ember_heat > 0.0 else 0.25
+	fx.logs_shown = clampi(ceili(fuel / MAX_FUEL * 4.0 + 0.5), 1, 4) if fuel > 0.0 else (2 if ember_heat > 0.2 else 0)
+
+
+## Standing in the flames burns.
+func _burn_check(dt: float) -> void:
+	if not lit:
+		return
+	var p := get_tree().get_first_node_in_group("player") as Node3D if is_inside_tree() else null
+	if p == null or not is_instance_valid(p) or bool(p.get("dead")):
+		return
+	var d := p.global_position - global_position
+	if Vector2(d.x, d.z).length() > BURN_RADIUS or d.y > 1.2 or d.y < -0.5:
+		_burn_t = 0.0
+		return
+	_burn_t += dt
+	var dmg: float = BURN_DPS * dt * HEAT[state]
+	p.stats.damage(dmg, &"burn")
+	if _burn_t >= dt:  # the first moment in it
+		Sfx.play(&"hurt", null, -4.0)
+		if p.has_method("shake"):
+			p.shake(0.25)
+
+
+# ---------------------------------------------------------------- queries
 
 func is_lit() -> bool:
 	return lit
 
 
+## Heat output now (0 cold .. 1.2 roaring): flames by state, then the coals as they cool.
+func heat() -> float:
+	if eternal:
+		return 1.0
+	match state:
+		FireState.IGNITING:
+			return lerpf(0.3, HEAT[_burning_level()], clampf(state_time / IGNITE_TIME, 0.0, 1.0))
+		FireState.DYING:
+			return lerpf(float(HEAT[FireState.BURNING_LOW]), 0.4 * ember_heat, clampf(state_time / DYING_TIME, 0.0, 1.0))
+		FireState.EMBERS:
+			return 0.4 * ember_heat
+	return HEAT[state]
+
+
 func warmth_at(pos: Vector3) -> float:
-	if not lit:
+	var h := heat()
+	if h <= 0.0:
 		return 0.0
 	var d := pos.distance_to(global_position)
-	if d <= WARM_RADIUS:
-		return WARMTH
-	return WARMTH * (1.0 - smoothstep(WARM_RADIUS, WARM_FALLOFF, d))
+	var reach := 0.6 + 0.4 * clampf(h, 0.0, 1.2)  # a bigger fire warms further out
+	if d <= WARM_RADIUS * reach:
+		return WARMTH * h
+	return WARMTH * h * (1.0 - smoothstep(WARM_RADIUS * reach, WARM_FALLOFF * reach, d))
 
 
 func get_display_name() -> String:
@@ -177,6 +343,8 @@ func get_status_text() -> String:
 	if lit:
 		var txt := Loc.t("STATUS_FIRE_LIT", {"m": ceili(fuel / 60.0 / _rain_factor())})
 		return txt + (Loc.t("STATUS_FIRE_RAIN") if _rain_factor() > 1.1 else "")
+	if state == FireState.EMBERS or state == FireState.DYING:
+		return Loc.t("STATUS_FIRE_EMBERS")
 	if fuel > 0.0:
 		return Loc.t("STATUS_FIRE_READY")
 	return Loc.t("STATUS_FIRE_EMPTY")
@@ -190,6 +358,11 @@ func _ready_index() -> int:
 	return -1
 
 
+## Cooking needs flames or hot coals.
+func _can_cook() -> bool:
+	return lit or (state == FireState.EMBERS and ember_heat > 0.25)
+
+
 func get_interactions(player: Node) -> Array:
 	var inv: Inventory = player.inventory
 	var opts: Array = []
@@ -200,7 +373,7 @@ func get_interactions(player: Node) -> Array:
 		fuel_opt = {"text": Loc.t("ACT_ADD_FUEL", {"item": fd.display_name()}), "hold": 0.0, "enabled": true}
 	var cook_slot := inv.find_slot(func(d: ItemData) -> bool: return d.is_cookable())
 	var cook_opt := {}
-	if lit and cook_slot >= 0 and cooking.size() < COOK_SLOTS:
+	if _can_cook() and cook_slot >= 0 and cooking.size() < COOK_SLOTS:
 		var cd := inv.get_slot(cook_slot).get_data()
 		cook_opt = {"text": Loc.t("ACT_COOK", {"item": cd.display_name()}), "hold": 0.0, "enabled": true}
 
@@ -215,13 +388,17 @@ func get_interactions(player: Node) -> Array:
 			opts.append(_with(fuel_opt, &"alt_interact", &"fuel"))
 		return opts
 	if not lit:
-		if fuel > 0.0:
+		if fuel > 0.0 and state != FireState.EMBERS:
 			opts.append({"action": &"interact", "text": Loc.t("ACT_IGNITE"), "hold": IGNITE_HOLD,
 				"enabled": true, "op": &"ignite"})
 			if not fuel_opt.is_empty():
 				opts.append(_with(fuel_opt, &"alt_interact", &"fuel"))
 		elif not fuel_opt.is_empty():
 			opts.append(_with(fuel_opt, &"interact", &"fuel"))
+			if not cook_opt.is_empty():
+				opts.append(_with(cook_opt, &"alt_interact", &"cook"))
+		elif not cook_opt.is_empty():
+			opts.append(_with(cook_opt, &"interact", &"cook"))
 		else:
 			opts.append({"action": &"interact", "text": Loc.t("NEED_FUEL"), "hold": 0.0, "enabled": false})
 		return opts
@@ -271,35 +448,37 @@ func perform_interaction(player: Node, action: StringName) -> void:
 	_refresh()
 
 
+## Fuel laid on in the rain goes on wet (smokes, burns lower until it dries).
 func add_fuel(seconds: float) -> void:
+	var before := fuel
 	fuel = minf(fuel + seconds, MAX_FUEL)
+	if _rain > 0.1 and fuel > before:
+		wetness = clampf(wetness + 0.25 * _rain * (fuel - before) / maxf(fuel, 1.0) * 4.0, 0.0, 1.0)
+	if state == FireState.DYING and fuel > 0.0:
+		_set_state(FireState.IGNITING)
 	_refresh()
 
 
 func ignite() -> bool:
 	if fuel <= 0.0:
 		return false
-	lit = true
+	if not lit:
+		_set_state(FireState.IGNITING)
 	_refresh()
 	return true
 
 
+## Put out at once (water, scripted events): no flames, the coals left to cool.
+func extinguish() -> void:
+	if lit or state == FireState.DYING:
+		_set_state(FireState.DYING)
+	_push_fx()
+
+
 func _refresh() -> void:
-	if _light == null:
+	if fx == null:
 		return
-	_light.visible = lit
-	if _crackle and _crackle.is_inside_tree() and _crackle.playing != lit:
-		if lit:
-			_crackle.play(randf() * _crackle.stream.get_length() if _crackle.stream else 0.0)
-		else:
-			_crackle.stop()
-	_flames.emitting = lit
-	_flames.visible = lit
-	_smoke.emitting = lit
-	var log_col := Color.WHITE if fuel > 0.0 else Color(0.18, 0.17, 0.16)
-	for l in _logs:
-		(l.material_override as StandardMaterial3D).albedo_color = log_col
-		l.visible = fuel > 0.0 or not lit
+	_push_fx()
 	for c in _food_root.get_children():
 		c.queue_free()
 	for i in cooking.size():
@@ -319,55 +498,35 @@ func save_state() -> Dictionary:
 	var c: Array = []
 	for e: Dictionary in cooking:
 		c.append({"id": String(e.id), "t": e.t})
-	return {"fuel": fuel, "lit": lit, "cooking": c, "eternal": eternal}
+	return {"fuel": fuel, "lit": lit, "cooking": c, "eternal": eternal, "state": int(state),
+		"ember_heat": ember_heat, "wetness": wetness}
 
 
 func load_state(d: Dictionary) -> void:
 	fuel = float(d.get("fuel", 0.0))
 	eternal = bool(d.get("eternal", false))
-	lit = bool(d.get("lit", false)) and fuel > 0.0
+	ember_heat = float(d.get("ember_heat", 0.0))
+	wetness = float(d.get("wetness", 0.0))
+	var s := FireState.EXTINGUISHED
+	if d.has("state"):
+		s = clampi(int(d.state), 0, FireState.size() - 1) as FireState
+	elif bool(d.get("lit", false)):
+		s = FireState.BURNING_NORMAL  # saves from before the state machine
+	if s in [FireState.IGNITING, FireState.BURNING_LOW, FireState.BURNING_NORMAL, FireState.BURNING_HIGH] and fuel <= 0.0:
+		s = FireState.EMBERS if ember_heat > 0.05 else FireState.EXTINGUISHED
+	if eternal:
+		s = FireState.BURNING_NORMAL
+	if d.has("lit") and not bool(d.lit) and s in [FireState.IGNITING, FireState.BURNING_LOW, FireState.BURNING_NORMAL, FireState.BURNING_HIGH]:
+		s = FireState.EXTINGUISHED  # an explicit lit = false (scripted) wins
+	state = s
+	state_time = IGNITE_TIME
+	lit = s in [FireState.IGNITING, FireState.BURNING_LOW, FireState.BURNING_NORMAL, FireState.BURNING_HIGH]
+	if lit:
+		ember_heat = maxf(ember_heat, 0.8)
 	cooking.clear()
 	for e: Dictionary in d.get("cooking", []):
 		if ItemDB.get_item(StringName(str(e.id))):
 			cooking.append({"id": StringName(str(e.id)), "t": float(e.get("t", 0.0))})
 	_refresh()
-
-
-func _make_smoke() -> CPUParticles3D:
-	var p := CPUParticles3D.new()
-	p.amount = 110
-	p.lifetime = 16.0
-	p.preprocess = 8.0
-	p.position = Vector3(0, 0.6, 0)
-	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	p.emission_sphere_radius = 0.15
-	p.direction = Vector3.UP
-	p.spread = 8.0
-	p.initial_velocity_min = 0.4
-	p.initial_velocity_max = 0.7
-	p.damping_min = 0.05
-	p.damping_max = 0.1
-	p.gravity = Vector3(0.2, 0.35, 0.1)
-	p.angular_velocity_min = -12.0
-	p.angular_velocity_max = 12.0
-	var grow := Curve.new()
-	grow.add_point(Vector2(0.0, 0.15))
-	grow.add_point(Vector2(1.0, 1.0))
-	p.scale_amount_curve = grow
-	p.scale_amount_min = 3.0
-	p.scale_amount_max = 4.5
-	var fade := Gradient.new()
-	fade.set_color(0, Color(0.2, 0.19, 0.18, 0.0))
-	fade.add_point(0.06, Color(0.24, 0.23, 0.22, 0.55))
-	fade.add_point(0.5, Color(0.34, 0.33, 0.32, 0.3))
-	fade.set_color(fade.get_point_count() - 1, Color(0.45, 0.45, 0.45, 0.0))
-	p.color_ramp = fade
-	# Own soft quad: unlike the shared dust quad it keeps particle scale, so puffs grow into a plume.
-	var quad := QuadMesh.new()
-	quad.size = Vector2(2.2, 2.2)
-	var m := (TreeNode._puff_quad(1.0).material as StandardMaterial3D).duplicate() as StandardMaterial3D
-	m.billboard_keep_scale = true
-	quad.material = m
-	p.mesh = quad
-	p.emitting = false
-	return p
+	if fx:
+		fx.intensity = fx.target_intensity  # a loaded fire is already burning, not catching

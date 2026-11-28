@@ -273,8 +273,13 @@ func test_all_species_have_models_clips_and_coats() -> void:
 
 func test_mammoth_defends_itself() -> void:
 	var s: GameSession = await _boot()
+	# The lit camp fire warms the spawn. A mammoth will not threaten someone standing in it,
+	# so the encounter happens out in the open, clear of that fire.
+	var clear := s.player.global_position + Vector3(-40, 0, -16)
+	s.player.global_position = s.world.ground_point(clear.x, clear.z) + Vector3.UP * 0.2
 	var m := _spawn(s, &"mammoth", Vector3(0, 0, -6))
 	await tree.physics_frame
+	s.player.global_position = m.global_position + Vector3(0, 0, 6)
 	m.awareness = 1.0
 	m._set_state(Animal.State.ALERT)
 	m._think_defensive(0.1, s.player, 1.0)
@@ -349,9 +354,44 @@ func test_habitat_and_wildness_rules() -> void:
 	var north: Vector2 = ForestWorld.REGIONS[&"tundra"]
 	check(w.habitat_ok(&"deer", camp.x, camp.y + 40.0), "deer live near the coastal camp")
 	check(not w.habitat_ok(&"wolf", camp.x, camp.y + 40.0), "wolves keep away from the start clearing")
-	check(w.habitat_ok(&"wolf", aruun.x, aruun.y - 90.0), "wolves roam the wilder parts of Aruun")
+	var wolf_home: Array = Wildlife.range_table()["wolf"][1]["at"]
+	check(w.habitat_ok(&"wolf", float(wolf_home[0]), float(wolf_home[1])), "the Aruun pack lives on its marked ground")
 	check(not w.habitat_ok(&"mammoth", aruun.x, aruun.y), "mammoths don't live in the Aruun forest")
-	check(w.habitat_ok(&"mammoth", north.x, north.y), "mammoths live on the northeastern tundra")
+	var mammoth_home: Array = Wildlife.range_table()["mammoth"][0]["at"]
+	check(w.habitat_ok(&"mammoth", float(mammoth_home[0]), float(mammoth_home[1])), "mammoths live on their northern plain")
+	check(not w.habitat_ok(&"mammoth", north.x, north.y), "the tundra peak itself is not a mammoth ground")
+	await _teardown(s)
+
+
+func test_dangerous_animals_keep_to_their_grounds() -> void:
+	var s: GameSession = await _boot()
+	var w := s.world.wildlife
+	var camp := ForestWorld.SPAWN
+	for species: String in Wildlife.range_table():
+		for entry in Wildlife.range_table()[species]:
+			var home: Dictionary = entry
+			var at: Array = home["at"]
+			var x := float(at[0])
+			var z := float(at[1])
+			check(w.habitat_ok(StringName(species), x, z), "%s lives at %s" % [species, home["id"]])
+			check(w._good_spot(x, z), "%s ground is walkable" % home["id"])
+			check(Vector2(x, z).distance_to(camp) > 400.0, "%s is not in the start clearing" % home["id"])
+	w.enabled = true
+	for i in 8:
+		w.balance()
+	var dangerous := 0
+	for a in w.living():
+		if Wildlife.is_dangerous(a.def):
+			dangerous += 1
+	check(dangerous == 0, "standing at camp does not raise a dangerous animal (%d)" % dangerous)
+	var den: Array = Wildlife.range_table()["wolf"][0]["at"]
+	s.player.global_position = s.world.ground_point(float(den[0]), float(den[1])) + Vector3.UP * 0.2
+	w.balance()
+	var wolves := w.living(&"wolf")
+	check(wolves.size() >= 2, "the coastal pack is home when you reach its ground (%d)" % wolves.size())
+	for wolf in wolves:
+		var d := Vector2(wolf.global_position.x, wolf.global_position.z).distance_to(Vector2(float(den[0]), float(den[1])))
+		check(d <= float(Wildlife.range_table()["wolf"][0]["radius"]) + 8.0, "the pack stands on its ground (%.0f m)" % d)
 	await _teardown(s)
 
 
@@ -416,6 +456,20 @@ func test_bow_needs_arrows_and_a_real_draw() -> void:
 	p._release_draw()
 	check(p.inventory.count_of(&"arrow") == 1, "a barely drawn string is let down without shooting")
 	check(not p.drawing and not p.aiming, "draw state cleared")
+	var bow := p._hand_visual
+	var arrow := p._nocked
+	p.inventory.add_item(&"spear", 1)
+	p._begin_draw()
+	p._tick_draw(Player.BOW_DRAW_TIME * 0.5)
+	p.equip_id(&"spear")
+	check(not bow.visible and not p.drawing and not p.aiming, "switching away releases the drawn bow")
+	p.equip_id(&"bow")
+	p._place_bow(0.016)
+	check(p._hand_visual == bow and p._nocked == arrow, "re-equipping reuses the bow and its nocked arrow")
+	check(arrow.visible and arrow.position.is_equal_approx(HandModels.NOCK), "the carried arrow is back at rest")
+	p.inventory.remove_item(&"arrow", 1)
+	p._place_bow(0.016)
+	check(not arrow.visible and p._nocked == null, "the last arrow disappears when ammo runs out")
 	await _teardown(s)
 
 

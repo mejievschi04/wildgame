@@ -44,8 +44,12 @@ static func build(id: StringName, tier: int = 0, seed: int = 0) -> Node3D:
 		&"gable": stages = _gable(m, rng)
 		&"fence": stages = _fence(m, rng)
 		&"palisade": stages = _palisade(m, rng)
-		&"lean_to": stages = _lean_to(m, rng)
 		&"garden_bed": stages = _garden_bed(m, rng)
+		&"snare": stages = _snare(m)
+		&"spike_trap": stages = _spike_trap(m, rng)
+		&"hut", &"house", &"longhouse", &"canopy":
+			_dwelling_model(root, id)
+			return root
 		&"drying_rack":
 			stages = _drying_rack(m, rng)
 			var dry := Node3D.new()
@@ -398,23 +402,40 @@ static func _palisade(m: Acc, rng: RandomNumberGenerator) -> int:
 	return 2
 
 
-static func _lean_to(m: Acc, rng: RandomNumberGenerator) -> int:
-	# Stage 0: forked posts + ridge pole.  Stage 1: sloping poles.  Stage 2: thatch courses.
-	for sx in [-1.4, 1.4]:
-		m.pole(0, m_post(), Vector3(sx, -0.2, -0.6), Vector3(sx, 2.02, -0.6), 0.075, 0.065, 7)
-		m.pole(0, m_post(), Vector3(sx, 1.85, -0.6), Vector3(sx + signf(sx) * 0.08, 2.12, -0.62), 0.04, 0.035, 5)
-	m.pole(0, m_log(), Vector3(-1.62, 1.97, -0.62), Vector3(1.62, 1.97, -0.62), 0.07, 0.065, 8)
-	var low := Vector3(0, -0.05, 0.9)
-	var high := Vector3(0, 2.15, -0.85)
-	for i in 6:
-		var x := -1.35 + i * 0.54
-		m.pole(1, m_post(), low + Vector3(x, 0, 0), high + Vector3(x + rng.randf_range(-0.03, 0.03), 0, 0), 0.055, 0.045, 6)
-	var dir := (high - low).normalized()
-	var nrm := Vector3(1, 0, 0).cross(dir).normalized()
-	if nrm.y < 0.0:
-		nrm = -nrm
-	_thatch(m, 2, low + dir * 0.05, dir, nrm, 1.58, (high - low).length() - 0.05, 6, 0.05, rng)
-	return 3
+static func _dwelling_model(root: Node3D, id: StringName) -> void:
+	var kind := "Hut"
+	match String(id):
+		"house": kind = "House"
+		"longhouse": kind = "Hall"
+		"canopy": kind = "Canopy"
+	var stage := Node3D.new()
+	stage.name = "Stage0"
+	root.add_child(stage)
+	stage.add_child(AssetLib.instance("res://assets/models/buildings/SM_Bld_Player_%s.gltf" % kind))
+	if kind != "Canopy":
+		BuildingInterior.add(stage, "Player_" + kind)
+	root.set_meta("stages", 1)
+
+
+static func _snare(m: Acc) -> int:
+	for side in [-1.0, 1.0]:
+		m.pole(0, m_stake(), Vector3(side * 0.32, -0.2, 0), Vector3(side * 0.32, 0.16, 0), 0.028, 0.02, 5)
+	m.pole(0, m_weave(), Vector3(-0.32, 0.12, 0), Vector3(0.32, 0.12, 0), 0.012, 0.012, 4)
+	for i in 10:
+		var a := TAU * i / 10.0
+		var b := TAU * (i + 1) / 10.0
+		m.pole(0, m_leather(), Vector3(cos(a) * 0.22, 0.05, sin(a) * 0.22), Vector3(cos(b) * 0.22, 0.05, sin(b) * 0.22), 0.01, 0.01, 4)
+	return 1
+
+
+static func _spike_trap(m: Acc, rng: RandomNumberGenerator) -> int:
+	for i in 7:
+		var x := -0.6 + i * 0.2
+		var lean := rng.randf_range(-0.08, 0.08)
+		m.pole(0, m_log(), Vector3(x, -0.25, lean), Vector3(x + lean, 0.55, -lean), 0.045, 0.012, 6)
+	for z in [-0.35, 0.35]:
+		m.pole(0, m_stake(), Vector3(-0.7, -0.05, z), Vector3(0.7, -0.05, z), 0.03, 0.025, 5)
+	return 1
 
 
 ## Thatch: overlapping courses laid from the eave up, each a straw mat with a shaggy fringe of uneven bundles

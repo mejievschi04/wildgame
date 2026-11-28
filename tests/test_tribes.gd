@@ -30,7 +30,7 @@ func _near(s: GameSession, npc: HumanNPC, dist: float) -> void:
 
 func test_camps_and_people_exist() -> void:
 	var s: GameSession = await _boot()
-	eq(s.world.camps.npcs.size(), 10, "3 + 4 + 3 people in three camps")
+	eq(s.world.camps.npcs.size(), 11, "ten camp residents and the coastal tower archer")
 	for f in ["hunters", "clan", "gatherers"]:
 		var fire: Campfire = s.world.structures_root.get_node("camp_%s_fire" % f)
 		check(fire and fire.lit and fire.eternal, "%s camp fire burns" % f)
@@ -38,6 +38,18 @@ func test_camps_and_people_exist() -> void:
 		s.world.camps.has_node("PlayerCampMarker/LookoutTower"), "the coastal camp has its own shelter and tower")
 	eq(s.world.factions.stance(&"clan"), &"wary", "clan starts wary")
 	eq(s.world.factions.stance(&"gatherers"), &"neutral", "gatherers start neutral")
+	var tower = s.world.camps.get_node("PlayerCampMarker/LookoutTower")
+	var archer: HumanNPC = s.world.camps.npcs["npc_coastal_archer"]
+	check(archer.tower_archer and is_instance_valid(archer._bow), "coastal guard carries a bow")
+	s.player.teleport_to(tower.to_global(tower.foot))
+	for endpoint: Vector3 in [tower.LANDING, tower.foot]:
+		tower.perform_interaction(s.player, &"interact")
+		check(not s.player.ladder_path.is_empty(), "ladder starts at either end")
+		for step in 240:
+			if s.player.ladder_path.is_empty():
+				break
+			s.player._physics_process(1.0 / 60.0)
+		check(s.player.global_position.distance_to(tower.to_global(endpoint)) < 0.1, "ladder reaches endpoint")
 	var hunter := _npc(s, "hunters")
 	check(hunter._anim.has_animation("combat/thrust"), "armed NPC receives the authored thrust")
 	var root_position := NodePath("Human_rig/Skeleton3D:Root")
@@ -91,7 +103,7 @@ func test_regional_bases_have_distinct_defenses_and_stream_guards() -> void:
 			camps._stream_regional_guards(center)
 			check((camps.npcs[first.npc_id] as HumanNPC).is_dead(), "guard stays dead after streaming")
 		camps._stream_regional_guards(Vector3.ZERO)
-	eq(guard_counts, [7, 8, 10, 10], "garrisons cover the keep and districts")
+	eq(guard_counts, [8, 9, 11, 11], "garrisons cover the keep, districts and tower")
 	eq(warning_times, [6.0, 4.0, 2.0, 2.0], "higher difficulty gives a shorter warning")
 	eq(w.get_piece("base_varkai_wall2").piece_id, &"palisade", "strongest base uses a palisade")
 	check(w.get_piece("base_aruun_wall2") == null, "the ruins have breachable outer defenses")

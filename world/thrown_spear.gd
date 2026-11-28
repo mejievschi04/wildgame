@@ -6,7 +6,9 @@ extends WorldPickup
 ## - it sinks into what it hits by speed, angle and material: deep in soil, less in wood, into flesh, never into
 ##   stone; it stays there quivering, and moves with what it is stuck in (an animal's bone, a falling tree);
 ## - glancing, slow or stone hits ricochet: it bounces off and tumbles as a rigid body (mass from the item data);
-## - water slows it hard; arrows can snap, spears wear.
+## - water slows it hard; arrows can snap, spears wear;
+## - arrows weathervane onto the flight line after leaving the string askew, spin on their fletching and drift a
+##   little in a crosswind; a hit while still side-on bites less.
 ## Arrows reuse it with their own damage, speed, drag and break chances (player.gd _release_draw).
 
 const BASE_DAMAGE := 48.0
@@ -17,6 +19,18 @@ const DEPTH := {&"soil": 0.32, &"wood": 0.09, &"flesh": 0.25}
 ## Restitution of the bounce off each material (the part of the normal speed that comes back).
 const BOUNCE := {&"stone": 0.3, &"soil": 0.08, &"wood": 0.15, &"flesh": 0.05}
 const WOBBLE_TIME := 0.9
+## Arrows weathervane: the fletching swings the shaft back onto the flight line like a damped spring, stiffer the
+## faster the air flows past. Off the string the shaft leaves a few degrees askew (the archer's paradox) and
+## fishtails for the first metres.
+const FLETCH_STIFF := 2600.0  # 1/s² at ref_speed
+const FLETCH_DAMP := 22.0     # 1/s
+const PARADOX := 0.06         # rad
+const SPIN := 25.0            # rad/s about the shaft (the fletching's twist)
+const WIND_SPEED := 6.0       # m/s of air at full weather wind
+## Arrow path to spear-shaft axis distance that counts as striking the wood (shaft and arrow radii).
+const SHAFT_HIT := 0.04
+## Spent arrows kept in the world; beyond this the oldest ones out of sight are cleared.
+const MAX_SPENT := 30
 
 var thrower: Node3D
 var flying := true
@@ -35,6 +49,11 @@ var stone_break_chance := 0.0
 var flight_wobble := 0.0
 
 var _vel := Vector3.ZERO
+var _fletched := false
+var _axis := Vector3.FORWARD   # where the shaft points (arrows: lags the velocity, see FLETCH_STIFF)
+var _axis_w := Vector3.ZERO
+var _roll := 0.0
+var _weather: Weather
 var _tip := 0.9  # body origin → tip, along +Z
 var _prev_tip := Vector3.ZERO
 var _age := 0.0
@@ -67,6 +86,15 @@ func launch(p_stack: ItemStack, from: Vector3, vel: Vector3, by: Node3D) -> void
 	if by is CollisionObject3D:
 		_exclude.append((by as CollisionObject3D).get_rid())
 	_vel = vel
+	_axis = vel.normalized() if vel.length() > 0.01 else Vector3.FORWARD
+	_fletched = stack.id == &"arrow"
+	if _fletched:
+		if absf(_axis.y) < 0.98:
+			_axis = _axis.rotated(Vector3.UP, PARADOX * randf_range(0.6, 1.0) * (1.0 if randf() < 0.5 else -1.0))
+		_roll = randf() * TAU
+		add_to_group(&"spent_arrow")
+		_trim_spent()
+	_weather = get_tree().get_first_node_in_group("weather") as Weather
 	global_position = from
 	_orient(1.0)
 	_prev_tip = from  # the first sweep starts at the hand, so nothing right in front is skipped
@@ -92,7 +120,8 @@ func _fly(delta: float) -> void:
 		return
 	var g := Vector3.DOWN * float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
 	var k := drag * (30.0 if _in_water else 1.0)
-	_vel += (g - _vel * _vel.length() * k) * delta
+	var air := _vel - _wind()  # drag works against the air, so a crosswind carries it a little
+	_vel += (g - air * air.length() * k) * delta
 	global_position += _vel * delta
 	_orient(delta)
 	var tip := global_position + _dir() * _tip
@@ -105,8 +134,18 @@ func _dir() -> Vector3:
 	return global_transform.basis.z.normalized()
 
 
+func _wind() -> Vector3:
+	if _in_water or _weather == null or not is_instance_valid(_weather):
+		return Vector3.ZERO
+	var w := _weather.wind_dir * _weather.wind * WIND_SPEED
+	return Vector3(w.x, 0.0, w.y)
+
+
 ## Point along the velocity (fletching and a forward balance keep it there), with a hurled spear's slow wobble.
 func _orient(delta: float) -> void:
+	if _fletched:
+		_orient_arrow(delta)
+		return
 	if _vel.length() < 0.5:
 		return
 	var f := _vel.normalized()
@@ -117,6 +156,26 @@ func _orient(delta: float) -> void:
 	var up := Vector3.UP if absf(f.y) < 0.98 else Vector3.FORWARD
 	var b := Basis.looking_at(-f, up)
 	global_transform.basis = b if delta >= 1.0 else global_transform.basis.orthonormalized().slerp(b, minf(delta * 30.0, 1.0))
+
+
+## The shaft swings toward the flight line (two half steps keep the stiff spring stable) and spins on itself.
+func _orient_arrow(delta: float) -> void:
+	if delta < 1.0:
+		var speed := _vel.length()
+		if speed > 0.5:
+			var f := _vel / speed
+			var q := clampf(speed / ref_speed, 0.2, 1.5)
+			var h := delta * 0.5
+			for i in 2:
+				_axis_w += _axis.cross(f) * FLETCH_STIFF * q * q * h
+				_axis_w -= _axis * _axis_w.dot(_axis)
+				_axis_w *= exp(-FLETCH_DAMP * h)
+				var w := _axis_w.length()
+				if w > 0.0001:
+					_axis = _axis.rotated(_axis_w / w, w * h).normalized()
+		_roll += SPIN * delta
+	var up := Vector3.UP if absf(_axis.y) < 0.98 else Vector3.FORWARD
+	global_transform.basis = Basis.looking_at(-_axis, up) * Basis(Vector3.BACK, _roll)
 
 
 func _sweep(a: Vector3, b: Vector3) -> void:
@@ -130,20 +189,68 @@ func _sweep(a: Vector3, b: Vector3) -> void:
 			_in_water = true
 			_vel *= 0.45
 			Sfx.play(&"step_water", w.position, -4.0)
+			var fx := get_tree().get_first_node_in_group("water_fx")
+			if fx and fx.has_method("disturb"):
+				fx.disturb(w.position, clampf(_vel.length() / 14.0, 0.3, 1.0))
 	var mask := 1 | 4 | Animal.LAYER_CREATURE  # 4: carcasses and corpses (pickups and bushes are flown through)
+	if thrower is Player and stack.get_data().has_tag(&"fish_strike"):
+		mask |= Player.CatchableFish.LAYER
 	if not (thrower != null and thrower.is_in_group("player")):
 		mask |= 2  # the player can be hit by what others throw
+	var shaft := _spear_in_the_way(a, b)
 	for i in 8:
 		var q := PhysicsRayQueryParameters3D.create(a, b, mask, _exclude)
 		var hit := space.intersect_ray(q)
+		if not shaft.is_empty() and (hit.is_empty() or a.distance_to(shaft[0]) < a.distance_to(hit.position)):
+			_glance_off_shaft(shaft[0], shaft[1])
+			return
 		if hit.is_empty():
 			return
 		var body := hit.collider as Node
+		if body is Player.CatchableFish and body.catch_fish(thrower):
+			flying = false
+			if not _wear_out(&"flesh"):
+				_release(_vel * 0.15, Vector3.ZERO)
+			return
 		if _passes_through(body):
 			_exclude.append(hit.rid)
 			continue
 		_impact(body, hit.position, hit.normal)
 		return
+
+
+## Where this step's path a→b strikes the shaft of a spear someone holds: [point, outward normal], or []. Only a
+## real strike on the wood counts; the rest of the body is open whatever the guard.
+func _spear_in_the_way(a: Vector3, b: Vector3) -> Array:
+	var best: Array = []
+	var best_d := INF
+	var reach := a.distance_to(b) + 3.5
+	for n: HumanNPC in get_tree().get_nodes_in_group("npc"):
+		if n == thrower or not n.visible or n.global_position.distance_to(a) > reach or _passes_through(n):
+			continue
+		var seg := n.spear_segment()
+		if seg.is_empty():
+			continue
+		var pts := Geometry3D.get_closest_points_between_segments(a, b, seg[0], seg[1])
+		var gap: Vector3 = pts[0] - pts[1]
+		if gap.length() > SHAFT_HIT:
+			continue
+		var d := a.distance_to(pts[0])
+		if d < best_d:
+			best_d = d
+			best = [pts[0], gap.normalized() if gap.length() > 0.001 else (a - b).normalized()]
+	return best
+
+
+## Struck the shaft: a knock of wood on wood and it glances away (or snaps).
+func _glance_off_shaft(point: Vector3, normal: Vector3) -> void:
+	flying = false
+	var speed := _vel.length()
+	var dir := _vel / maxf(speed, 0.001)
+	Sfx.play(&"stone_knock", point, -3.0, 0.2)
+	if _wear_out(&"wood"):
+		return
+	_ricochet(point, normal, dir, speed, &"wood")
 
 
 ## Flown through: people of the thrower's own band (the spear flies past them), and on the soft layer everything
@@ -171,7 +278,7 @@ func _impact(body: Node, point: Vector3, normal: Vector3) -> void:
 	if mat == &"flesh" and not _is_dead_body(body):
 		var dmg := base_damage * clampf(pow(speed / ref_speed, 1.5), 0.3, 1.3) * lerpf(0.6, 1.0, head_on)
 		if body is HumanNPC:
-			(body as HumanNPC).take_damage(dmg, thrower, point, data)
+			(body as HumanNPC).take_damage(dmg, thrower, point, data, false, true)
 		elif body is Animal:
 			(body as Animal).take_damage(dmg, thrower, point, data)
 		elif body.has_method("take_hit"):
@@ -192,9 +299,12 @@ func _impact(body: Node, point: Vector3, normal: Vector3) -> void:
 	var along := speed * head_on
 	if mat == &"flesh":
 		along = speed  # a creature's collider is a rough capsule: its normal says little, and flesh gives way
+	var shaft := _dir()
+	if _fletched:
+		along *= clampf(shaft.dot(dir), 0.0, 1.0)  # still fishtailing it strikes partly side-on
 	if DEPTH.has(mat) and along > stick_speed and (head_on > 0.3 or mat == &"flesh") and not body.is_in_group("player"):
 		var depth := float(DEPTH[mat]) * clampf(along / ref_speed, 0.25, 1.0)
-		_stick(body, point + dir * depth - dir * _tip, dir, point)
+		_stick(body, point + shaft * depth - shaft * _tip, shaft, point)
 	else:
 		_ricochet(point, normal, dir, speed, mat)
 
@@ -264,14 +374,27 @@ func _skeleton_of(body: Node) -> Skeleton3D:
 	return found[0] as Skeleton3D if not found.is_empty() else null
 
 
+## The bone whose length (parent joint → joint) passes closest to the point: an arrow in the thigh rides the thigh,
+## not whichever joint happens to be nearest.
 func _nearest_bone(skel: Skeleton3D, point: Vector3) -> int:
 	var best := -1
 	var best_d := INF
+	var xf := skel.global_transform
 	for i in skel.get_bone_count():
-		var d := (skel.global_transform * skel.get_bone_global_pose(i).origin).distance_squared_to(point)
+		if skel.get_bone_name(i).begins_with("ik_"):
+			continue
+		var o := xf * skel.get_bone_global_pose(i).origin
+		var bone := i
+		var d := o.distance_squared_to(point)
+		var p := skel.get_bone_parent(i)
+		if p >= 0 and not skel.get_bone_name(p).begins_with("ik_"):
+			var c := Geometry3D.get_closest_point_to_segment(point, xf * skel.get_bone_global_pose(p).origin, o)
+			if c.distance_squared_to(point) < d:
+				d = c.distance_squared_to(point)
+				bone = p
 		if d < best_d:
 			best_d = d
-			best = i
+			best = bone
 	return best
 
 
@@ -359,6 +482,22 @@ func _settle(delta: float) -> void:
 	_rest_t = _rest_t + delta if linear_velocity.length() < 0.2 and angular_velocity.length() < 0.5 else 0.0
 	if _rest_t > 1.0 or sleeping:
 		set_physics_process(false)
+
+
+## Over MAX_SPENT arrows: the oldest one lying or stuck out of the player's sight goes (never one in flight or in a
+## creature, which the player may still want back).
+func _trim_spent() -> void:
+	var spent := get_tree().get_nodes_in_group(&"spent_arrow")
+	if spent.size() <= MAX_SPENT:
+		return
+	var cam := get_viewport().get_camera_3d()
+	for a: ThrownSpear in spent:
+		if a == self or a.flying or (a._host != null and a._host_bone >= 0):
+			continue
+		if cam and a.global_position.distance_to(cam.global_position) < 25.0:
+			continue
+		a.queue_free()
+		return
 
 
 func _world() -> ForestWorld:

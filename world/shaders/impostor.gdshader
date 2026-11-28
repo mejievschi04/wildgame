@@ -12,12 +12,20 @@ uniform vec3 backlight_color : source_color = vec3(0.25, 0.3, 0.12);
 varying float v_y;
 varying float v_snow;
 
+global uniform float wind_strength;
+global uniform vec2 wind_direction;
+
 void vertex() {
 	v_y = clamp(VERTEX.y / height, 0.0, 1.0);
 	v_snow = taiga_at((MODEL_MATRIX * vec4(VERTEX, 1.0)).xz);
 	NORMAL = normalize(vec3(VERTEX.x, (VERTEX.y - height * 0.55) * 0.3, VERTEX.z) + NORMAL * 0.3);
 	if (distance(MODEL_MATRIX[3].xz, INV_VIEW_MATRIX[3].xz) < far_begin) {
 		VERTEX = vec3(0.0);
+	} else {
+		float bend = v_y * v_y;
+		float along = dot(MODEL_MATRIX[3].xz, wind_direction);
+		float gust = sin(TIME * 0.33 - along * 0.045);
+		VERTEX.xz += wind_direction * gust * wind_strength * 0.22 * bend;
 	}
 }
 

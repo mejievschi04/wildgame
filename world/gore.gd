@@ -72,6 +72,11 @@ static func decal(world: Node3D, pos: Vector3, size: float = 0.6) -> Decal:
 	d.rotation.y = randf() * TAU
 	d.add_to_group("blood")
 	_after(d, 900.0, d.queue_free)
+	var stains := world.get_tree().get_nodes_in_group("blood")
+	while stains.size() > 48:
+		var old := stains.pop_front() as Node
+		if old and old != d:
+			old.queue_free()
 	return d
 
 

@@ -259,7 +259,13 @@ func _trunk_profile() -> Array:
 	return prof
 
 
+func _ready() -> void:
+	set_physics_process(stage == Stage.FALLING or (stage == Stage.STANDING and _wobble > 0.0))
+
+
 func _refresh() -> void:
+	_set_simulating(regrow_seconds > 0.0 and stage in [Stage.FALLING, Stage.CLEARED])
+	set_physics_process(stage == Stage.FALLING or (stage == Stage.STANDING and _wobble > 0.0))
 	if _pivot == null:
 		return
 	_pivot.visible = stage != Stage.CLEARED
@@ -1085,12 +1091,22 @@ func on_hit(player: Node, item: ItemData) -> bool:
 	var p3 := player as Node3D
 	var point := _impact_point(player)
 	if stage == Stage.STANDING:
+		var on_me := _ray_hits_me(player)
 		if chop == 0:
+			# The notch opens exactly where the first blow bit: at its height, on the side it struck.
 			var away := global_position - p3.global_position
+			if on_me:
+				var side := to_local(point) - Vector3(_trunk_c.x, 0.0, _trunk_c.y)
+				away = -Vector3(side.x, 0.0, side.z)
 			away.y = 0.0
 			fall_dir = away.normalized() if away.length() > 0.01 else Vector3(0, 0, 1)
-			cut_h = clampf(point.y - global_position.y, 0.4, 1.3)
+			cut_h = clampf(point.y - global_position.y, CUT_MIN, CUT_MAX)
 			_apply_cut_height()
+		elif on_me and not _in_notch(point):
+			# Off the notch: the axe bites the bark right there (a fresh scar, chips from that spot) but the felling
+			# cut only deepens where it was started.
+			_glancing_blow(point)
+			return true
 		chop += 1
 		_wobble = 1.0
 		# Every blow lands in the notch: chips burst out of it, along the bark, toward the chopper.
@@ -1196,6 +1212,79 @@ func _impact_point(player: Node) -> Vector3:
 	return global_position + Vector3.UP * cut_h - fall_dir * 0.33
 
 
+## The felling cut starts where the first blow lands, anywhere from knee to chest height.
+const CUT_MIN := 0.3
+const CUT_MAX := 1.6
+## A later blow still lands in the notch this far below / above its flat floor, and within this angle round the trunk
+## of the notch's middle (degrees): an axe aimed at the notch counts, one on the far side or a metre up does not.
+const NOTCH_REACH_DOWN := 0.25
+const NOTCH_REACH_UP := 0.45
+const NOTCH_REACH_ANGLE := 70.0
+const MAX_SCARS := 10
+
+
+func _ray_hits_me(player: Node) -> bool:
+	var ray: RayCast3D = player.get("ray")
+	return ray != null and ray.is_colliding() and ray.get_collider() == self
+
+
+## Whether a blow at `point` (world) lands in the felling notch.
+func _in_notch(point: Vector3) -> bool:
+	var q := to_local(point)
+	if q.y < cut_h - NOTCH_REACH_DOWN or q.y > cut_h + notch_depth() * NOTCH_SLOPE + NOTCH_REACH_UP:
+		return false
+	var side := Vector3(q.x - _trunk_c.x, 0.0, q.z - _trunk_c.y)
+	if side.length() < 0.02:
+		return true
+	return side.normalized().dot(_toward()) >= cos(deg_to_rad(NOTCH_REACH_ANGLE))
+
+
+var _scars := 0
+var _notch_hint_shown := false
+
+
+## An axe blow off the notch: chips burst from the bark where it struck and leave a pale scar of fresh wood there;
+## the tree shudders a little. The felling cut is not deepened.
+func _glancing_blow(point: Vector3) -> void:
+	var q := to_local(point)
+	var side := Vector3(q.x - _trunk_c.x, 0.0, q.z - _trunk_c.y)
+	var out_local := side.normalized() if side.length() > 0.02 else _toward()
+	var out := (global_basis * out_local).normalized()
+	_chips(point, out, true)
+	_sawdust(point, out)
+	_drop_debris(out, 1)
+	_wobble = maxf(_wobble, 0.45)
+	Sfx.play(&"axe_chop", point, -2.0)
+	if _scars < MAX_SCARS and _pivot:
+		_scars += 1
+		_ensure_chip_assets()
+		var scar := MeshInstance3D.new()
+		scar.name = "Scar"
+		scar.mesh = _scar_mesh()
+		scar.material_override = _notch_material()
+		scar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_pivot.add_child(scar)
+		var r := _trunk_at(clampf(q.y, 0.05, height)).z
+		var at := Vector3(_trunk_c.x, q.y, _trunk_c.y) + out_local * (r * 0.97)
+		# a blade-wide sliver across the trunk, a little tilted like a real axe bite
+		var b := Basis.looking_at(-out_local, Vector3.UP).rotated(out_local, randf_range(-0.25, 0.25))
+		scar.transform = Transform3D(b, at - _pivot.position)
+	if not _notch_hint_shown:
+		_notch_hint_shown = true
+		Events.toast(Loc.t("HINT_HIT_NOTCH"), &"info")
+
+
+static var _scar_m: Mesh
+
+
+static func _scar_mesh() -> Mesh:
+	if _scar_m == null:
+		var m := BoxMesh.new()
+		m.size = Vector3(0.11, 0.025, 0.012)
+		_scar_m = m
+	return _scar_m
+
+
 ## Where an axe aimed at `aim` (world) bites into the lying trunk: [point on the bark, outward normal].
 func _log_surface_point(aim: Vector3) -> Array:
 	var b := Basis(_axis(), final_angle)
@@ -1245,6 +1334,8 @@ func _physics_process(delta: float) -> void:
 		_wobble = maxf(_wobble - delta * 2.2, 0.0)
 		_wobble_t += delta
 		_pivot.basis = Basis(_axis(), sin(_wobble_t * 16.0) * 0.012 * _wobble)
+		if _wobble <= 0.0:
+			set_physics_process(false)
 	if stage != Stage.FALLING:
 		return
 	if _creak_t > 0.0:
@@ -1330,6 +1421,7 @@ static func _segment_distance(p: Vector2, a: Vector2, b: Vector2) -> float:
 func complete_fall() -> void:
 	var was_falling := stage == Stage.FALLING
 	stage = Stage.FALLEN
+	_wobble = 0.0
 	fall_angle = final_angle
 	fall_vel = 0.0
 	remaining = capacity
@@ -1363,6 +1455,11 @@ func _drop_branches() -> void:
 func _clear() -> void:
 	stage = Stage.CLEARED
 	remaining = 0
+	if _pivot:
+		for s in _pivot.get_children():
+			if s.name.begins_with("Scar"):
+				s.queue_free()
+	_scars = 0
 	if regrow_seconds > 0.0:
 		regrow_left = regrow_seconds
 	Sfx.play(&"dismantle", global_position + Vector3.UP, -6.0)

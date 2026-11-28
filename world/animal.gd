@@ -65,6 +65,11 @@ var _lunge: Dictionary = {}
 var _step_accum := 0.0
 var _stuck_t := 0.0
 var _last_pos := Vector3.ZERO
+## Obstacle probes are a fan of raycasts. Reused for a short step so a walking herd does not recast them
+## on every physics tick (that stacked up to eight times a frame and dropped the game to a few FPS).
+var _avoid_t := 0.0
+var _avoid_dir := Vector3.ZERO
+var _off_heightmap := false
 var _model: Node3D
 var _anim: AnimationPlayer
 var _cur_anim := ""
@@ -128,9 +133,24 @@ func is_dead() -> bool:
 	return state == State.DEAD
 
 
+## Far from the player the body drops out of the simulation. Coming back turns it on again.
+func set_live(on: bool) -> void:
+	set_physics_process(on)
+	visible = on
+	if is_dead():
+		return
+	if on:
+		collision_layer = LAYER_CREATURE
+		collision_mask = 1 | 32
+	else:
+		collision_layer = 0
+		collision_mask = 0
+		velocity = Vector3.ZERO
+
+
 func _ready() -> void:
 	collision_layer = LAYER_CREATURE
-	collision_mask = 1
+	collision_mask = 1 | 32  # 32: doorway slabs that stop creatures and let the player through
 	floor_snap_length = 0.6
 	floor_max_angle = deg_to_rad(55.0)
 	add_to_group("animal")
@@ -233,12 +253,15 @@ func smells(source: Vector3) -> bool:
 
 
 func _line_of_sight(target_pos: Vector3) -> bool:
-	if not is_inside_tree():
+	# Height samples, not a ray through the 8 km heightmap. A ridge blocks sight; a tree does not.
+	if world == null:
 		return true
 	var from := global_position + Vector3.UP * float(def.get("height", 1.0))
-	var q := PhysicsRayQueryParameters3D.create(from, target_pos, 1)
-	q.exclude = [get_rid()]
-	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+	for i in 4:
+		var p := from.lerp(target_pos, float(i + 1) / 5.0)
+		if world.height_at(p.x, p.z) > p.y + 0.4:
+			return false
+	return true
 
 
 func _player() -> Node3D:
@@ -248,15 +271,16 @@ func _player() -> Node3D:
 # ---------------------------------------------------------------- damage & death
 
 func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector3.INF,
-		_weapon: ItemData = null, heavy: bool = false) -> void:
+		_weapon: ItemData = null, _heavy: bool = false) -> void:
 	if is_dead():
 		return
 	var skels := _model.find_children("*", "Skeleton3D", true, false) if _model else []
-	var region: StringName = BodyRegions.region_at(skels[0], hit_pos) if hit_pos != Vector3.INF and not skels.is_empty() else &"torso"
+	var bone := BodyRegions.bone_at(skels[0], hit_pos) if hit_pos != Vector3.INF and not skels.is_empty() else ""
+	var region: StringName = BodyRegions.region_of_bone(bone) if bone != "" else &"torso"
 	var mult := 2.2 if region == &"head" else (0.75 if region != &"torso" else 1.0)
-	if heavy:
-		mult *= 1.0
 	health -= amount * mult
+	if BodyRegions.is_skull(bone) and amount >= float(def.get("skull", 30.0)):
+		health = 0.0  # through the skull: a deer drops to an arrow, a mammoth's skull turns it
 	mind.hurt(global_position, source != null and source.is_in_group("player"), _uptime)
 	var at := hit_pos if hit_pos != Vector3.INF else global_position + Vector3.UP * float(def.get("height", 1.0)) * 0.6
 	Gore.burst(world, at, Vector3.UP, 14)
@@ -402,8 +426,15 @@ func _set_state(s: State) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_physics_work(delta)
+	PerfMonitor.add_usec(&"animals", int(Time.get_ticks_usec() - t0))
+
+
+func _physics_work(delta: float) -> void:
+	_leave_heightmap()
 	_uptime += delta
-	if not is_on_floor():
+	if not _off_heightmap and not is_on_floor():
 		velocity.y -= _gravity * delta
 	if is_dead():
 		# a carcass keeps the momentum of the killing blow, slides off steep ground and lies along the slope
@@ -414,6 +445,7 @@ func _physics_process(delta: float) -> void:
 		velocity.x = _push_v.x
 		velocity.z = _push_v.z
 		move_and_slide()
+		_snap_ground()
 		return
 	if _stagger_t > 0.0:
 		# knocked off its stride: carried by the shove, braking on its feet
@@ -424,6 +456,7 @@ func _physics_process(delta: float) -> void:
 		velocity.z = _push_v.z
 		move_and_slide()
 		_animate()
+		_snap_ground()
 		return
 	state_time += delta
 	_attack_cd = maxf(_attack_cd - delta, 0.0)
@@ -436,13 +469,16 @@ func _physics_process(delta: float) -> void:
 			_next_lookup = rng.randf_range(LOOKUP_EVERY.x, LOOKUP_EVERY.y)
 	_think_t -= delta
 	if _think_t <= 0.0:
+		var t_think := Time.get_ticks_usec()
 		_think(THINK_INTERVAL)
 		_think_t = THINK_INTERVAL
+		PerfMonitor.add_usec(&"a_think", int(Time.get_ticks_usec() - t_think))
 	_update_attack(delta)
 	_move(delta)
 	behavior.physics(self, delta)
 	_animate()
 	_leave_tracks(delta)
+	_snap_ground()
 
 
 func _think(dt: float) -> void:
@@ -495,7 +531,7 @@ func _think_prey(_dt: float, p: Node3D, stim: float) -> void:
 			if threat is HumanNPC and is_instance_valid(threat) and threat.global_position.distance_to(global_position) < 8.0:
 				_alarm_herd(threat)
 				_set_state(State.FLEE)
-			elif awareness > mind.alert_threshold(0.8, _uptime) or (d < 12.0 + 10.0 * mind.fear and stim > 0.2):
+			elif awareness > mind.alert_threshold(0.85, _uptime) or (d < 9.0 + 6.0 * mind.fear and stim > 0.25):
 				mind.remember_danger(p.global_position, _uptime)
 				_alarm_herd(p)
 				_set_state(State.FLEE)
@@ -506,8 +542,8 @@ func _think_prey(_dt: float, p: Node3D, stim: float) -> void:
 			if hunter and hunter != threat and (threat == null or not is_instance_valid(threat)
 					or hunter.global_position.distance_to(global_position) < threat.global_position.distance_to(global_position)):
 				threat = hunter  # run from whatever is closest on our heels
-			var far := threat == null or threat.global_position.distance_to(global_position) > 60.0
-			if (far and state_time > 6.0) or state_time > 22.0:
+			var far := threat == null or threat.global_position.distance_to(global_position) > 34.0
+			if (far and state_time > 4.0) or state_time > 11.0:
 				_set_state(State.RECOVER)
 		State.RECOVER:
 			_flee_dir = Vector3.ZERO
@@ -516,9 +552,9 @@ func _think_prey(_dt: float, p: Node3D, stim: float) -> void:
 				_alarm_herd(hunter)
 				threat = hunter
 				_set_state(State.FLEE)
-			elif awareness > 0.6:
-				_set_state(State.FLEE)
-			elif state_time > 12.0:
+			elif d < 11.0 and awareness > 0.5:
+				_set_state(State.FLEE)  # still on its heels: bolt again. A watcher further off gets a look, then grazes
+			elif state_time > 7.0:
 				home = global_position
 				_set_state(State.GRAZE)
 
@@ -1021,12 +1057,21 @@ func _alarm_herd(source: Node3D) -> void:
 	away = away.normalized() if away.length() > 0.01 else Vector3(1, 0, 0)
 	away = away.rotated(Vector3.UP, rng.randf_range(-0.35, 0.35))
 	voice(&"alarm", 6.0)
+	var panic := source is Animal and (source as Animal).is_predator()
 	for a: Animal in members:
 		a._flee_dir = away
-		if a != self and a.state != State.FLEE and a.global_position.distance_to(global_position) < 35.0:
-			a.threat = source
+		if a == self or a.state == State.FLEE:
+			continue
+		var near_herd := a.global_position.distance_to(global_position) < (35.0 if panic else 28.0)
+		if not near_herd:
+			continue
+		a.threat = source
+		if panic or (source and a.global_position.distance_to(source.global_position) < 12.0):
 			a.awareness = 1.0
 			a._set_state(State.FLEE)
+		elif a.state in [State.IDLE, State.GRAZE, State.WANDER, State.REST, State.DRINK]:
+			a.awareness = maxf(a.awareness, 0.55)
+			a._set_state(State.ALERT)  # the rest of the herd looks up; only the ones beside the hunter bolt
 
 
 # ---------------------------------------------------------------- attack
@@ -1198,7 +1243,13 @@ func _move(delta: float) -> void:
 	var dir: Vector3 = want.dir
 	var speed: float = want.speed
 	if dir != Vector3.ZERO and speed > 0.0:
-		dir = _avoid(dir)
+		_avoid_t -= delta
+		if _avoid_t <= 0.0:
+			_avoid_dir = _avoid(dir)
+			_avoid_t = 0.12
+		dir = _avoid_dir if _avoid_dir != Vector3.ZERO else dir
+	else:
+		_avoid_t = 0.0
 	if dir != Vector3.ZERO:
 		var target_yaw := atan2(-dir.x, -dir.z)
 		rotation.y = rotate_toward(rotation.y, target_yaw, float(def.turn) * delta)
@@ -1212,7 +1263,9 @@ func _move(delta: float) -> void:
 	_push_v = HitPhysics.brake(_push_v, HitPhysics.FEET_BRAKE, delta)
 	velocity.x = facing.x * _speed + _push_v.x
 	velocity.z = facing.z * _speed + _push_v.z
+	var t_slide := Time.get_ticks_usec()
 	move_and_slide()
+	PerfMonitor.add_usec(&"a_slide", int(Time.get_ticks_usec() - t_slide))
 	if world and _model:
 		HitPhysics.align_to_ground(_model, self, HitPhysics.ground_normal(world, global_position.x, global_position.z), 0.45, delta)
 	if _speed > 0.5:
@@ -1240,17 +1293,33 @@ func _avoid(dir: Vector3) -> Vector3:
 
 func _clear(dir: Vector3) -> bool:
 	var ahead := global_position + dir * 3.0
-	if world:
-		if world.height_at(ahead.x, ahead.z) < ForestWorld.WATER_LEVEL + 0.25:
-			return false
-		if absf(ahead.x) > ForestWorld.PLAYABLE - 2.0 or absf(ahead.z) > ForestWorld.PLAYABLE - 2.0:
-			return false
-	if not is_inside_tree():
+	if world == null:
 		return true
-	var from := global_position + Vector3.UP * float(def.get("height", 1.0)) * 0.6
-	var q := PhysicsRayQueryParameters3D.create(from, from + dir * 2.2, 1)
-	q.exclude = [get_rid()]
-	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+	if absf(ahead.x) > ForestWorld.PLAYABLE - 2.0 or absf(ahead.z) > ForestWorld.PLAYABLE - 2.0:
+		return false
+	var h := world.height_at(ahead.x, ahead.z)
+	if h < ForestWorld.WATER_LEVEL + 0.25:
+		return false
+	return h <= world.height_at(global_position.x, global_position.z) + 1.4
+
+
+## The terrain is one heightmap over the whole bake. Walking on it from physics is what drops the
+## frame to a handful of FPS once the herd moves, so animals stand on height_at instead.
+func _leave_heightmap() -> void:
+	if _off_heightmap or world == null:
+		return
+	var body := world.get_node_or_null("TerrainBody") as CollisionObject3D
+	if body == null:
+		return
+	add_collision_exception_with(body)
+	_off_heightmap = true
+
+
+func _snap_ground() -> void:
+	if not _off_heightmap or world == null:
+		return
+	global_position.y = world.height_at(global_position.x, global_position.z)
+	velocity.y = 0.0
 
 
 # ---------------------------------------------------------------- presentation

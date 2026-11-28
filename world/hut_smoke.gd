@@ -39,7 +39,9 @@ func _init() -> void:
 	m.billboard_keep_scale = true
 	quad.material = m
 	mesh = quad
-	visibility_range_end = 1200.0
+	visibility_range_end = 150.0
+	visibility_range_end_margin = 50.0
+	visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 

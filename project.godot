@@ -26,6 +26,8 @@ Settings="*res://autoload/settings.gd"
 SaveManager="*res://autoload/save_manager.gd"
 Game="*res://autoload/game.gd"
 Sfx="*res://autoload/sfx.gd"
+PerfMonitor="*res://debug/perf_monitor.gd"
+ViewmodelEditor="*res://debug/viewmodel_editor.gd"
 
 [display]
 
@@ -49,6 +51,10 @@ locale/fallback="ru"
 3d_physics/layer_3="soft_interactable"
 3d_physics/layer_4="water"
 3d_physics/layer_5="creature"
+
+[physics]
+
+common/max_physics_steps_per_frame=3
 
 [rendering]
 
@@ -80,4 +86,28 @@ cloud_cover={
 cloud_sun_dir={
 "type": "vec3",
 "value": Vector3(0, 1, 0)
+}
+rain_amount={
+"type": "float",
+"value": 0.0
+}
+water_quality={
+"type": "float",
+"value": 2.0
+}
+ripple_0={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+ripple_1={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+ripple_2={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+ripple_3={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
 }

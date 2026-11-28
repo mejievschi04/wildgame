@@ -209,6 +209,20 @@ def bake_streams(h, axis):
     write_png(OUT / "masks.png", channels)
 
 
+def add_volcano(h, axis):
+    cx, cz = LAYOUT["volcano"]
+    ix = np.flatnonzero(np.abs(axis - cx) <= 265)
+    iz = np.flatnonzero(np.abs(axis - cz) <= 265)
+    x, z = np.meshgrid(axis[ix] - cx, axis[iz] - cz)
+    r = np.hypot(x, z)
+    angle = np.arctan2(z, x)
+    foot = 240 + 14 * np.sin(3 * angle) + 8 * np.sin(7 * angle)
+    rim = 32 + 3 * np.sin(5 * angle)
+    cone = 175 * np.clip((foot - r) / (foot - rim), 0, 1) ** 1.6
+    bowl = 145 + 30 * smoothstep(15, rim, r)
+    h[np.ix_(iz, ix)] += np.minimum(cone, bowl)
+
+
 def bake_map(h, file):
     n = 1600
     px = 2 * PLAYABLE / n
@@ -304,6 +318,7 @@ def main():
         caves.append(result)
         h[np.ix_(iz[:count], ix[:count])] = patch
     (OUT / "caves.json").write_text(json.dumps({"caves":caves}, separators=(",", ":")))
+    add_volcano(h, axis)
     h = (np.round(h*100)/100).astype("<f4")
     (OUT / "height.bin").write_bytes(zlib.compress(h.tobytes(), 6))
     bake_map(h, OUT / "relief.png")

@@ -1,11 +1,12 @@
 class_name InventoryScreen
 extends Control
-## Inventory, craft and journal in one tabbed screen, in the shared UITheme look: a tab strip with painted underline,
+## Inventory and journal in one tabbed screen, in the shared UITheme look: a tab strip with painted underline,
 ## a scraped hide holding the item grid (cave paintings and the vitals ring on its left), stone-slab cards on the right.
-## Build opens the build menu. Skills and tribe are placeholders until those systems exist.
+## Crafting is its own screen (K). Build opens the build menu. Skills and tribe are placeholders.
 
 signal closed
 signal build_requested
+signal craft_requested
 
 
 var player: Player
@@ -13,14 +14,12 @@ var _tab := 0
 var _pages: Array[Control] = []
 var _tab_buttons: Array[Button] = []
 ## Visual tab order. Page index, or -1 to open the build menu.
-var _tab_pages: Array[int] = [0, 2, -1, 3, 4, 1]
+var _tab_pages: Array[int] = [0, -1, 2, 3, 1]
 const SECTIONS := [["POUCH_WEAPONS", [&"weapon", &"tool"]], ["POUCH_FOOD", [&"food", &"drink"]],
 	["POUCH_MEDICAL", [&"medical"]], ["POUCH_CAMP", [&"placeable"]], ["POUCH_MATERIALS", [&"resource"]]]
-const GROUPS: Array[StringName] = [&"arms", &"ranged", &"tools", &"materials", &"shelter", &"fire", &"food", &"other"]
 const CELL := 96.0
 ## Pouch cell size, fitted to the sheet width (6 columns).
 var _cell_px := CELL
-const RECIPE_CELL := 112.0
 
 var _pouch: GridContainer
 var _space_label: Label
@@ -34,22 +33,9 @@ var _detail_bars: VBoxContainer
 var _detail_buttons: HBoxContainer
 var _weight_label: Label
 var _vitals: _Vitals
-var _recipe_list: GridContainer
-var _recipe_title: Label
-var _recipe_cat: Label
-var _recipe_desc: Label
-var _recipe_icon: TextureRect
-var _recipe_needs: HBoxContainer
-var _recipe_text: RichTextLabel
-var _craft_button: Button
-var _craft_progress: ProgressBar
-var _selected_recipe: RecipeData
-var _crafting_tween: Tween
-var _group: StringName = &"arms"
-var _group_buttons: Array[Button] = []
 var _journal_text: RichTextLabel
+var _swatches: Dictionary = {}
 var _bar_inv: HBoxContainer
-var _bar_craft: HBoxContainer
 var _bar_close: Button
 var _dirty := true
 
@@ -77,7 +63,6 @@ func _ready() -> void:
 	root.add_child(pages)
 	_pages.append(_build_inventory_page())
 	_pages.append(_build_journal_page())
-	_pages.append(_build_craft_page())
 	_pages.append(_soon_page("skills"))
 	_pages.append(_soon_page("tribe"))
 	for p in _pages:
@@ -105,7 +90,6 @@ func open(tab: int = 0) -> void:
 
 
 func close() -> void:
-	_cancel_craft()
 	UITheme.show_animated(self, false)
 	closed.emit()
 
@@ -122,8 +106,7 @@ func _set_tab(i: int) -> void:
 		(b as _Tab).active = int(b.get_meta("page")) == i
 	if _bar_inv:
 		_bar_inv.visible = i == 0
-		_bar_craft.visible = i == 2
-		_bar_close.text = Loc.t("BTN_BACK") if i == 2 else Loc.t("INV_BAR_CLOSE")
+		_bar_close.text = Loc.t("INV_BAR_CLOSE")
 	_dirty = true
 
 
@@ -142,8 +125,8 @@ func _build_tabs() -> Control:
 	strip.add_theme_constant_override("separation", 6)
 	strip.custom_minimum_size.y = 58
 	strip.add_child(_centered(UITheme.keycap(InputSetup.label(&"weapon_wheel"))))
-	var keys := ["TAB_INVENTORY", "TAB_CRAFT", "TAB_BUILD", "TAB_SKILLS", "TAB_TRIBE", "TAB_JOURNAL"]
-	var icons := ["bag", "hand", "tent", "skills", "tribe", "book"]
+	var keys := ["TAB_INVENTORY", "TAB_BUILD", "TAB_SKILLS", "TAB_TRIBE", "TAB_JOURNAL"]
+	var icons := ["bag", "tent", "skills", "tribe", "book"]
 	for i in keys.size():
 		var page: int = _tab_pages[i]
 		var b := _Tab.new()
@@ -177,11 +160,7 @@ func _build_bar() -> HBoxContainer:
 	_bar_inv.add_child(_bar_button("@mouse_r", Loc.t("INV_BAR_USE"), _primary_use))
 	_bar_inv.add_child(_bar_button("", Loc.t("INV_BAR_DROP"), _drop_selected))
 	bar.add_child(_bar_inv)
-	_bar_craft = HBoxContainer.new()
-	_bar_craft.add_theme_constant_override("separation", 40)
-	_bar_craft.add_child(UITheme.hint("@mouse_l", Loc.t("HINT_SELECT")))
-	_bar_craft.add_child(_bar_button("@hand", Loc.t("CRAFT_DO"), _on_craft_pressed))
-	bar.add_child(_bar_craft)
+	bar.add_child(UITheme.hint(InputSetup.label(&"craft"), Loc.t("TAB_CRAFT")))
 	bar.add_child(UITheme.hint(InputSetup.label(&"weapon_wheel") + " " + InputSetup.label(&"interact"), Loc.t("HINT_TAB")))
 	var mid := Control.new()
 	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -334,139 +313,6 @@ func _rule() -> TextureRect:
 	return r
 
 
-# ---------------------------------------------------------------- layout: craft
-
-func _build_craft_page() -> Control:
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 18)
-	var banner := PanelContainer.new()
-	banner.custom_minimum_size.x = 268
-	banner.add_theme_stylebox_override("panel", UITheme.hide_box(30.0))
-	h.add_child(banner)
-	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", 2)
-	banner.add_child(left)
-	for g: StringName in GROUPS:
-		var tb := Button.new()
-		tb.text = Loc.t("CRAFT_CAT_%s" % String(g).to_upper()).to_upper()
-		tb.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		tb.focus_mode = Control.FOCUS_NONE
-		tb.custom_minimum_size.y = 50
-		tb.add_theme_constant_override("h_separation", 14)
-		tb.add_theme_font_override("font", UITheme.display_font(500, 1))
-		tb.add_theme_font_size_override("font_size", 19)
-		tb.set_meta("group", g)
-		tb.pressed.connect(_pick_group.bind(g))
-		tb.pressed.connect(Sfx.ui_click)
-		left.add_child(tb)
-		_group_buttons.append(tb)
-	var hand := TextureRect.new()
-	hand.texture = UITheme.tex("Hand")
-	hand.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	hand.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	hand.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	hand.custom_minimum_size = Vector2(0, 90)
-	hand.modulate = Color("#B4533A", 0.55)
-	hand.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	left.add_child(hand)
-
-	var grid_wrap := PanelContainer.new()
-	grid_wrap.add_theme_stylebox_override("panel", UITheme.slab_box(22.0, Color(1, 1, 1, 0.82)))
-	grid_wrap.custom_minimum_size.x = RECIPE_CELL * 4 + 12 * 3 + 50
-	h.add_child(grid_wrap)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	grid_wrap.add_child(scroll)
-	_recipe_list = GridContainer.new()
-	_recipe_list.columns = 4
-	_recipe_list.add_theme_constant_override("h_separation", 12)
-	_recipe_list.add_theme_constant_override("v_separation", 12)
-	scroll.add_child(_recipe_list)
-
-	var card := PanelContainer.new()
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", UITheme.slab_box(34.0))
-	h.add_child(card)
-	var detail := VBoxContainer.new()
-	detail.add_theme_constant_override("separation", 10)
-	card.add_child(detail)
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 12)
-	detail.add_child(top)
-	var textcol := VBoxContainer.new()
-	textcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	textcol.add_theme_constant_override("separation", 8)
-	top.add_child(textcol)
-	_recipe_title = UITheme.caption("", 34, UITheme.BONE_HI, 600, 1)
-	_recipe_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	textcol.add_child(_recipe_title)
-	_recipe_cat = UITheme.caption("", 18, UITheme.GOLD, 400, 1)
-	textcol.add_child(_recipe_cat)
-	_recipe_desc = UITheme.label("", "SmallLabel")
-	_recipe_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_recipe_desc.add_theme_color_override("font_color", Color(UITheme.BONE, 0.88))
-	textcol.add_child(_recipe_desc)
-	var paint := _CaveArt.new()
-	paint.compact = true
-	paint.custom_minimum_size.y = 84
-	textcol.add_child(paint)
-	_recipe_icon = _big_icon(230)
-	top.add_child(_recipe_icon)
-	detail.add_child(_rule())
-	detail.add_child(UITheme.caption(Loc.t("CRAFT_NEED").to_upper(), 18, UITheme.GOLD, 500, 1))
-	_recipe_needs = HBoxContainer.new()
-	_recipe_needs.add_theme_constant_override("separation", 12)
-	detail.add_child(_recipe_needs)
-	_recipe_text = RichTextLabel.new()
-	_recipe_text.bbcode_enabled = true
-	_recipe_text.fit_content = true
-	_recipe_text.scroll_active = false
-	_recipe_text.add_theme_color_override("default_color", UITheme.BONE)
-	_recipe_text.add_theme_font_size_override("normal_font_size", 15)
-	detail.add_child(_recipe_text)
-	var fill := Control.new()
-	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	detail.add_child(fill)
-	var brow := HBoxContainer.new()
-	brow.add_theme_constant_override("separation", 18)
-	detail.add_child(brow)
-	_craft_progress = UITheme.bar(UITheme.GOLD, 10.0)
-	_craft_progress.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_craft_progress.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_craft_progress.visible = false
-	brow.add_child(_craft_progress)
-	var pad := Control.new()
-	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	brow.add_child(pad)
-	_craft_progress.visibility_changed.connect(func() -> void: pad.visible = not _craft_progress.visible)
-	_craft_button = Button.new()
-	_craft_button.text = Loc.t("CRAFT_DO").to_upper()
-	_craft_button.custom_minimum_size = Vector2(300, 74)
-	_craft_button.focus_mode = Control.FOCUS_ALL
-	var bone := Color("#E6D7B8")
-	_craft_button.add_theme_stylebox_override("normal", UITheme.stroke_box(bone, 30.0, 10.0))
-	_craft_button.add_theme_stylebox_override("hover", UITheme.stroke_box(Color("#F6EBD2"), 30.0, 10.0))
-	_craft_button.add_theme_stylebox_override("pressed", UITheme.stroke_box(UITheme.GOLD, 30.0, 10.0))
-	_craft_button.add_theme_stylebox_override("hover_pressed", UITheme.stroke_box(UITheme.GOLD, 30.0, 10.0))
-	_craft_button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	_craft_button.add_theme_stylebox_override("disabled", UITheme.stroke_box(Color(0.42, 0.36, 0.28, 0.75), 30.0, 10.0))
-	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
-		_craft_button.add_theme_color_override(c, UITheme.INK)
-	_craft_button.add_theme_color_override("font_disabled_color", Color(UITheme.INK, 0.7))
-	_craft_button.add_theme_font_override("font", UITheme.display_font(600, 2))
-	_craft_button.add_theme_font_size_override("font_size", 26)
-	_craft_button.icon = UITheme.icon("hand", UITheme.INK, 30)
-	_craft_button.add_theme_constant_override("h_separation", 14)
-	_craft_button.pressed.connect(_on_craft_pressed)
-	brow.add_child(_craft_button)
-	return h
-
-
-func _pick_group(g: StringName) -> void:
-	_group = g
-	_selected_recipe = null
-	_dirty = true
-
 
 func _soon_page(icon_name: String) -> Control:
 	var c := CenterContainer.new()
@@ -513,21 +359,26 @@ func _process(_delta: float) -> void:
 	if _dirty:
 		_dirty = false
 		_refresh_all()
-	if _craft_progress.visible == false and _selected_recipe:
-		_set_craft_enabled(_recipe_check(_selected_recipe).ok)
 
 
 func _refresh_all() -> void:
 	_vitals.stats = player.stats
 	_refresh_pouch()
 	_refresh_detail()
-	_refresh_recipes()
 	_refresh_journal()
 
 
 func _item_tex(id: StringName) -> Texture2D:
 	var t := AssetLib.item_icon(id)
 	return t if t else _swatch(ItemDB.get_item(id).icon_color)
+
+
+func _swatch(c: Color) -> Texture2D:
+	if not _swatches.has(c):
+		var img := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+		img.fill(c)
+		_swatches[c] = ImageTexture.create_from_image(img)
+	return _swatches[c]
 
 
 ## Groups the bag by item kind (all stacks of one item = one cell), ordered by category.
@@ -794,191 +645,6 @@ func _first_up(t: String) -> String:
 	return t.left(1).to_upper() + t.substr(1)
 
 
-func _recipe_check(r: RecipeData) -> Dictionary:
-	return Crafting.check(r, player.inventory, player.world.get_stations_near(player.global_position))
-
-
-func _refresh_recipes() -> void:
-	for b in _group_buttons:
-		_paint_group(b, b.get_meta("group") == _group)
-	for c in _recipe_list.get_children():
-		c.queue_free()
-	var shown: Array[RecipeData] = []
-	for r: RecipeData in ItemDB.all_recipes():
-		if _cat_of(r) == _group:
-			shown.append(r)
-	if _selected_recipe == null or _cat_of(_selected_recipe) != _group:
-		_selected_recipe = null
-		for r in shown:
-			if _recipe_check(r).ok:
-				_selected_recipe = r
-				break
-		if _selected_recipe == null and not shown.is_empty():
-			_selected_recipe = shown[0]
-	for r in shown:
-		_recipe_list.add_child(_recipe_cell(r))
-	var pad := maxi(shown.size() + 4, 16)
-	while pad % 4 != 0:
-		pad += 1
-	for i in pad - shown.size():
-		_recipe_list.add_child(_empty_cell(RECIPE_CELL, true))
-	_refresh_recipe_detail()
-
-
-func _cat_of(r: RecipeData) -> StringName:
-	var d := ItemDB.get_item(r.result)
-	if r.result in [&"bow", &"arrow"]:
-		return &"ranged"
-	if r.result in [&"torch", &"campfire_kit"]:
-		return &"fire"
-	if r.result in [&"leaf_bed_kit", &"waterskin", &"waterskin_empty"]:
-		return &"shelter"
-	if r.group == &"food":
-		return &"food"
-	if r.group == &"materials":
-		return &"materials"
-	if r.group == &"medical":
-		return &"other"
-	if d.has_tag(&"weapon") or r.group == &"weapons":
-		return &"arms"
-	if r.group == &"tools":
-		return &"tools"
-	return &"other"
-
-
-func _paint_group(b: Button, on: bool) -> void:
-	var idle := StyleBoxEmpty.new()
-	idle.content_margin_left = 18
-	idle.content_margin_right = 12
-	var sel := UITheme.stroke_box(UITheme.GOLD, 18.0, 6.0)
-	var hov := UITheme.stroke_box(Color(0, 0, 0, 0.45), 18.0, 6.0)
-	for state in ["normal", "pressed", "focus", "disabled", "hover_pressed"]:
-		b.add_theme_stylebox_override(state, sel if on else idle)
-	b.add_theme_stylebox_override("hover", sel if on else hov)
-	var ink := UITheme.INK if on else UITheme.BONE
-	b.add_theme_color_override("font_color", ink)
-	b.add_theme_color_override("font_hover_color", ink if on else UITheme.GOLD_HI)
-	b.add_theme_color_override("font_pressed_color", ink)
-	b.add_theme_color_override("font_focus_color", ink)
-	b.add_theme_color_override("icon_normal_color", Color.WHITE)
-	b.icon = UITheme.icon(str(b.get_meta("group")), ink, 24)
-
-
-func _recipe_cell(r: RecipeData) -> Button:
-	var d := ItemDB.get_item(r.result)
-	var ok: bool = _recipe_check(r).ok
-	var b := _cell_button(_item_tex(d.id), RECIPE_CELL, _selected_recipe == r,
-		"x%d" % r.result_count if r.result_count > 1 else "", not ok)
-	b.tooltip_text = d.display_name()
-	b.pressed.connect(_pick_recipe.bind(r))
-	b.pressed.connect(Sfx.ui_click)
-	return b
-
-
-func _pick_recipe(r: RecipeData) -> void:
-	_selected_recipe = r
-	_dirty = true
-
-
-func _need_chip(id: StringName, need: int) -> PanelContainer:
-	var have := player.inventory.count_of(id)
-	var d := ItemDB.get_item(id)
-	var chip := PanelContainer.new()
-	chip.add_theme_stylebox_override("panel", UITheme.cell_box(Color.WHITE, 8.0))
-	chip.custom_minimum_size = Vector2(170, 0)
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 10)
-	chip.add_child(h)
-	var icon := _big_icon(54)
-	icon.texture = _item_tex(id)
-	h.add_child(icon)
-	var v := VBoxContainer.new()
-	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", 0)
-	h.add_child(v)
-	var name := UITheme.caption(d.display_name(), 15, UITheme.BONE, 400)
-	name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name.custom_minimum_size.x = 88
-	v.add_child(name)
-	v.add_child(UITheme.caption("%d / %d" % [have, need], 19, UITheme.GOOD if have >= need else UITheme.BAD, 600))
-	return chip
-
-
-var _swatches: Dictionary = {}
-
-
-func _swatch(c: Color) -> Texture2D:
-	if not _swatches.has(c):
-		var img := Image.create(16, 16, false, Image.FORMAT_RGBA8)
-		img.fill(c)
-		_swatches[c] = ImageTexture.create_from_image(img)
-	return _swatches[c]
-
-
-func _refresh_recipe_detail() -> void:
-	for c in _recipe_needs.get_children():
-		c.queue_free()
-	var r := _selected_recipe
-	if r == null:
-		_recipe_title.text = ""
-		_recipe_cat.text = ""
-		_recipe_desc.text = ""
-		_recipe_icon.texture = null
-		_recipe_text.text = Loc.t("HINT_SELECT_RECIPE")
-		_set_craft_enabled(false)
-		return
-	var d := ItemDB.get_item(r.result)
-	_recipe_title.text = d.display_name().to_upper()
-	_recipe_cat.text = _first_up(Loc.t("CAT_%s" % String(d.category).to_upper()))
-	_recipe_desc.text = d.description()
-	_recipe_icon.texture = _item_tex(d.id)
-	var check := _recipe_check(r)
-	for id: StringName in r.ingredients.keys():
-		_recipe_needs.add_child(_need_chip(id, int(r.ingredients[id])))
-	var lines := PackedStringArray()
-	if r.required_tag != &"":
-		lines.append("[color=%s]%s[/color]" % [UITheme.GOOD.to_html(false) if check.tool_ok else UITheme.BAD.to_html(false),
-			Loc.t("REQ_TOOL", {"tool": Loc.t("TAG_%s" % String(r.required_tag).to_upper())})])
-	if r.station != &"":
-		lines.append("[color=%s]%s[/color]" % [UITheme.GOOD.to_html(false) if check.station_ok else UITheme.BAD.to_html(false),
-			Loc.t("REQ_STATION_%s" % String(r.station).to_upper())])
-	lines.append("[color=#a8957a]%s[/color]" % Loc.t("CRAFT_TIME", {"s": r.craft_time}))
-	_recipe_text.text = "\n".join(lines)
-	_set_craft_enabled(check.ok and not _craft_progress.visible)
-
-
-func _set_craft_enabled(on: bool) -> void:
-	_craft_button.disabled = not on
-
-
-func _on_craft_pressed() -> void:
-	var r := _selected_recipe
-	if r == null or not _recipe_check(r).ok or _craft_progress.visible:
-		return
-	_craft_progress.visible = true
-	_craft_progress.value = 0
-	_set_craft_enabled(false)
-	_crafting_tween = create_tween()
-	_crafting_tween.tween_property(_craft_progress, "value", 100.0, r.craft_time)
-	_crafting_tween.tween_callback(func() -> void:
-		_craft_progress.visible = false
-		var res := Crafting.craft(r, player.inventory, player.world.get_stations_near(player.global_position))
-		if res.ok:
-			Sfx.play(&"craft", null, -3.0)
-			Events.crafted.emit(r.id)
-			Events.item_gained.emit(r.result, r.result_count - int(res.leftover))
-			if int(res.leftover) > 0:
-				player.world.spawn_pickup(ItemStack.new(r.result, int(res.leftover)), player.global_position + Vector3(0, 0.5, 0))
-				Events.toast(Loc.t("MSG_INVENTORY_FULL"), &"warn")
-		_dirty = true)
-
-
-func _cancel_craft() -> void:
-	if _crafting_tween and _crafting_tween.is_valid():
-		_crafting_tween.kill()
-	if _craft_progress:
-		_craft_progress.visible = false
-
 
 func _refresh_journal() -> void:
 	var dn := player.world.day_night
@@ -1004,6 +670,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("inventory") or event.is_action_pressed("pause") or (event.is_action_pressed("journal") and _tab == 1):
 		close()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("craft"):
+		visible = false
+		craft_requested.emit()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("journal"):
 		_set_tab(1)

@@ -11,6 +11,7 @@ const WATER_LEVEL := 0.0
 const PLAYABLE := 4000.0
 const Layout := preload("res://world/world_layout.gd")
 static var SPAWN := Layout.point("player_camp")
+static var VOLCANO := Layout.point("volcano")
 static var OLD_CAMP := SPAWN + Vector2(55.0, -58.0)
 const LAKE_CENTER := Vector2(1200.0, -670.0)
 const LAKE_RADIUS_X := 160.0
@@ -155,6 +156,10 @@ func _ready() -> void:
 	wildlife.name = "Wildlife"
 	wildlife.world = self
 	add_child(wildlife)
+	var bubble: Node = load("res://world/sim_bubble.gd").new()
+	bubble.name = "SimBubble"
+	bubble.set("world", self)
+	add_child(bubble)
 	if not menu_mode:
 		factions = Factions.new()
 		factions.name = "Factions"
@@ -256,6 +261,12 @@ func _child_root(n: String) -> Node3D:
 
 
 func _process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_process_work(delta)
+	PerfMonitor.add_usec(&"world", int(Time.get_ticks_usec() - t0))
+
+
+func _process_work(delta: float) -> void:
 	if menu_mode:
 		return
 	_map_t += delta
@@ -445,7 +456,7 @@ func creek_distance(x: float, z: float) -> float:
 
 
 ## The creek's water level near (x, z), or -INF away from creeks.
-func creek_level_at(x: float, z: float) -> float:
+func creek_level_at(x: float, z: float, within_surface := false) -> float:
 	var list: PackedInt32Array = _creek_hash.get(Vector2i(floori(x / CREEK_HASH), floori(z / CREEK_HASH)), PackedInt32Array())
 	var best := 1e9
 	var level := -INF
@@ -457,11 +468,54 @@ func creek_level_at(x: float, z: float) -> float:
 		var b := Vector2(pts[si + 1].x, pts[si + 1].z)
 		var q := Geometry2D.get_closest_point_to_segment(p, a, b)
 		var d := p.distance_to(q)
+		if within_surface and d > 4.5 + 2.5 * creek_widths[code >> 16]:
+			continue
 		if d < best:
 			best = d
 			var t := clampf(a.distance_to(q) / maxf(a.distance_to(b), 0.001), 0.0, 1.0)
 			level = lerpf(pts[si].y, pts[si + 1].y, t)
 	return level
+
+
+## Downstream push (m/s) in the river or a creek. Zero on still water. Cheap: one river span and the creek hash.
+func water_current(x: float, z: float) -> Vector2:
+	var best_d := 1.0e9
+	var flow := Vector2.ZERO
+	for river: Dictionary in Layout.data.rivers:
+		var pts: Array = river.points
+		if z < float(pts[0][0]) - 2.0 or z > float(pts[-1][0]) + 2.0:
+			continue
+		var cx := Layout.river_x(river, z)
+		var half := float(river.width) + 8.0
+		var d := absf(x - cx)
+		if d >= half or d >= best_d:
+			continue
+		var dx := Layout.river_x(river, z + 2.0) - Layout.river_x(river, z - 2.0)
+		var tangent := Vector2(dx, 4.0).normalized()
+		var spd := lerpf(0.7, 1.8, clampf(1.0 - float(river.width) / 36.0, 0.0, 1.0))
+		spd *= lerpf(1.15, 0.65, d / half)
+		best_d = d
+		flow = tangent * spd
+	var list: PackedInt32Array = _creek_hash.get(Vector2i(floori(x / CREEK_HASH), floori(z / CREEK_HASH)), PackedInt32Array())
+	var p := Vector2(x, z)
+	for code in list:
+		var pts := creeks[code >> 16]
+		var si := code & 0xFFFF
+		var a := Vector2(pts[si].x, pts[si].z)
+		var b := Vector2(pts[si + 1].x, pts[si + 1].z)
+		var d := p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b))
+		var half_w := 4.5 + 2.5 * creek_widths[code >> 16]
+		if d >= half_w or d >= best_d:
+			continue
+		var dir := b - a
+		if dir.length() < 0.01:
+			continue
+		dir = dir.normalized()
+		var drop := pts[si].y - pts[si + 1].y
+		var spd := 0.28 if absf(drop) < 0.015 else clampf(0.45 + maxf(drop, 0.0) * 1.6, 0.35, 2.2)
+		best_d = d
+		flow = dir * spd
+	return flow
 
 
 ## Caves cut into the bake (data/caves.json): each gets its rock roof; their ground is kept clear of scatter.
@@ -552,6 +606,10 @@ func habitat_ok_for_people(p: Vector3) -> bool:
 	return height_at(p.x, p.z) > WATER_LEVEL + 0.4 and absf(p.x) < PLAYABLE - 20.0 and absf(p.z) < PLAYABLE - 20.0
 
 
+static func on_volcanic_rock(x: float, z: float) -> bool:
+	return VOLCANO.distance_squared_to(Vector2(x, z)) < 185.0 * 185.0
+
+
 func height_at(x: float, z: float) -> float:
 	return bake_height(x, z)
 
@@ -577,6 +635,7 @@ func _build_terrain() -> void:
 	_terrain_mat.set_shader_parameter("arm_tex", load("res://assets/textures/terrain/T_Terrain_arm.jpg"))
 	_terrain_mat.set_shader_parameter("map_size", SIZE)
 	_terrain_mat.set_shader_parameter("water_level", WATER_LEVEL)
+	_terrain_mat.set_shader_parameter("vent", VOLCANO)
 	_terrain_mat.set_shader_parameter("biome_tint", ImageTexture.create_from_image(_build_biome_tint()))
 	if ResourceLoader.exists(TERRAIN_MASKS):
 		_terrain_mat.set_shader_parameter("terrain_masks", load(TERRAIN_MASKS))
@@ -631,6 +690,38 @@ func _build_water() -> void:
 	_build_lake(m)
 	for i in creeks.size():
 		_build_creek(i, m)
+	add_child(preload("res://world/swimming_fish.gd").new())
+	var fx := WaterFx.new()
+	fx.name = "WaterFx"
+	fx.world = self
+	add_child(fx)
+
+
+func _water_color(kind: float, flow: Vector2, speed: float) -> Color:
+	var d := flow
+	if d.length() > 0.001:
+		d = d.normalized()
+	return Color(kind, d.x * 0.5 + 0.5, d.y * 0.5 + 0.5, clampf(speed, 0.0, 1.0))
+
+
+## Fog follows the active camera, including during cinematics. Ground separates water from caves below it.
+func submersion_depth(p: Vector3) -> float:
+	if p.y < height_at(p.x, p.z):
+		return 0.0
+	var depth := WATER_LEVEL + 0.025 - p.y
+	if depth > 0.0:
+		if p.z >= Layout.coast_z(p.x) - 45.0 and p.x >= -7000.0 and p.x <= 3000.0 and p.z <= 7900.0:
+			return maxf(0.0, WATER_LEVEL + 0.018 - p.y)
+		for lk: Vector4 in LAKES:
+			if Vector2((p.x - lk.x) / lk.z, (p.z - lk.y) / lk.w).length_squared() <= 1.0:
+				return depth
+		for river: Dictionary in Layout.data.rivers:
+			var pts: Array = river.points
+			if p.z >= pts[0][0] and p.z <= pts[-1][0]:
+				var dx := Layout.river_x(river, p.z + 0.5) - Layout.river_x(river, p.z - 0.5)
+				if absf(p.x - Layout.river_x(river, p.z)) <= (float(river.width) + 8.0) * sqrt(1.0 + dx * dx):
+					return depth
+	return maxf(0.0, creek_level_at(p.x, p.z, true) + 0.03 - p.y)
 
 
 func _build_ocean(material: ShaderMaterial) -> void:
@@ -641,6 +732,7 @@ func _build_ocean(material: ShaderMaterial) -> void:
 		var x := lerpf(-7000.0, 3000.0, float(i) / SECTIONS)
 		for z: float in [Layout.coast_z(x) - 45.0, 7900.0]:
 			mesh.set_normal(Vector3.UP)
+			mesh.set_color(_water_color(1.0, Vector2(0.2, 0.9), 0.22))
 			mesh.set_uv(Vector2(x, z) / 25.0)
 			mesh.add_vertex(Vector3(x, WATER_LEVEL + 0.018, z))
 	for i in SECTIONS:
@@ -649,6 +741,7 @@ func _build_ocean(material: ShaderMaterial) -> void:
 			mesh.add_index(vertex)
 	var ocean := MeshInstance3D.new()
 	ocean.name = "SouthwestSea"
+	ocean.add_to_group("far_scenery")
 	ocean.mesh = mesh.commit()
 	ocean.material_override = material
 	ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -673,9 +766,15 @@ func _build_creek(index: int, material: ShaderMaterial) -> void:
 			along += Vector2(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z).length()
 		# narrow at the source, full width after the first ~60 m
 		var w := half_width
+		var drop := 0.0
+		if i + 1 < pts.size():
+			drop = pts[i].y - pts[i + 1].y
+		var kind := 0.65 if absf(drop) < 0.02 else 0.0
+		var spd := 0.22 if kind > 0.5 else clampf(0.4 + maxf(drop, 0.0) * 1.5, 0.3, 0.95)
 		for edge: float in [-1.0, 1.0]:
 			var p := Vector2(pts[i].x, pts[i].z) + side * w * edge
 			st.set_normal(Vector3.UP)
+			st.set_color(_water_color(kind, tangent, spd))
 			st.set_uv(Vector2(along / 18.0, edge * 0.5 + 0.5))
 			st.add_vertex(Vector3(p.x, pts[i].y + 0.03, p.y))
 	for i in pts.size() - 1:
@@ -726,6 +825,7 @@ func _build_one_lake(index: int, lk: Vector4, material: ShaderMaterial) -> void:
 		var p1 := Vector3(lk.x + cos(a1) * lk.z, WATER_LEVEL + 0.025, lk.y + sin(a1) * lk.w)
 		for p: Vector3 in [center, p0, p1]:
 			st.set_normal(Vector3.UP)
+			st.set_color(_water_color(0.35, Vector2.ZERO, 0.08))
 			st.set_uv(Vector2(p.x / 18.0, p.z / 18.0))
 			st.add_vertex(p)
 	var surface := MeshInstance3D.new()
@@ -771,9 +871,11 @@ func _build_water_channel(channel_name: String, start_z: float, end_z: float, st
 		var tangent := Vector2(float(center_x.call(next_z)) - float(center_x.call(prev_z)), next_z - prev_z).normalized()
 		var side := Vector2(tangent.y, -tangent.x)
 		var taper := 1.0
+		var spd := clampf(0.32 + (24.0 - half_width) * 0.018, 0.28, 0.85)
 		for edge: float in [-1.0, 1.0]:
 			var p: Vector2 = Vector2(center, z) + side * half_width * taper * edge
 			st.set_normal(Vector3.UP)
+			st.set_color(_water_color(0.0, tangent, spd))
 			st.set_uv(Vector2(z / 18.0, edge * 0.5 + 0.5))
 			st.add_vertex(Vector3(p.x, WATER_LEVEL + 0.025, p.y))
 	for i in sections:
@@ -851,6 +953,8 @@ func _cell(x: float, z: float) -> Vector2i:
 
 
 func is_scatter_site_free(x: float, z: float, r: float) -> bool:
+	if blocks_flora(x, z):
+		return false
 	var c := _cell(x, z)
 	for dx in range(-1, 2):
 		for dz in range(-1, 2):
@@ -880,10 +984,10 @@ func _spawn_node(kind: StringName, x: float, z: float, s: float = 1.0) -> Resour
 
 
 func spawn_region_resource(root: Node3D, id: String, kind: StringName, at: Vector2,
-		size_scale: float, yaw: float, species: StringName = &"") -> void:
+		size_scale: float, yaw: float, species: StringName = &"") -> bool:
 	if _nodes.has(id):
 		(_nodes[id] as ResourceNode).reparent(root)
-		return
+		return false
 	var n: ResourceNode
 	if species != &"":
 		var trunk := TreeNode.new()
@@ -894,6 +998,7 @@ func spawn_region_resource(root: Node3D, id: String, kind: StringName, at: Vecto
 	n.setup(id, kind, size_scale, yaw)
 	n.position = ground_point(at.x, at.y)
 	_register_resource(root, n)
+	return true
 
 
 func spawn_scattered_resource(root: Node3D, id: String, kind: StringName, mesh: Mesh, xf: Transform3D) -> void:
@@ -1019,8 +1124,8 @@ func _scatter() -> void:
 	_scatter_kind(&"herbs", 16, 0.9, anywhere)
 	_scatter_kind(&"flax", 12, 1.1, meadow)
 	_scatter_kind(&"hazel", 12, 1.6, away_from_spawn)
-	# the dry strip of bank is only a few metres wide: many more tries for the bank plants
-	_scatter_kind(&"reeds", 18, 1.0, wet_bank, 60)
+	# a few gatherable reed clumps on the bank, not a hedge (the grass cards no longer fake one)
+	_scatter_kind(&"reeds", 7, 1.0, wet_bank, 60)
 	_scatter_kind(&"clay", 8, 1.2, wet_bank, 80)
 	# A few right by the start so the first loop shows them.
 	_spawn_node(&"wild_grain", SPAWN.x + (-6.5), SPAWN.y + (9))
@@ -1225,7 +1330,7 @@ func ambient_temperature_at(pos: Vector3) -> float:
 	t -= 16.0 * taiga_at(pos.x, pos.z) + 6.0 * glacier_at(pos.x, pos.z)
 	if weather:
 		t += weather.temp_offset + weather.wind_chill_at(pos)
-	if pos.y < WATER_LEVEL - 0.3:
+	if submersion_depth(pos) > 0.3:
 		t -= 4.0
 	return t
 
@@ -1331,16 +1436,92 @@ func remove_piece(piece: BuildingPiece, ratio: float, player: Node) -> void:
 			remove_piece(dep, 0.25, null)
 
 
-## Extra insulation (°C) from shelters: inside a lean-to, or on a roofed foundation.
+var _flora_frame := -1
+var _flora_roofs: Array = []
+var _flora_dwellings: Array[BuildingPiece] = []
+
+
+func _flora_lists() -> void:
+	var frame := Engine.get_process_frames()
+	# Rebuilt once a frame. While the world is still being built the lists may be empty: retry then.
+	if frame == _flora_frame and not (_flora_roofs.is_empty() and _flora_dwellings.is_empty()):
+		return
+	_flora_frame = frame
+	_flora_roofs.clear()
+	for n in get_tree().get_nodes_in_group("roofed"):
+		if is_instance_valid(n) and n is Node3D and (n as Node).is_inside_tree():
+			_flora_roofs.append(n)
+	_flora_dwellings.clear()
+	for p: BuildingPiece in get_tree().get_nodes_in_group("building"):
+		if p.built and p.is_inside_tree() and p.piece_id in [&"hut", &"house", &"longhouse", &"canopy"]:
+			_flora_dwellings.append(p)
+
+
+## True when a roofed building covers this ground point. `margin` > 0 shrinks the test (strictly inside);
+## a negative margin grows it, so trees and grass stay off the walls as well as the floor.
+func _roof_local(body: Node3D, pos: Vector3, margin: float) -> bool:
+	var half: Vector2 = body.get_meta("flora_half", Vector2.ZERO)
+	if half == Vector2.ZERO:
+		return false
+	if body.global_position.distance_squared_to(Vector3(pos.x, body.global_position.y, pos.z)) > 900.0:
+		return false
+	var local := body.global_transform.affine_inverse() * pos
+	return absf(local.x) < half.x - margin and absf(local.z) < half.y - margin \
+		and local.y > -0.4 and local.y < 12.0
+
+
+func blocks_flora(x: float, z: float) -> bool:
+	if not is_inside_tree():
+		return false
+	_flora_lists()
+	var pos := Vector3(x, 2.0, z)
+	for n in _flora_roofs:
+		if is_instance_valid(n) and n is Node3D and (n as Node).is_inside_tree() and _roof_local(n, pos, -1.6):
+			return true
+	for p in _flora_dwellings:
+		if not is_instance_valid(p) or not p.is_inside_tree():
+			continue
+		if p.global_position.distance_squared_to(pos) > 256.0:
+			continue
+		var fp: Array = p.def.get("footprint", [4.0, 1.0, 4.0])
+		var half := Vector2(float(fp[0]), float(fp[2])) * 0.5
+		var local := p.global_transform.affine_inverse() * pos
+		if absf(local.x) < half.x + 1.6 and absf(local.z) < half.y + 1.6:
+			return true
+	return false
+
+
+## The player is standing in a closed hut, house or hall (not under an open canopy).
+func is_indoors(pos: Vector3) -> bool:
+	if not is_inside_tree():
+		return false
+	_flora_lists()
+	for n in _flora_roofs:
+		if not is_instance_valid(n) or not (n as Node).is_inside_tree():
+			continue
+		if bool(n.get_meta("enclosed", false)) and _roof_local(n, pos, 0.2):
+			return true
+	for p in _flora_dwellings:
+		if not is_instance_valid(p) or not p.is_inside_tree():
+			continue
+		if p.built and p.piece_id in [&"hut", &"house", &"longhouse"]:
+			# The body origin sits at the feet, so the floor test has to look a little above them.
+			var local := p.global_transform.affine_inverse() * pos
+			if _inside_dwelling(p.piece_id, local + Vector3(0, 0.5, 0)):
+				return true
+	return false
+
+
+## Extra insulation (°C) from shelters: inside a built dwelling, or on a roofed foundation.
 func get_shelter_at(pos: Vector3) -> float:
-	var best := 0.0
+	var best := 10.0 if is_indoors(pos) else 0.0
 	for cave in caves:
 		best = maxf(best, cave.shelter_at(pos))
-	for p: BuildingPiece in pieces_near(pos, 4.0):
+	for p: BuildingPiece in pieces_near(pos, 7.0):
 		if not p.built:
 			continue
 		var local := p.global_transform.affine_inverse() * pos
-		if p.piece_id == &"lean_to" and absf(local.x) < 1.6 and local.z > -1.4 and local.z < 1.3 and local.y < 2.2:
+		if _inside_dwelling(p.piece_id, local):
 			best = maxf(best, p.shelter_value())
 		elif p.piece_id == &"foundation" and absf(local.x) <= 1.05 and absf(local.z) <= 1.05 \
 				and local.y > 0.0 and local.y < BuildingPiece.WALL_H + 0.5:
@@ -1366,6 +1547,22 @@ func get_shelter_at(pos: Vector3) -> float:
 				# Roof alone shelters a bit; each wall adds more (max with 3+ walls).
 				best = maxf(best, 5.0 + 2.0 * mini(walls, 3) + minf(extra, 6.0))
 	return best
+
+
+## True when `local` (piece space) is under a placed hut, house, longhouse or canopy.
+func _inside_dwelling(id: StringName, local: Vector3) -> bool:
+	if local.y < 0.05:
+		return false
+	match id:
+		&"hut":
+			return Vector2(local.x, local.z).length() < 2.15 and local.y < 3.2
+		&"house":
+			return absf(local.x) < 2.15 and absf(local.z) < 2.8 and local.y < 4.8
+		&"longhouse":
+			return absf(local.x) < 3.55 and absf(local.z) < 5.0 and local.y < 6.6
+		&"canopy":
+			return absf(local.x) < 1.9 and absf(local.z) < 2.35 and local.y < 3.15
+	return false
 
 
 ## Bulk time skip (sleep): advances the clock and every time-simulated system consistently.

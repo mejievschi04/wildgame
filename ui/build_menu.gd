@@ -78,7 +78,7 @@ func _ready() -> void:
 	for i in ids.size():
 		var id: StringName = ids[i]
 		var b := UITheme.button(Loc.t("BUILD_%s" % String(id).to_upper()), _choose.bind(id))
-		b.custom_minimum_size = Vector2(176, 46)
+		b.custom_minimum_size = Vector2(148 if ids.size() > 16 else 176, 40 if ids.size() > 16 else 46)
 		b.icon = _swatch(Color(str(ItemDB.get_piece(id).get("icon", "#888888"))))
 		var a := -PI * 0.5 + TAU * i / ids.size()
 		b.position = Vector2(cos(a) * _rx, sin(a) * _ry) - b.custom_minimum_size * 0.5

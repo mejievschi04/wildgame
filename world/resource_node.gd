@@ -33,9 +33,6 @@ func setup(p_id: String, p_kind: StringName, size_scale: float = 1.0, yaw: float
 	collision_mask = 0
 	add_to_group("interactable")
 	add_to_group("persistent")
-	if regrow_seconds > 0.0:
-		add_to_group("time_sim")
-		add_to_group("slow_sim")
 	add_to_group("resource_node")
 	if kind in [&"sticks", &"stones"]:
 		add_to_group("gather_pile")
@@ -177,7 +174,19 @@ func _consume_one() -> void:
 	_refresh()
 
 
+func _set_simulating(active: bool) -> void:
+	if active == is_in_group("slow_sim"):
+		return
+	if active:
+		add_to_group("slow_sim")
+		add_to_group("time_sim")
+	else:
+		remove_from_group("slow_sim")
+		remove_from_group("time_sim")
+
+
 func _refresh() -> void:
+	_set_simulating(regrow_seconds > 0.0 and remaining < capacity and regrow_left > 0.0)
 	var depleted := remaining <= 0
 	var visible_parts := _full_parts.size()
 	if kind == &"stones":

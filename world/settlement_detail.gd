@@ -123,7 +123,15 @@ static func place(world: ForestWorld, parent: Node3D, label: String, style: Stri
 	visual.scale = s
 	body.add_child(visual)
 	dress(visual, kind, body.position)
+	if kind in ["Hall", "House", "Hut"]:
+		BuildingInterior.add(visual, model)
+	body.set_meta("flora_half", half)
+	body.set_meta("enclosed", kind in ["Hall", "House", "Hut"])
 	_collide(body, String(info.shape), half, float(info.height) * s.y)
+	if kind in ["Hall", "House", "Hut"]:
+		_creature_gate(body, String(info.shape), half)
+	if kind in ["Hall", "House", "Hut", "Ruin", "Tower", "Canopy"]:
+		body.add_to_group("roofed")
 	if info.has("smoke"):  # a lived-in hut: real hearth smoke out of its smoke hole
 		var smoke := HutSmoke.new()
 		smoke.name = "Smoke"
@@ -143,6 +151,7 @@ static func _collide(body: StaticBody3D, shape: String, half: Vector2, height: f
 			var jamb := (half.x - 0.9) * 0.5
 			for side: float in [-1.0, 1.0]:
 				_box(body, Vector3(side * (0.9 + jamb), wall_h * 0.5, half.y - 0.2), Vector3(jamb * 2.0, wall_h, t))
+			_box(body, Vector3(0, height - 0.28, 0), Vector3(half.x * 1.96, 0.24, half.y * 1.96))
 		"round":  # a ring with the door gap at +Z
 			const N := 14
 			for i in N:
@@ -154,9 +163,26 @@ static func _collide(body: StaticBody3D, shape: String, half: Vector2, height: f
 				var cs := _box(body, Vector3(p.x, wall_h * 0.5, p.y),
 					Vector3(TAU * maxf(half.x, half.y) / N * 0.95, wall_h, 0.4))
 				cs.rotation.y = a
+			_box(body, Vector3(0, height - 0.22, 0), Vector3(half.x * 1.9, 0.24, half.y * 1.9))
 		"open":
 			for c: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 				_box(body, Vector3(c.x * half.x * 0.95, 1.2, c.y * half.y * 0.95), Vector3(0.3, 2.4, 0.3))
+			_box(body, Vector3(0, height - 0.28, 0), Vector3(half.x * 1.85, 0.2, half.y * 1.85))
+
+
+## A slab in the doorway that only creatures collide with. The player walks through; animals and
+## foreign soldiers do not. Layer 32 is not in the player's mask.
+static func _creature_gate(body: StaticBody3D, shape: String, half: Vector2) -> void:
+	var gate := StaticBody3D.new()
+	gate.name = "CreatureGate"
+	gate.collision_layer = 32
+	gate.collision_mask = 0
+	body.add_child(gate)
+	var h := 2.3
+	if shape == "round":
+		_box(gate, Vector3(0, h * 0.5, half.y * 0.86), Vector3(1.9, h, 0.5))
+	else:
+		_box(gate, Vector3(0, h * 0.5, half.y - 0.25), Vector3(1.9, h, 0.5))
 
 
 static func _box(body: StaticBody3D, at: Vector3, size: Vector3) -> CollisionShape3D:
@@ -165,12 +191,19 @@ static func _box(body: StaticBody3D, at: Vector3, size: Vector3) -> CollisionSha
 
 ## The lookout tower (the user's Tripo model, re-dyed per clan). `toward` = the point its ladder and banner face.
 static func tower(world: ForestWorld, parent: Node3D, at: Vector2, style: String, toward: Vector2) -> void:
+	const Ladder := preload("res://world/tower_ladder.gd")
 	var facing := (toward - at).normalized()
 	var body := place(world, parent, "LookoutTower", style, "Tower", at, atan2(facing.x, facing.y))
 	for c in body.get_children():
 		if c is CollisionShape3D:
 			c.free()
 	_box(body, Vector3.UP * 1.8, Vector3(4.4, 4.2, 4.4))  # the tapering stone base
+	body.set_script(Ladder)
+	body.add_to_group("interactable")
+	var foot := body.to_global(Vector3(0.7, 0, 3.1))
+	body.set("foot", body.to_local(world.ground_point(foot.x, foot.z)) + Vector3.UP * 0.05)
+	_box(body, Vector3(0, Ladder.DECK - 0.12, 0), Vector3(3.5, 0.24, 3.5))
+	_box(body, Vector3(0.55, Ladder.DECK * 0.5, 2.1), Vector3(0.95, Ladder.DECK, 0.28))
 
 
 static func gate(world: ForestWorld, parent: Node3D, at: Vector2, style: String, yaw: float,

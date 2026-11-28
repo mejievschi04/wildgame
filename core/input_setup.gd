@@ -6,7 +6,7 @@ extends RefCounted
 const REMAPPABLE := [
 	&"move_forward", &"move_back", &"move_left", &"move_right", &"jump", &"sprint", &"crouch",
 	&"interact", &"alt_interact", &"primary_action", &"secondary_action", &"inventory",
-	&"journal", &"map", &"weapon_wheel", &"build_menu", &"toggle_snap", &"gesture", &"pause", &"hotbar_1", &"hotbar_2", &"hotbar_3", &"hotbar_4", &"hotbar_5", &"hotbar_6",
+	&"journal", &"craft", &"map", &"weapon_wheel", &"build_menu", &"toggle_snap", &"gesture", &"pause", &"hotbar_1", &"hotbar_2", &"hotbar_3", &"hotbar_4", &"hotbar_5", &"hotbar_6",
 ]
 
 
@@ -29,6 +29,7 @@ static func defaults() -> Dictionary:
 		&"secondary_action": [_mouse(MOUSE_BUTTON_RIGHT), _axis(JOY_AXIS_TRIGGER_LEFT, 1.0)],
 		&"inventory": [_key(KEY_TAB), _button(JOY_BUTTON_BACK)],
 		&"journal": [_key(KEY_J)],
+		&"craft": [_key(KEY_K)],
 		&"map": [_key(KEY_M), _button(JOY_BUTTON_DPAD_RIGHT)],
 		&"weapon_wheel": [_key(KEY_Q), _button(JOY_BUTTON_LEFT_SHOULDER)],
 		&"build_menu": [_key(KEY_B), _button(JOY_BUTTON_DPAD_UP)],

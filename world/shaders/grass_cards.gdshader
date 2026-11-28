@@ -2,7 +2,8 @@
 // one of four painted clumps (T_GrassCards_D: lush, tall with seed heads, dry, flowering). Instances live on a
 // grid in a ±radius window that wraps around the camera, so each clump keeps a stable world position while in
 // view. Height comes from the terrain grid (same interpolation as ForestWorld.height_at); a baked mask keeps
-// water, steep rock and dense forest bare, and fires/buildings clear a circle. Wind from the weather.
+// water, steep rock and dense forest bare, and fires/buildings clear a circle. Wind from the weather blows in
+// passing gusts; the player and creatures nearby part the grass where they walk.
 shader_type spatial;
 #include "res://world/shaders/cloud_shadow.gdshaderinc"
 #include "res://world/shaders/biome.gdshaderinc"
@@ -22,6 +23,7 @@ uniform float radius = 24.0;
 uniform vec2 wind_dir = vec2(0.8, 0.6);
 uniform float wind_strength = 0.35;
 uniform vec4 bare[12];
+uniform vec4 movers[8];   // xz, radius, rustle 0..1 (walking): the player and creatures nearby part the grass
 uniform bool forest_floor = false;
 uniform float columns = 5.0;        // atlas columns (512 px each)
 uniform float water_level = 0.0;  // T_ForestCards_D: fern, sedge, bilberry, sapling under the trees  // xz centre, radius (fires, buildings)
@@ -66,85 +68,97 @@ void vertex() {
 	vec3 cam = INV_VIEW_MATRIX[3].xyz;
 	vec2 span = vec2(radius * 2.0);
 	vec2 wrapped = cam.xz + mod(inst.xz - cam.xz + radius, span) - radius;
-	vec2 grad;
-	float h = terrain_h(wrapped, grad);
-	float r1 = hash(inst.xz);
-	float r2 = hash(inst.xz + 17.0);
-	float want = texture(grass_mask, wrapped / map_size + 0.5).r
-		* (1.0 - smoothstep(0.25, 0.55, texture(terrain_masks, wrapped / map_size + 0.5).r));  // not in creek beds
-	float n1 = texture(macro_noise, wrapped * 0.013).r;
-	float dryness = smoothstep(0.5, 0.85, texture(macro_noise, wrapped * 0.004).r + (n1 - 0.5) * 0.3);
-	float tall = smoothstep(0.55, 0.72, texture(macro_noise, wrapped * 0.025 + vec2(0.71, 0.13)).r);
-	float bloom = smoothstep(0.6, 0.75, texture(macro_noise, wrapped * 0.03 + vec2(0.31, 0.77)).r) * (1.0 - dryness);
-	// which clump: flowers in their patches, tall grass in its swathes, dry clumps where the meadow is dry
-	float col = 0.0;
-	float hmul = 1.0;
-	if (forest_floor) {
-		// sedge and bilberry carpets. No fern or spruce-sapling card: a frond or a little spruce painted on a flat card
-		// reads as a ladder standing in the ground whenever it faces the camera; the 3D ferns and the groves' 3D
-		// saplings (Vegetation) stand in for them.
-		col = r2 < 0.6 ? 2.0 : 1.0;
-		hmul = col == 0.0 ? 1.05 : (col == 3.0 ? 2.4 : (col == 2.0 ? 0.85 : 1.15));
-	} else {
-		if (r2 < dryness * 0.75) col = 2.0;
-		if (r2 > 1.0 - tall * 0.8) col = 1.0;
-		if (hash(inst.xz + 41.0) < bloom * 0.55) col = 3.0;
-		// reeds and cattails along the water's edge
-		float bank = (1.0 - smoothstep(0.6, 1.3, h - water_level))
-			* smoothstep(0.35, 0.65, texture(macro_noise, wrapped * 0.05 + vec2(0.9, 0.2)).r);  // reed beds, not a hedge
-		if (hash(inst.xz + 63.0) < bank * 0.8) {
-			col = 4.0;
-			hmul = 2.4;
-		}
-	}
-	// climate: lush, tall jungle undergrowth in the south; short, sparse, rusty tundra sward in the north
-	float jg = jungle_at(wrapped);
-	float tn = tundra_at(wrapped);
-	v_jungle = 0.0;
-	if (forest_floor && hash(inst.xz + 77.0) < jg) {
-		v_jungle = 1.0;
-		col = floor(hash(inst.xz + 91.0) * 3.99);
-		hmul = col == 2.0 ? 2.6 : (col == 0.0 ? 2.0 : 1.6);
-	}
-	if (!forest_floor) {
-		if (col == 2.0) col = mix(col, 0.0, step(0.5, jg));          // no dry clumps in the jungle
-		if (col == 3.0 && tn > 0.5 && r2 > 0.15) col = 2.0;          // few flowers on the tundra
-		if (tn > 0.3 && r2 < tn * 0.6) col = 2.0;
-		if (col == 4.0 && tn > 0.4) { col = 0.0; hmul = 1.0; }       // no reed beds on the tundra
-		hmul = mix(hmul, hmul * 1.35, jg);
-	}
-	v_tundra = max(tn, taiga_at(wrapped));
-	v_col = col;
-	v_dry = dryness;
-	v_tint = 0.85 + 0.3 * hash(inst.xz + 5.0);
-	// under the snow of the cold north only a few dry stalks poke through (none on the glacier)
-	float tg = taiga_at(wrapped);
-	want *= (1.0 - 0.88 * tg) * (1.0 - glacier_at(wrapped));
-	if (tg > 0.5) { col = 2.0; hmul *= 0.8; }
-	float keep = step(r1, want);
-	for (int i = 0; i < 12; i++) {
-		if (bare[i].z > 0.0 && distance(wrapped, bare[i].xy) < bare[i].z) {
-			keep = 0.0;
-		}
-	}
 	float dist = distance(wrapped, cam.xz);
 	float fade = 1.0 - smoothstep(radius * 0.7, radius * 0.97, dist);
-	// LOD: far clusters keep one of their three cards (COLOR.g = card id)
 	float lod = step(COLOR.g, 1.0 - 0.66 * smoothstep(radius * 0.35, radius * 0.6, dist));
-	vec3 local = VERTEX - inst;
-	float hscale = (forest_floor || col == 4.0 ? hmul : (col == 1.0 ? 1.5 : 1.0) * mix(1.0, 1.35, jg)) * mix(0.75, 1.25, hash(inst.xz + 9.0));
-	hscale *= mix(1.0, 0.55, tn);                    // tundra: everything hugs the ground
-	keep *= step(hash(inst.xz + 53.0), 1.0 - 0.45 * tn);   // …and is sparse
-	float s = keep * lod * fade;
-	local.y *= s * hscale;
-	local.xz *= s;  // hidden clumps collapse to a point (a flattened card would lie on the ground as a pale patch)
-	float top = clamp(1.0 - UV.y, 0.0, 1.0);  // atlas: roots at the bottom (UV.y = 1)
-	float gust = sin(TIME * 1.6 + dot(wrapped, vec2(0.21, 0.13))) * 0.5 + 0.6 + 0.25 * sin(TIME * 3.9 + wrapped.x * 0.9);
-	local.xz += wind_dir * gust * wind_strength * top * top * 0.35 * hscale;
-	VERTEX = vec3(wrapped.x, h - 0.04, wrapped.y) + local;
-	NORMAL = normalize(vec3(-grad.x, 1.0, -grad.y));
-	v_up = normalize((VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	v_cloud = cloud_shadow(vec3(wrapped.x, h, wrapped.y));
+	float tg = 0.0;
+	float tn = 0.0;
+	bool visible_card = fade > 0.0 && lod > 0.0;
+	if (visible_card) {
+		float want = texture(grass_mask, wrapped / map_size + 0.5).r
+			* (1.0 - smoothstep(0.25, 0.55, texture(terrain_masks, wrapped / map_size + 0.5).r));  // not in creek beds
+		tg = taiga_at(wrapped);
+		want *= (1.0 - 0.88 * tg) * (1.0 - glacier_at(wrapped));
+		tn = tundra_at(wrapped);
+		visible_card = hash(inst.xz) <= want && hash(inst.xz + 53.0) <= 1.0 - 0.45 * tn;
+	}
+	for (int i = 0; i < 12 && visible_card; i++) {
+		if (bare[i].z > 0.0 && distance(wrapped, bare[i].xy) < bare[i].z) {
+			visible_card = false;
+		}
+	}
+	if (!visible_card) {
+		VERTEX = vec3(wrapped.x, 0.0, wrapped.y);
+	} else {
+		vec2 grad;
+		float h = terrain_h(wrapped, grad);
+		float r2 = hash(inst.xz + 17.0);
+		float n1 = texture(macro_noise, wrapped * 0.013).r;
+		float dryness = smoothstep(0.5, 0.85, texture(macro_noise, wrapped * 0.004).r + (n1 - 0.5) * 0.3);
+		float tall = smoothstep(0.55, 0.72, texture(macro_noise, wrapped * 0.025 + vec2(0.71, 0.13)).r);
+		float bloom = smoothstep(0.6, 0.75, texture(macro_noise, wrapped * 0.03 + vec2(0.31, 0.77)).r) * (1.0 - dryness);
+		// which clump: flowers in their patches, tall grass in its swathes, dry clumps where the meadow is dry
+		float col = 0.0;
+		float hmul = 1.0;
+		if (forest_floor) {
+			// sedge and bilberry carpets. No fern or spruce-sapling card: a frond or a little spruce painted on a flat card
+			// reads as a ladder standing in the ground whenever it faces the camera; the 3D ferns and the groves' 3D
+			// saplings (Vegetation) stand in for them.
+			col = r2 < 0.6 ? 2.0 : 1.0;
+			hmul = col == 0.0 ? 1.05 : (col == 3.0 ? 2.4 : (col == 2.0 ? 0.85 : 1.15));
+		} else {
+			if (r2 < dryness * 0.75) col = 2.0;
+			if (r2 > 1.0 - tall * 0.8) col = 1.0;
+			if (hash(inst.xz + 41.0) < bloom * 0.55) col = 3.0;
+			// the shoreline's reed beds are gatherable clumps (Vegetation), not a wall of cards
+		}
+		// climate: lush, tall jungle undergrowth in the south; short, sparse, rusty tundra sward in the north
+		float jg = jungle_at(wrapped);
+		v_jungle = 0.0;
+		if (forest_floor && hash(inst.xz + 77.0) < jg) {
+			v_jungle = 1.0;
+			col = floor(hash(inst.xz + 91.0) * 3.99);
+			hmul = col == 2.0 ? 2.6 : (col == 0.0 ? 2.0 : 1.6);
+		}
+		if (!forest_floor) {
+			if (col == 2.0) col = mix(col, 0.0, step(0.5, jg));          // no dry clumps in the jungle
+			if (col == 3.0 && tn > 0.5 && r2 > 0.15) col = 2.0;          // few flowers on the tundra
+			if (tn > 0.3 && r2 < tn * 0.6) col = 2.0;
+			hmul = mix(hmul, hmul * 1.35, jg);
+		}
+		v_tundra = max(tn, tg);
+		v_col = col;
+		v_dry = dryness;
+		v_tint = 0.85 + 0.3 * hash(inst.xz + 5.0);
+		if (tg > 0.5) { col = 2.0; hmul *= 0.8; }
+		vec3 local = VERTEX - inst;
+		float hscale = (forest_floor || col == 4.0 ? hmul : (col == 1.0 ? 1.5 : 1.0) * mix(1.0, 1.35, jg)) * mix(0.75, 1.25, hash(inst.xz + 9.0));
+		hscale *= mix(1.0, 0.55, tn);                    // tundra: everything hugs the ground
+		local.y *= fade * hscale;
+		local.xz *= fade;
+		float top = clamp(1.0 - UV.y, 0.0, 1.0);  // atlas: roots at the bottom (UV.y = 1)
+		// still air most of the time; a gust sweeps across the meadow now and then, more often the stronger the wind
+		float front = sin(TIME * 0.21 - dot(wrapped, wind_dir) * 0.035) + 0.6 * sin(TIME * 0.077 + 1.3);
+		float gust = smoothstep(0.9, 1.5, front + wind_strength * 1.2);
+		if (gust > 0.0) {
+			float sway = sin(TIME * 2.4 + dot(wrapped, vec2(0.21, 0.13))) * 0.5 + 0.7;
+			local.xz += wind_dir * gust * sway * (0.35 + 0.65 * wind_strength) * top * top * 0.3 * hscale;
+		}
+		for (int i = 0; i < 8; i++) {
+			if (movers[i].z <= 0.0) continue;
+			vec2 away = wrapped - movers[i].xy;
+			float l = length(away);
+			if (l >= movers[i].z) continue;
+			float k = 1.0 - l / movers[i].z;
+			local.xz += away / max(l, 0.05) * k * top * 0.35 * hscale;
+			local.y *= 1.0 - 0.4 * k * top;
+			local.xz += vec2(sin(TIME * 11.0 + r2 * 6.0), cos(TIME * 9.0 + r2 * 6.0)) * 0.05 * k * movers[i].w * top;
+		}
+		VERTEX = vec3(wrapped.x, h - 0.04, wrapped.y) + local;
+		NORMAL = normalize(vec3(-grad.x, 1.0, -grad.y));
+		v_up = normalize((VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		v_cloud = cloud_shadow(vec3(wrapped.x, h, wrapped.y));
+	}
 }
 
 void fragment() {

@@ -32,6 +32,7 @@ var _moon_disc: MeshInstance3D
 var _moon_mat: ShaderMaterial
 var _stars: MeshInstance3D
 var _stars_mat: ShaderMaterial
+var _shadow_dist := 65.0
 
 
 func _ready() -> void:
@@ -64,8 +65,8 @@ func _ready() -> void:
 	environment.ssao_intensity = 1.7
 	environment.ssao_light_affect = 0.22  # contact shadows also in sunlight: grass roots, rocks and trunks sit in the ground
 	environment.ssao_detail = 0.38
-	# Bounced light: screen-space indirect (medium+) and SDFGI (high) — warm light off the ground onto bodies.
-	environment.ssil_enabled = true
+	# Bounced light stays off. SSAO is the one screen pass the quality preset turns on (medium and high).
+	environment.ssil_enabled = false
 	environment.ssil_radius = 4.0
 	environment.ssil_intensity = 0.8
 	environment.sdfgi_use_occlusion = true
@@ -144,7 +145,8 @@ func _apply_settings() -> void:
 	day_length_sec = maxf(float(Settings.get_value("gameplay", "day_length_min")), 4.0) * 60.0
 	sun.shadow_enabled = bool(Settings.get_value("video", "shadows"))
 	var q := Settings.quality()
-	sun.directional_shadow_max_distance = q.shadow_dist
+	_shadow_dist = float(q.shadow_dist)
+	sun.directional_shadow_max_distance = _shadow_dist
 	RenderingServer.directional_shadow_atlas_set_size(int(q.shadow_atlas), true)
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if int(q.splits) == 2 \
 		else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
@@ -155,6 +157,12 @@ func _apply_settings() -> void:
 
 
 func _process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_process_work(delta)
+	PerfMonitor.add_usec(&"day_night", int(Time.get_ticks_usec() - t0))
+
+
+func _process_work(delta: float) -> void:
 	if not frozen:
 		advance(delta)
 	update_visuals()
@@ -243,6 +251,11 @@ func update_visuals() -> void:
 	var day_k := smoothstep(-0.08, 0.3, elev)  # 0 night … 1 day
 	var dusk_k := 1.0 - absf(clampf(elev * 1.9, -1.0, 1.0))  # strongest near the horizon: a long golden hour
 	sun.visible = elev > -0.05
+	# A low sun is still daylight, but its shadow map stretches across the whole forest and the frame dies
+	# well before night. The light stays; the map shrinks, then switches off near the horizon.
+	var shadow_k := smoothstep(0.15, 0.4, elev)
+	sun.shadow_enabled = bool(Settings.get_value("video", "shadows")) and shadow_k > 0.08
+	sun.directional_shadow_max_distance = _shadow_dist * maxf(shadow_k, 0.08)
 	# Strong warm key light vs. a dimmer blue sky fill: the contrast that reads as "real daylight".
 	# High sun is a bit gentler than low golden light (keeps midday from washing out).
 	sun.light_energy = lerpf(2.8, 2.3, clampf(elev, 0.0, 1.0)) * day_k * (1.0 - 0.75 * cloud)
@@ -285,7 +298,10 @@ func update_visuals() -> void:
 	# day: a light haze that layers the distance (near trees crisp, far ridges paling into blue), still kilometres
 	environment.fog_density = lerpf(0.006, 0.00045, day_k) + fog_extra + cloud * 0.0015
 	environment.volumetric_fog_albedo = Color(1.0, 0.96, 0.9).lerp(hor, 0.4)
-	environment.volumetric_fog_density = lerpf(0.012, 0.0035, day_k) + 0.007 * dusk_k * day_k  # shafts through the trees
+	# Shafts only while the sun is high. At a low angle the same pass walks every tree and is what stalls the evening.
+	var want_shafts := bool(Settings.quality().volfog) and elev > 0.4
+	environment.volumetric_fog_enabled = want_shafts
+	environment.volumetric_fog_density = 0.0035
 	# Valley mist: thick in the early morning and at dusk, burnt off by midday.
 	var morning := clampf(1.0 - absf(time_hours - 6.5) / 3.0, 0.0, 1.0)
 	var evening := clampf(1.0 - absf(time_hours - 20.0) / 2.5, 0.0, 1.0)

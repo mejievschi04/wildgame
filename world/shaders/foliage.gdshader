@@ -27,6 +27,7 @@ varying float v_snow;  // snow lying on the branches (the cold north): more on t
 
 global uniform float wind_strength;
 global uniform vec2 wind_direction;
+global uniform float rain_amount;
 
 void vertex() {
 	v_ao = 1.0;
@@ -44,14 +45,20 @@ void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_cloud = cloud_shadow(wp);
 	float h = clamp(VERTEX.y / height_ref, 0.0, 1.0);
-	h *= h;
-	float t = TIME * (0.8 + wind_strength);
-	float phase = dot(wp.xz, vec2(0.11, 0.07));
-	float gust = sin(t * 0.6 + phase) * 0.5 + 0.5;
-	float flutter = sin(t * 3.7 + phase * 3.0 + VERTEX.x * 4.0 + VERTEX.z * 3.0);
-	float amount = wind_strength * (0.45 + 0.55 * gust) * h * sway;
-	vec3 offset_world = vec3(wind_direction.x, 0.0, wind_direction.y) * amount
-		+ vec3(0.0, flutter * 0.08 * wind_strength * h * sway, 0.0);
+	h *= h; // the base stays put; the crown travels further than the trunk
+	float dist = distance(MODEL_MATRIX[3].xz, INV_VIEW_MATRIX[3].xz);
+	float detail = smoothstep(90.0, 28.0, dist);
+	vec2 wind = wind_direction;
+	float along = dot(wp.xz, wind);
+	float phase = dot(wp.xz, vec2(0.07, 0.05));
+	// A gust rolls through the forest along the wind, then the leaves shiver on top of it.
+	float gust = smoothstep(0.25, 0.82, sin(TIME * 0.33 - along * 0.045 + phase) * 0.5 + 0.5);
+	gust = mix(gust, 1.0, smoothstep(0.72, 1.0, wind_strength) * 0.5);
+	float flutter = sin(TIME * 3.2 + phase * 2.4 + VERTEX.x * 5.0 + VERTEX.z * 4.0) * detail;
+	float amount = wind_strength * (0.32 + 0.68 * gust) * h * sway;
+	vec3 offset_world = vec3(wind.x, 0.0, wind.y) * amount;
+	offset_world.y += flutter * 0.045 * wind_strength * h * sway;
+	offset_world.xz += vec2(-wind.y, wind.x) * flutter * 0.035 * wind_strength * h * sway;
 	VERTEX += inverse(mat3(MODEL_MATRIX)) * offset_world;
 	if (far_begin > 0.0 && distance(MODEL_MATRIX[3].xz, INV_VIEW_MATRIX[3].xz) < far_begin) {
 		VERTEX = vec3(0.0);
@@ -77,6 +84,8 @@ void fragment() {
 		NORMAL_MAP = texture(normal_tex, UV).rgb;
 	}
 	BACKLIGHT = backlight_color * (crown ? v_ao : 1.0);
-	ROUGHNESS = 0.82;
-	SPECULAR = 0.12;
+	float wet = clamp(rain_amount, 0.0, 1.0);
+	ALBEDO *= mix(1.0, 0.78, wet);
+	ROUGHNESS = mix(0.86, 0.58, wet * 0.65);
+	SPECULAR = mix(0.08, 0.2, wet);
 }

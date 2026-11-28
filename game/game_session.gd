@@ -10,6 +10,7 @@ var world: ForestWorld
 var player: Player
 var hud: HUD
 var inventory_screen: InventoryScreen
+var craft_screen: CraftScreen
 var map_screen: MapScreen
 var weapon_wheel: WeaponWheel
 var pause_menu: PauseMenu
@@ -106,6 +107,13 @@ func _build_ui() -> void:
 	inventory_screen.bind(player)
 	inventory_screen.closed.connect(_on_ui_closed)
 	inventory_screen.build_requested.connect(open_build_menu)
+	inventory_screen.craft_requested.connect(open_craft)
+	craft_screen = CraftScreen.new()
+	craft_screen.player = player
+	layer.add_child(craft_screen)
+	craft_screen.bind(player)
+	craft_screen.closed.connect(_on_ui_closed)
+	craft_screen.inventory_requested.connect(func() -> void: open_inventory(0))
 	weapon_wheel = WeaponWheel.new()
 	weapon_wheel.player = player
 	layer.add_child(weapon_wheel)
@@ -169,16 +177,28 @@ func _process(delta: float) -> void:
 func is_ui_open() -> bool:
 	if inventory_screen == null or _opening_pending or _opening != null:
 		return true
-	return inventory_screen.visible or pause_menu.visible or death_screen.visible \
+	return inventory_screen.visible or craft_screen.visible or pause_menu.visible or death_screen.visible \
 		or build_menu.visible or storage_screen.visible or map_screen.visible or weapon_wheel.visible
 
 
 func open_inventory(tab: int = 0) -> void:
+	if craft_screen and craft_screen.visible:
+		craft_screen.visible = false
 	player.placement.cancel()
 	player.input_enabled = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	hud.suppressed = true
 	inventory_screen.open(tab)
+
+
+func open_craft() -> void:
+	if inventory_screen.visible:
+		inventory_screen.visible = false
+	player.placement.cancel()
+	player.input_enabled = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	hud.suppressed = true
+	craft_screen.open()
 
 
 func open_map() -> void:
@@ -218,7 +238,7 @@ func _on_ui_closed() -> void:
 func _on_player_died(cause: StringName) -> void:
 	player.input_enabled = false
 	weapon_wheel.close(false)
-	for ui: Control in [inventory_screen, build_menu, storage_screen, map_screen]:
+	for ui: Control in [inventory_screen, craft_screen, build_menu, storage_screen, map_screen]:
 		ui.visible = false
 	death_screen.show_death(cause)
 
@@ -239,6 +259,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("journal"):
 		open_inventory(1)
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("craft"):
+		open_craft()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("weapon_wheel") and not player.build.active and not player.placement.active:
 		player.input_enabled = false

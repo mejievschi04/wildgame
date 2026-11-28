@@ -230,6 +230,7 @@ func complete() -> void:
 	delivered.clear()
 	health = max_health
 	_refresh()
+	_arm_trap()
 
 
 ## Refund for dismantling/collapse: blueprints return everything delivered, built pieces a ratio of cost.
@@ -297,6 +298,8 @@ func get_status_text() -> String:
 		&"drying_rack":
 			if not drying.is_empty():
 				bits.append(Loc.t("STATUS_DRYING", {"n": drying.size()}))
+		&"snare", &"spike_trap":
+			bits.append(Loc.t("STATUS_TRAP"))
 		&"garden_bed":
 			bits.append(farm.status_text())
 	if health < max_health:
@@ -447,7 +450,8 @@ func _world() -> ForestWorld:
 func _refresh(reveal: bool = true) -> void:
 	if _visual == null:
 		return
-	collision_layer = 1 if built else 4
+	# Traps stay soft: the look ray can deliver materials, animals and people still walk in.
+	collision_layer = 4 if piece_id in [&"snare", &"spike_trap"] else (1 if built else 4)
 	var n := stages_done()
 	BuildingPiece.apply_stages(_visual, n)
 	if reveal and _stages_shown >= 0 and n > _stages_shown and is_inside_tree():
@@ -546,11 +550,44 @@ static func _blueprint_mat() -> StandardMaterial3D:
 
 func _rebuild_collision() -> void:
 	for c in get_children():
-		if c is CollisionShape3D:
+		if c is CollisionShape3D or c.name == "CreatureGate":
 			remove_child(c)
 			c.queue_free()
 	_door_shape = null
 	_build_collision()
+
+
+## Walls, a door gap on +Z, and a roof slab so rain stops inside. `open` is posts plus a roof.
+func _shelter_shell(shape: String, half: Vector2, height: float) -> void:
+	var wall_h := minf(2.5, height * 0.72)
+	var t := 0.32
+	if shape == "round":
+		const N := 12
+		for i in N:
+			var a := TAU * (i + 0.5) / N
+			var dir := Vector2(sin(a), cos(a))
+			if dir.y > 0.92:
+				continue
+			var p := Vector2(dir.x * half.x, dir.y * half.y) * 0.88
+			var cs := Graybox.add_shape(self, Graybox.box_shape(Vector3(TAU * half.x / N * 0.9, wall_h, 0.35)),
+				Vector3(p.x, wall_h * 0.5, p.y))
+			cs.rotation.y = a
+	elif shape == "rect":
+		Graybox.add_shape(self, Graybox.box_shape(Vector3(t, wall_h, half.y * 2.0)), Vector3(-half.x + 0.25, wall_h * 0.5, 0))
+		Graybox.add_shape(self, Graybox.box_shape(Vector3(t, wall_h, half.y * 2.0)), Vector3(half.x - 0.25, wall_h * 0.5, 0))
+		Graybox.add_shape(self, Graybox.box_shape(Vector3(half.x * 2.0, wall_h, t)), Vector3(0, wall_h * 0.5, -half.y + 0.2))
+		var jamb := (half.x - 0.85) * 0.5
+		if jamb > 0.2:
+			for side in [-1.0, 1.0]:
+				Graybox.add_shape(self, Graybox.box_shape(Vector3(jamb * 2.0, wall_h, t)),
+					Vector3(side * (0.85 + jamb), wall_h * 0.5, half.y - 0.2))
+	else:
+		for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			Graybox.add_shape(self, Graybox.box_shape(Vector3(0.28, 2.3, 0.28)),
+				Vector3(c.x * half.x * 0.92, 1.15, c.y * half.y * 0.92))
+	Graybox.add_shape(self, Graybox.box_shape(Vector3(half.x * 1.92, 0.22, half.y * 1.92)), Vector3(0, height - 0.18, 0))
+	if shape != "open":
+		_creature_gate(Vector3(0, 1.15, half.y * (0.86 if shape == "round" else 1.0) - 0.25), Vector3(1.9, 2.3, 0.5))
 
 
 func _build_collision() -> void:
@@ -568,6 +605,7 @@ func _build_collision() -> void:
 			for sx in [-1.0, 1.0]:
 				Graybox.add_shape(self, Graybox.box_shape(Vector3(side, WALL_H, th)), Vector3(sx * (DOOR_W + side) * 0.5, WALL_H * 0.5, 0))
 			Graybox.add_shape(self, Graybox.box_shape(Vector3(DOOR_W, WALL_H - DOOR_H, th)), Vector3(0, (WALL_H + DOOR_H) * 0.5, 0))
+			_creature_gate(Vector3(0, DOOR_H * 0.5, 0), Vector3(DOOR_W - 0.04, DOOR_H, 0.28))
 		&"window_wall":
 			var w := BuildingVisuals.WINDOW
 			for r: Rect2 in BuildingVisuals._rects_minus(Rect2(-GRID * 0.5, 0.0, GRID, WALL_H), w):
@@ -596,22 +634,114 @@ func _build_collision() -> void:
 				var c := Vector3(0, BuildingVisuals.EAVE_Y + rise * 0.5, side * run * 0.5) + n * 0.12
 				Graybox.add_shape(self, Graybox.box_shape(Vector3(BuildingVisuals.ROOF_HALF_X * 2.0, 0.2, Vector2(run, rise).length())),
 					c, Vector3(rad_to_deg(side * pitch), 0, 0))
-		&"lean_to":
-			Graybox.add_shape(self, Graybox.box_shape(Vector3(3.0, 2.75, 0.12)), Vector3(0, 1.08, -0.08), Vector3(-38, 0, 0))
+		&"hut":
+			_shelter_shell("round", Vector2(2.7, 2.7), 3.35)
+		&"house":
+			_shelter_shell("rect", Vector2(2.5, 3.2), 5.2)
+		&"longhouse":
+			_shelter_shell("rect", Vector2(4.0, 5.5), 7.4)
+		&"canopy":
+			_shelter_shell("open", Vector2(2.2, 2.7), 3.3)
+		&"snare":
+			Graybox.add_shape(self, Graybox.box_shape(Vector3(1.2, 1.1, 1.2)), Vector3(0, 0.55, 0))
+		&"spike_trap":
+			Graybox.add_shape(self, Graybox.box_shape(Vector3(1.8, 1.1, 1.8)), Vector3(0, 0.55, 0))
 		_:
 			var fp: Array = def.get("footprint", [1, 1, 1])
 			var size := Vector3(float(fp[0]), float(fp[1]), float(fp[2]))
 			Graybox.add_shape(self, Graybox.box_shape(size), Vector3(0, size.y * 0.5, 0))
 
 
+## Doorway slab on layer 32. Creatures and soldiers collide with it; the player does not.
+func _creature_gate(at: Vector3, size: Vector3) -> void:
+	var gate := StaticBody3D.new()
+	gate.name = "CreatureGate"
+	gate.collision_layer = 32
+	gate.collision_mask = 0
+	add_child(gate)
+	Graybox.add_shape(gate, Graybox.box_shape(size), at)
+
+
 var _door_shape: CollisionShape3D
+var _trap_area: Area3D
+var _trap_hit: Dictionary = {}
+var _trap_wait := 0.0
+var _spike_left := 8
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
+	if _trap_area and built:
+		_trap_wait -= delta
+		if _trap_wait <= 0.0:
+			_trap_wait = 0.35
+			_trip_trap()
 	if _door_shape and _hinge:
 		# Keep the door's collision aligned with the animated hinge.
 		var xf := _hinge.transform * Transform3D(Basis(), Vector3(DOOR_W * 0.5, DOOR_H * 0.5, 0))
 		_door_shape.transform = xf
+
+
+func _arm_trap() -> void:
+	if not built or piece_id not in [&"snare", &"spike_trap"] or _trap_area != null:
+		return
+	_trap_area = Area3D.new()
+	_trap_area.collision_layer = 0
+	_trap_area.collision_mask = Animal.LAYER_CREATURE
+	_trap_area.monitorable = false
+	_trap_area.monitoring = true
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(1.3, 0.75, 1.3) if piece_id == &"snare" else Vector3(1.7, 0.9, 1.7)
+	cs.shape = box
+	cs.position = Vector3(0, 0.35, 0)
+	_trap_area.add_child(cs)
+	add_child(_trap_area)
+
+
+func _trap_ready(body: Node) -> bool:
+	var now := Time.get_ticks_msec() / 1000.0
+	var key := body.get_instance_id()
+	if float(_trap_hit.get(key, -999.0)) + 6.0 > now:
+		return false
+	_trap_hit[key] = now
+	return true
+
+
+func _trip_trap() -> void:
+	if _trap_area == null:
+		return
+	for body in _trap_area.get_overlapping_bodies():
+		if body is Animal:
+			var animal := body as Animal
+			if animal.is_dead():
+				continue
+			if piece_id == &"snare":
+				if float(animal.def.get("height", 9.0)) > 2.4 or not _trap_ready(animal):
+					continue
+				animal.die(&"trap")
+				damage(max_health)
+				return
+			if _trap_ready(animal):
+				animal.take_damage(42.0, self, animal.global_position + Vector3.UP * 0.3)
+				_spend_spike()
+		elif body is HumanNPC:
+			var npc := body as HumanNPC
+			if npc.is_dead() or npc.factions == null or npc.factions.stance(npc.faction) != &"hostile":
+				continue
+			if not _trap_ready(npc):
+				continue
+			var dmg := 55.0 if piece_id == &"snare" else 42.0
+			npc.take_damage(dmg, self, npc.global_position + Vector3.UP * 0.6)
+			if piece_id == &"snare":
+				damage(max_health)
+				return
+			_spend_spike()
+
+
+func _spend_spike() -> void:
+	_spike_left -= 1
+	if _spike_left <= 0:
+		damage(max_health)
 
 
 ## Visual for a piece (also used for ghost previews): procedural, staged and tiered -- see BuildingVisuals.
@@ -663,3 +793,4 @@ func load_state(d: Dictionary) -> void:
 	if farm and d.has("farm"):
 		farm.load_state(d.farm)
 	_refresh(false)  # restored pieces stand as they were; only live construction animates
+	_arm_trap()

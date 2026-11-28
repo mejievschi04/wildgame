@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ViewmodelProfile" format=3]
+
+[ext_resource type="Script" path="res://player/viewmodel_profile.gd" id="1_c4ulk"]
+
+[resource]
+script = ExtResource("1_c4ulk")
+item_id = &"bone_knife"
+grip_position = Vector3(0, -0.03, 0.06)
+handle_direction = Vector3(-0.35, 0.8, -0.5)
+forearm_direction = Vector3(0.1, -0.35, 0.95)
+handle_roll = 0.0
+light_move = &"slash"
+heavy_move = &"slash"
+mass = 0.32
+sway = 0.48
+bob = 0.38
+sprint = 0.42
+breath = 1.05
+length = 0.32
+grip_offset = 0.02

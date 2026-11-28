@@ -77,7 +77,8 @@ func test_fire_and_shelter() -> void:
 	var w := s.world
 	var p := s.player
 	w.weather.set_state(&"storm", true)
-	var open_fire: Campfire = w.spawn_structure(&"campfire", Transform3D(Basis(), p.global_position + Vector3(6, 0, 6)))
+	# Clear of the coastal hall and the work canopy, which now keep the rain off.
+	var open_fire: Campfire = w.spawn_structure(&"campfire", Transform3D(Basis(), p.global_position + Vector3(-22, 0, 18)))
 	open_fire.add_fuel(600.0)
 	open_fire.ignite()
 	var room := _roofed_room(w.get_parent() as GameSession, p.global_position + Vector3(-8, 0, -6))

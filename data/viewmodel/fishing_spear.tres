@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ViewmodelProfile" format=3]
+
+[ext_resource type="Script" path="res://player/viewmodel_profile.gd" id="1_roolj"]
+
+[resource]
+script = ExtResource("1_roolj")
+item_id = &"fishing_spear"
+grip_position = Vector3(-0.129, 0.136, 0.377)
+handle_direction = Vector3(-0.30851856, 0.3019783, -0.9020119)
+forearm_direction = Vector3(0.044543028, -0.94264346, -0.33081624)
+handle_roll = -140.0
+item_scale = 0.9
+light_move = &"thrust"
+heavy_move = &"thrust"
+mass = 0.85
+bob = 0.75
+sprint = 1.1
+breath = 0.7
+length = 1.25
+wrist_bend = 40.0

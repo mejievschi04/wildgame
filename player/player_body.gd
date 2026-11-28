@@ -119,8 +119,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		_air += delta
 	_land = maxf(_land - delta, 0.0)
-	var in_water := player.global_position.y < ForestWorld.WATER_LEVEL - 0.25
-	if in_water:
+	if player.swimming or player.water_depth > 0.45:
 		_play("player_swim" if speed > 0.4 else "player_swim_idle", clampf(speed / 1.6, 0.5, 1.4))
 	elif not on_floor and _air > 0.18:
 		_play("player_jump_start" if v.y > 1.0 and _air < 0.5 else "player_jump_loop")

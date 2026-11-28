@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="ViewmodelProfile" format=3]
+
+[ext_resource type="Script" path="res://player/viewmodel_profile.gd" id="1_gkrnk"]
+
+[resource]
+script = ExtResource("1_gkrnk")
+item_id = &"flint_knife"
+grip_position = Vector3(0, -0.03, 0.06)
+handle_direction = Vector3(-0.35, 0.8, -0.5)
+forearm_direction = Vector3(0.1, -0.35, 0.95)
+handle_roll = 0.0
+light_move = &"slash"
+heavy_move = &"slash"
+mass = 0.35
+sway = 0.5
+bob = 0.4
+sprint = 0.45
+breath = 1.05
+length = 0.36

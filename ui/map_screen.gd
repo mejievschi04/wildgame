@@ -220,6 +220,7 @@ func _draw_map() -> void:
 	if _zoom > 2.7:
 		_draw_camps()
 	_draw_key_places()
+	_draw_animal_grounds()
 	_draw_fires()
 	_draw_waypoint()
 	_draw_player()
@@ -230,10 +231,13 @@ func _draw_map() -> void:
 	var hint := ""
 	if _hover_uv.x >= 0.0 and _hover_uv.x <= 1.0 and _hover_uv.y >= 0.0 and _hover_uv.y <= 1.0:
 		var hp := MapData.from_uv(_hover_uv)
+		var ground := _ground_name_at(hp.x, hp.y)
 		if MapData.explored(w.map_fog, hp.x, hp.y):
 			hint = Loc.t("REGION_%s" % String(w.region_at(hp.x, hp.y)).to_upper())
 		else:
 			hint = Loc.t("MAP_UNEXPLORED")
+		if ground != "":
+			hint = ground + ("  ·  " + hint if hint != "" else "")
 	if w.waypoint != Vector3.INF:
 		hint += ("  ·  " if hint != "" else "") + Loc.t("MAP_WAYPOINT_DIST", {"n": roundi(w.waypoint.distance_to(player.global_position))})
 	_info.text = hint
@@ -330,16 +334,62 @@ func _draw_legend() -> void:
 	if _zoom > 2.7 or _view.size.x < 840:
 		return
 	var origin := Vector2(30, 114)
-	_view.draw_rect(Rect2(origin, Vector2(185, 139)), Color(0.045, 0.039, 0.030, 0.88))
+	_view.draw_rect(Rect2(origin, Vector2(185, 168)), Color(0.045, 0.039, 0.030, 0.88))
 	var font := get_theme_default_font()
 	_view.draw_string(font, origin + Vector2(16, 27), "Legendă", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, UITheme.BONE_HI)
-	var labels := ["Tabăra ta", "Trib rival", "Ruine"]
-	var colors := [Color("c99b3f"), Color("ac563d"), Color("c8aa8b")]
+	var labels := ["Tabăra ta", "Trib rival", "Ruine", "Fiare"]
+	var colors := [Color("c99b3f"), Color("ac563d"), Color("c8aa8b"), Color("8c3a2a")]
 	for i in labels.size():
 		var y := 52.0 + i * 29.0
 		_view.draw_circle(origin + Vector2(22, y - 5), 5.0, colors[i])
 		_view.draw_string(font, origin + Vector2(39, y), labels[i],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UITheme.BONE)
+
+
+const GROUND_COLOR: Dictionary = {
+	"wolf": Color("3e4a55"),
+	"bear": Color("6b4226"),
+	"lion": Color("c4a15a"),
+	"smilodon": Color("8c3a2a"),
+	"rhino": Color("5c6158"),
+	"bison": Color("7a4e32"),
+	"mammoth": Color("4d6270"),
+}
+
+
+func _ground_name_at(x: float, z: float) -> String:
+	var p := Vector2(x, z)
+	for species: String in Wildlife.range_table():
+		var homes: Array = Wildlife.range_table()[species]
+		for entry in homes:
+			var home: Dictionary = entry
+			var at: Array = home.get("at", [0.0, 0.0])
+			if p.distance_to(Vector2(float(at[0]), float(at[1]))) <= float(home.get("radius", 60.0)):
+				return String(home.get("name", species))
+	return ""
+
+
+## Fixed hunting grounds. The dot is always on the hide, so a ground can be walked to; the name shows up close.
+func _draw_animal_grounds() -> void:
+	var font := get_theme_default_font()
+	for species: String in Wildlife.range_table():
+		var col := GROUND_COLOR.get(species, Color("8c3a2a")) as Color
+		var homes := Wildlife.range_table()[species] as Array
+		for entry in homes:
+			var home: Dictionary = entry
+			var at: Array = home.get("at", [0.0, 0.0])
+			var p := _world_to_screen(float(at[0]), float(at[1]))
+			if _zoom > 2.2:
+				var metres := float(home.get("radius", 60.0))
+				var rad := metres / (2.0 * MapData.extent()) * _map_px()
+				_view.draw_arc(p, rad, 0, TAU, 40, Color(col, 0.55), 1.6, true)
+			_view.draw_circle(p, 6.5, Color(0.93, 0.86, 0.72, 0.95))
+			_view.draw_circle(p, 4.2, col)
+			if _zoom > 1.75:
+				var label := String(home.get("name", species))
+				var sz := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
+				_view.draw_string(font, p + Vector2(-sz.x * 0.5, 22), label,
+					HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.12, 0.08, 0.05))
 
 
 func _draw_fires() -> void:

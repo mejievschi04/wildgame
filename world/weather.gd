@@ -28,6 +28,7 @@ const BLEND_SECONDS := 90.0
 const STORM_DAMAGE_PER_HOUR := 3.0
 
 var world: ForestWorld
+var _rain_snap := 0.0
 var state: StringName = &"clear"
 var state_left := 0.0  # simulated seconds until next transition
 ## Current blended parameters.
@@ -91,10 +92,31 @@ func set_state(s: StringName, instant: bool = false) -> void:
 
 
 func _process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_process_work(delta)
+	PerfMonitor.add_usec(&"weather", int(Time.get_ticks_usec() - t0))
+
+
+func _process_work(delta: float) -> void:
 	if world and world.menu_mode:
 		return
 	simulate(delta)
 	_apply_visuals()
+	_snap_rain_collider(delta)
+
+
+## One depth capture every half second, and only while rain is actually falling.
+func _snap_rain_collider(delta: float) -> void:
+	if _rain_collider == null or rain <= 0.02:
+		return
+	_rain_snap -= delta
+	if _rain_snap > 0.0:
+		return
+	_rain_snap = 0.5
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	_rain_collider.global_position = cam.global_position
 
 
 ## Advances weather by simulated seconds (also used for sleep time-skips).
@@ -133,7 +155,7 @@ func _storm_damage(step: float) -> void:
 
 # ---------------------------------------------------------------- gameplay queries
 
-## True when nothing built is overhead (roof, lean-to, …) at this position.
+## True when nothing built is overhead (roof, hut, house, …) at this position.
 func is_exposed(pos: Vector3) -> bool:
 	if world and world.get_shelter_at(pos + Vector3.UP * 0.3) > 0.0:
 		return false
@@ -142,7 +164,12 @@ func is_exposed(pos: Vector3) -> bool:
 		return true
 	var q := PhysicsRayQueryParameters3D.create(pos + Vector3.UP * 0.4, pos + Vector3.UP * 12.0, 1)
 	var hit := space.intersect_ray(q)
-	return hit.is_empty() or not hit.collider is BuildingPiece
+	if hit.is_empty():
+		return true
+	var col: Object = hit.collider
+	if col is BuildingPiece:
+		return false
+	return not (col is Node and (col as Node).is_in_group("roofed"))
 
 
 ## Rain hitting this position (0..1).
@@ -190,7 +217,10 @@ func _build_rain() -> void:
 	_rain_collider.size = Vector3(40, 40, 40)
 	_rain_collider.resolution = GPUParticlesCollisionHeightField3D.RESOLUTION_512
 	_rain_collider.update_mode = GPUParticlesCollisionHeightField3D.UPDATE_MODE_WHEN_MOVED
-	_rain_collider.follow_camera_enabled = true
+	# A 512² depth capture of the whole scene. Following the camera rebuilt it on every step, and the
+	# cost grew as trees and chunks finished loading. While it is dry the field stays put.
+	_rain_collider.follow_camera_enabled = false
+	_rain_collider.update_mode = GPUParticlesCollisionHeightField3D.UPDATE_MODE_WHEN_MOVED
 	add_child(_rain_collider)
 	_rain_audio = AudioStreamPlayer.new()
 	_rain_audio.stream = Sfx.stream(&"rain_loop")
@@ -219,6 +249,7 @@ func _build_clouds() -> void:
 func _apply_visuals() -> void:
 	RenderingServer.global_shader_parameter_set(&"wind_strength", wind)
 	RenderingServer.global_shader_parameter_set(&"wind_direction", wind_dir)
+	RenderingServer.global_shader_parameter_set(&"rain_amount", rain)
 	if world == null:
 		return
 	var dn := world.day_night
@@ -228,12 +259,16 @@ func _apply_visuals() -> void:
 	if cam:
 		_rain_fx.global_position = cam.global_position + Vector3.UP * 9.0
 	var r := rain if not world.menu_mode else 0.0
-	_rain_fx.emitting = r > 0.05
+	var indoor := false
+	if r > 0.05 and world.player is Node3D:
+		indoor = not is_exposed((world.player as Node3D).global_position + Vector3.UP * 1.1)
+	_rain_fx.emitting = r > 0.05 and not indoor
 	_rain_fx.amount_ratio = clampf(r, 0.05, 1.0)
 	if _rain_audio.stream:
 		if r > 0.05 and not _rain_audio.playing:
 			_rain_audio.play()
-		_rain_audio.volume_db = linear_to_db(maxf(r * 0.34, 0.0001))
+		var loud := r * (0.1 if indoor else 0.34)
+		_rain_audio.volume_db = linear_to_db(maxf(loud, 0.0001))
 	world.set_ground_wetness(clampf(rain * 1.2, 0.0, 1.0))
 
 

@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="ViewmodelProfile" format=3]
+
+[ext_resource type="Script" path="res://player/viewmodel_profile.gd" id="1_8laow"]
+
+[resource]
+script = ExtResource("1_8laow")
+item_id = &"spear"
+grip_position = Vector3(-0.129, 0.136, 0.377)
+handle_direction = Vector3(-0.30851856, 0.3019783, -0.9020119)
+forearm_direction = Vector3(0.044543028, -0.94264346, -0.33081624)
+handle_roll = -139.99999934239548
+wrist_bend = 40.0
+item_scale = 0.9
+has_aim = true
+aim_grip_position = Vector3(-0.019, 0.597, 0.06)
+aim_handle_direction = Vector3(-0.22115228, 0.13165069, -0.9663125)
+aim_forearm_direction = Vector3(0.14396733, -0.97558355, -0.16586243)
+aim_handle_roll = -129.99998768047152
+aim_wrist_bend = 40.0
+light_move = &"thrust"
+heavy_move = &"thrust"
+mass = 0.95
+sway = 1.1
+bob = 0.72
+sprint = 1.2
+breath = 0.65
+length = 1.35

@@ -162,11 +162,17 @@ func test_climate_habitats_and_temperature() -> void:
 	var w := s.world
 	var south := Vector2(2250.0, 3200.0)
 	var north: Vector2 = ForestWorld.REGIONS[&"tundra"]
-	check(w.wildlife.habitat_ok(&"lion", south.x, south.y), "cave lions live in the jungle")
-	check(not w.wildlife.habitat_ok(&"mammoth", south.x, south.y), "no mammoths in the jungle")
-	check(not w.wildlife.habitat_ok(&"bison", south.x, south.y), "no bison in the jungle")
-	check(w.wildlife.habitat_ok(&"bison", north.x, north.y), "bison on the tundra")
-	check(not w.wildlife.habitat_ok(&"lion", north.x, north.y), "no cave lions on the tundra")
+	var lion_at: Array = Wildlife.range_table()["lion"][0]["at"]
+	var bison_at: Array = Wildlife.range_table()["bison"][0]["at"]
+	var lion := Vector2(float(lion_at[0]), float(lion_at[1]))
+	var bison := Vector2(float(bison_at[0]), float(bison_at[1]))
+	check(ForestWorld.jungle_at(lion.x, lion.y) > 0.5, "the lion ground is in the jungle")
+	check(w.wildlife.habitat_ok(&"lion", lion.x, lion.y), "cave lions live on their jungle ground")
+	check(not w.wildlife.habitat_ok(&"mammoth", lion.x, lion.y), "no mammoths in the jungle")
+	check(not w.wildlife.habitat_ok(&"bison", lion.x, lion.y), "no bison in the jungle")
+	check(ForestWorld.cold_at(bison.x, bison.y) > 0.5, "the bison ground is cold country")
+	check(w.wildlife.habitat_ok(&"bison", bison.x, bison.y), "bison keep to their cold steppe")
+	check(not w.wildlife.habitat_ok(&"lion", bison.x, bison.y), "no cave lions on the cold steppe")
 	var mid := w.ambient_temperature_at(w.ground_point(0, 0))
 	check(w.ambient_temperature_at(w.ground_point(south.x, south.y)) > mid + 6.0, "the jungle is warm")
 	check(w.ambient_temperature_at(w.ground_point(north.x, north.y)) < mid - 9.0, "the tundra is cold")

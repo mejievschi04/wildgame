@@ -44,10 +44,10 @@ func build_structures() -> void:
 			{"fuel": Campfire.MAX_FUEL, "lit": true, "eternal": true}, "camp_%s_fire" % f)
 		for i in 2:
 			var a := 0.7 + i * 2.2
-			var pos := center + Vector3(cos(a), 0, sin(a)) * 4.8
-			var yaw := atan2(pos.x - center.x, pos.z - center.z)
+			var pos := center + Vector3(cos(a), 0, sin(a)) * 8.0
+			var yaw := atan2(center.x - pos.x, center.z - pos.z)
 			world.spawn_structure(&"piece", Transform3D(Basis(Vector3.UP, yaw), world.ground_point(pos.x, pos.z)),
-				{"piece": "lean_to", "built": true}, "camp_%s_shelter%d" % [f, i])
+				{"piece": "hut", "built": true}, "camp_%s_shelter%d" % [f, i])
 		var extra := "drying_rack" if f == &"hunters" else "storage"
 		var ep := center + Vector3(-3.5, 0, 2.5)
 		world.spawn_structure(&"piece", Transform3D(Basis(Vector3.UP, 0.4), world.ground_point(ep.x, ep.z)),
@@ -79,10 +79,10 @@ func build_regional_bases(provisioned: Array = []) -> void:
 		for i in (3 if level >= 4 else 2):
 			var a := 0.85 + 2.1 * i
 			var r := 8.5 if level >= 4 else 5.5
-			var pos := center + Vector3(cos(a), 0, sin(a)) * r
+			var pos := center + Vector3(cos(a), 0, sin(a)) * (r + 2.5)
 			var yaw := atan2(center.x - pos.x, center.z - pos.z)
 			world.spawn_structure(&"piece", Transform3D(Basis(Vector3.UP, yaw), world.ground_point(pos.x, pos.z)),
-				{"piece": "lean_to", "built": true}, prefix + "shelter%d" % i)
+				{"piece": "hut", "built": true}, prefix + "shelter%d" % i)
 		var stores := world.ground_point(c.x - 3.5, c.y + 2.5)
 		var cache := world.spawn_structure(&"piece", Transform3D(Basis(), stores),
 			{"piece": "storage", "built": true}, prefix + "cache") as BuildingPiece
@@ -97,10 +97,10 @@ func build_player_camp() -> void:
 	var fire_at := world.ground_point(center.x - 1.5, center.y + 4.0)
 	world.spawn_structure(&"campfire", Transform3D(Basis(), fire_at),
 		{"fuel": 250.0, "lit": true}, "player_camp_fire")
-	var cover := world.ground_point(center.x - 5.0, center.y + 3.8)
+	var cover := world.ground_point(center.x - 6.0, center.y + 4.2)
 	world.spawn_structure(&"piece", Transform3D(Basis(Vector3.UP, PI * 0.5), cover),
-		{"piece": "lean_to", "built": true}, "player_camp_shelter")
-	var bed := world.ground_point(center.x - 5.0, center.y + 3.8)
+		{"piece": "hut", "built": true}, "player_camp_shelter")
+	var bed := cover
 	world.spawn_structure(&"bed", Transform3D(Basis(Vector3.UP, PI * 0.5), bed), {}, "player_camp_bed")
 	var marker := Node3D.new()
 	marker.name = "PlayerCampMarker"
@@ -189,6 +189,9 @@ func spawn_people() -> void:
 			add_child(npc)
 			npc.rotation.y = atan2(center.x - pp.x, center.z - pp.z)
 			npcs[id] = npc
+	var tower := get_node("PlayerCampMarker/LookoutTower") as Node3D
+	var archer := _tower_guard(tower, "npc_coastal_archer", &"clan")
+	npcs[archer.npc_id] = archer
 	_bake_camps.call_deferred()
 
 
@@ -249,6 +252,18 @@ func _stream_regional_guards(at: Vector3) -> void:
 			_spawn_regional_guards(id, c, int(d.level))
 
 
+func _tower_guard(tower: Node3D, id: String, faction: StringName) -> HumanNPC:
+	var n := HumanNPC.new()
+	var post := tower.to_global(Vector3(-0.85, 6.15, 0.55))
+	n.setup(id, faction, str(factions.def_of(faction).variants[0]), factions, world, post, post, hash(id))
+	n.tower_archer = true
+	n.armed = true
+	n.arrows = HumanNPC.ARROW_QUIVER
+	n.rotation.y = tower.global_rotation.y
+	add_child(n)
+	return n
+
+
 func _spawn_regional_guards(base_id: String, c: Vector2, level: int) -> void:
 	var guards: Array[HumanNPC] = []
 	var center := world.ground_point(c.x, c.y)
@@ -289,6 +304,13 @@ func _spawn_regional_guards(base_id: String, c: Vector2, level: int) -> void:
 			_regional_states.erase(id)
 		guards.append(n)
 		npcs[id] = n
+	var tower := get_node(base_id.capitalize() + "/LookoutTower") as Node3D
+	var archer := _tower_guard(tower, "npc_base_%s_archer" % base_id, faction)
+	if _regional_states.has(archer.npc_id):
+		archer.load_state(_regional_states[archer.npc_id])
+		_regional_states.erase(archer.npc_id)
+	guards.append(archer)
+	npcs[archer.npc_id] = archer
 	_regional_guards[base_id] = guards
 	if world.npc_nav:
 		world.npc_nav.add_site("base_%s" % base_id, center, radius + 9.0)

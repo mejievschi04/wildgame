@@ -10,11 +10,14 @@ const CHUNK := 640.0  # big chunks: each (chunk, tree model) is one draw call
 const STEP := 6.0
 const BANDS := 16
 const BEGIN := 95.0  # = Vegetation.LOAD_RADIUS × CHUNK: real trees are always loaded at least this far
-const END := {0: 900.0, 1: 1500.0, 2: 2200.0}
+## Where the impostors stop, by video quality. Past this the aerial fog has already taken the crowns,
+## so drawing them further only fills the screen. The fade margin dissolves the last band into that fog.
+const END := {0: 700.0, 1: 900.0, 2: 1200.0}
+const END_FADE := 140.0
 const IMPOSTOR_PX := 512
 const CACHE_DIR := "res://assets/textures/impostors"
 const PLACEMENT_CACHE := "user://world_layout_far_forest.bin"
-const VERSION := 4  # bump when the placement rules change
+const VERSION := 5  # bump when the placement rules change
 const SPAWN_CLEAR := 135.0
 const SPECIES := [&"spruce", &"pine", &"alder", &"jungle", &"palm"]
 ## region -> [species, trees per m²] (as Vegetation._chunk)
@@ -28,10 +31,13 @@ var world: ForestWorld
 var instances := 0
 var _meshes: Dictionary = {}  # species -> Array[Mesh] (far materials)
 var _task := -1
-var _pending: Dictionary = {}
+var _io_task := -1
+var _cache_read := true
+var _placement_mask: Image
+var _buffers := {}
+var _upload_keys: Array = []
 var _bands: Array = []  # per-band placement results
-var _band_done_ms := 0
-var _fingerprint := 0  # placement that finished before the impostors were ready
+var _fingerprint := 0
 var _abort := false  # set when the world goes away mid-computation (tests boot and free worlds quickly)
 
 
@@ -42,24 +48,21 @@ func build(w: ForestWorld, mask: Image) -> void:
 	world = w
 	_t0 = Time.get_ticks_msec()
 	if DisplayServer.get_name() == "headless":
+		set_process(false)
 		return  # nothing to see (and no renderer to capture impostors with)
 	# placement: from the cache when the terrain is unchanged, else computed on all cores (and cached)
 	_fingerprint = _terrain_fingerprint()
-	var cached := _load_placement()
-	if cached.is_empty():
-		grove_at(0.0, 0.0)  # create the shared noise before the threads read it
-		_bands.resize(BANDS)
-		_task = WorkerThreadPool.add_group_task(_compute_band.bind(mask), BANDS, -1, false, "FarForest")
+	_placement_mask = mask
+	grove_at(0.0, 0.0)
+	_io_task = WorkerThreadPool.add_task(_load_placement)
+	if not Settings.changed.is_connected(_on_settings):
+		Settings.changed.connect(_on_settings)
 	for sp: StringName in SPECIES:
 		var list: Array[Mesh] = []
 		for path: String in AssetLib.TREES[sp]:
 			list.append(await _impostor(path))
 		_meshes[sp] = list
 	print_verbose("FarForest impostors ready in %d ms" % (Time.get_ticks_msec() - _t0))
-	if not cached.is_empty():
-		_finish(cached)
-	elif not _pending.is_empty():
-		_finish(_pending)
 
 
 ## Photographs a tree model once (unlit, transparent background) and returns two crossed cards wearing it.
@@ -157,7 +160,7 @@ func _compute_band(band: int, mask: Image) -> void:
 					or world.in_cave_cut(px, pz, 6.0) or world.in_settlement(px, pz):
 				continue
 			var h := world.height_at(px, pz)
-			if h < 1.5 or h > 135.0 or world.normal_at(px, pz).y < 0.72:
+			if ForestWorld.on_volcanic_rock(px, pz) or h < 1.5 or h > 135.0 or world.normal_at(px, pz).y < 0.72:
 				continue
 			var sp: StringName = row[0]
 			var climate := 1.0
@@ -177,13 +180,12 @@ func _compute_band(band: int, mask: Image) -> void:
 				chunks[key][k] = []
 			chunks[key][k].append(xf)
 	_bands[band] = chunks
-	_band_done_ms = maxi(_band_done_ms, Time.get_ticks_msec() - _t0)
 
 
 ## A cheap hash of everything the placement depends on (terrain, regions, groves, tree variant counts):
 ## the cached placement is only used while it still matches.
 func _terrain_fingerprint() -> int:
-	var parts: Array = [VERSION, STEP, ForestWorld.SEED, Vegetation.TREE_SCALE, SPAWN_CLEAR, str(REGION_TREES)]
+	var parts: Array = [VERSION, ForestWorld.bake_hash, STEP, ForestWorld.SEED, Vegetation.TREE_SCALE, SPAWN_CLEAR, str(REGION_TREES)]
 	for species: StringName in SPECIES:
 		parts.append(AssetLib.TREES[species].size())
 	for i in 64:
@@ -195,64 +197,88 @@ func _terrain_fingerprint() -> int:
 	return hash(parts)
 
 
-func _load_placement() -> Dictionary:
+func _load_placement() -> void:
 	if not FileAccess.file_exists(PLACEMENT_CACHE):
-		return {}
+		return
 	var f := FileAccess.open(PLACEMENT_CACHE, FileAccess.READ)
-	if f == null:
-		return {}
-	var data: Variant = bytes_to_var(f.get_buffer(f.get_length()))
-	if not data is Dictionary or int((data as Dictionary).get("fingerprint", 0)) != _fingerprint:
-		return {}
-	var out := {}
-	var chunks: Dictionary = data.chunks
-	for key: Vector2i in chunks:
-		out[key] = {}
-		for k: String in chunks[key]:
-			var flat: PackedFloat32Array = chunks[key][k]
-			var xfs: Array = []
-			for j in range(0, flat.size(), 12):
-				xfs.append(Transform3D(Vector3(flat[j], flat[j + 1], flat[j + 2]), Vector3(flat[j + 3], flat[j + 4], flat[j + 5]),
-					Vector3(flat[j + 6], flat[j + 7], flat[j + 8]), Vector3(flat[j + 9], flat[j + 10], flat[j + 11])))
-			out[key][k] = xfs
-	return out
+	if f:
+		var data: Variant = bytes_to_var(f.get_buffer(f.get_length()))
+		if data is Dictionary and data.get("fingerprint") == _fingerprint and data.get("chunks") is Dictionary:
+			_buffers = data.chunks
 
 
-func _save_placement(chunks: Dictionary) -> void:
-	var flat_chunks := {}
-	for key: Vector2i in chunks:
-		flat_chunks[key] = {}
-		for k: String in chunks[key]:
-			var flat := PackedFloat32Array()
-			for xf: Transform3D in chunks[key][k]:
-				flat.append_array([xf.basis.x.x, xf.basis.x.y, xf.basis.x.z, xf.basis.y.x, xf.basis.y.y, xf.basis.y.z,
-					xf.basis.z.x, xf.basis.z.y, xf.basis.z.z, xf.origin.x, xf.origin.y, xf.origin.z])
-			flat_chunks[key][k] = flat
+func _pack_placement() -> void:
+	var chunks := {}
+	for band: Dictionary in _bands:
+		for key: Vector2i in band:
+			if _abort:
+				return
+			var center := _chunk_center(key)
+			if not chunks.has(key):
+				chunks[key] = {}
+			for k: String in band[key]:
+				var xfs: Array = band[key][k]
+				var flat := PackedFloat32Array()
+				flat.resize(xfs.size() * 12)
+				for i in xfs.size():
+					var xf: Transform3D = xfs[i]
+					# MultiMesh expects three rows with translation in the fourth column.
+					for row in 3:
+						var offset := i * 12 + row * 4
+						flat[offset] = xf.basis.x[row]
+						flat[offset + 1] = xf.basis.y[row]
+						flat[offset + 2] = xf.basis.z[row]
+						flat[offset + 3] = xf.origin[row] - center[row]
+				if chunks[key].has(k):
+					chunks[key][k].append_array(flat)
+				else:
+					chunks[key][k] = flat
+	_bands.clear()
 	var f := FileAccess.open(PLACEMENT_CACHE, FileAccess.WRITE)
 	if f:
-		f.store_buffer(var_to_bytes({"fingerprint": _fingerprint, "chunks": flat_chunks}))
+		f.store_buffer(var_to_bytes({"fingerprint": _fingerprint, "chunks": chunks}))
+	_buffers = chunks
 
 
-func _process(_delta: float) -> void:
-	if _task < 0 or not WorkerThreadPool.is_group_task_completed(_task):
+static func _chunk_center(key: Vector2i) -> Vector3:
+	return Vector3((key.x + 0.5) * CHUNK, 0.0, (key.y + 0.5) * CHUNK)
+
+
+func _process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_process_work(delta)
+	PerfMonitor.add_usec(&"far_forest", int(Time.get_ticks_usec() - t0))
+
+
+func _process_work(_delta: float) -> void:
+	if _io_task >= 0:
+		if not WorkerThreadPool.is_task_completed(_io_task):
+			return
+		WorkerThreadPool.wait_for_task_completion(_io_task)
+		_io_task = -1
+		if _cache_read and _buffers.is_empty():
+			_bands.resize(BANDS)
+			_task = WorkerThreadPool.add_group_task(_compute_band.bind(_placement_mask), BANDS, -1, false, "FarForest")
+		_cache_read = false
+		_upload_keys = _buffers.keys()
+		var cam := get_viewport().get_camera_3d()
+		var focus := cam.global_position if cam else world.spawn_position()
+		_upload_keys.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+			return _chunk_center(a).distance_squared_to(focus) > _chunk_center(b).distance_squared_to(focus))
+	if _task >= 0:
+		if WorkerThreadPool.is_group_task_completed(_task):
+			WorkerThreadPool.wait_for_group_task_completion(_task)
+			_task = -1
+			_io_task = WorkerThreadPool.add_task(_pack_placement)
 		return
-	WorkerThreadPool.wait_for_group_task_completion(_task)
-	_task = -1
-	if _abort:
+	if _meshes.size() < SPECIES.size():
 		return
-	var merged := {}
-	for chunks: Dictionary in _bands:
-		for key: Vector2i in chunks:
-			if not merged.has(key):
-				merged[key] = {}
-			for k: String in chunks[key]:
-				if not merged[key].has(k):
-					merged[key][k] = []
-				merged[key][k].append_array(chunks[key][k])
-	_bands.clear()
-	_save_placement(merged)
-	print_verbose("FarForest: placement computed in %d ms (threads done at %d ms)" % [Time.get_ticks_msec() - _t0, _band_done_ms])
-	_finish(merged)
+	if not _upload_keys.is_empty():
+		var key: Vector2i = _upload_keys.pop_back()
+		_upload_chunk(key, _buffers[key])
+		_buffers.erase(key)
+	if _upload_keys.is_empty():
+		set_process(false)
 
 
 static var _groves: FastNoiseLite
@@ -297,37 +323,40 @@ func _mask(mask: Image, x: float, z: float) -> float:
 	return mask.get_pixel(u, v).r
 
 
-func _finish(chunks: Dictionary) -> void:
-	if not is_inside_tree():
+func _draw_end() -> float:
+	return float(END[clampi(int(Settings.get_value("video", "quality")), 0, 2)])
+
+
+func _on_settings(section: String, key: String) -> void:
+	if section != "video" or key != "quality":
 		return
-	if _meshes.size() < SPECIES.size():  # impostors still being photographed (first run): build when they are
-		_pending = chunks
-		return
-	_pending = {}
-	var end: float = END[clampi(int(Settings.get_value("video", "quality")), 0, 2)]
-	for key: Vector2i in chunks:
-		var center := Vector3((key.x + 0.5) * CHUNK, 0.0, (key.y + 0.5) * CHUNK)
-		for k: String in chunks[key]:
-			var parts := k.split(":")
-			var mesh: Mesh = _meshes[StringName(parts[0])][int(parts[1])]
-			var xfs: Array = chunks[key][k]
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.mesh = mesh
-			mm.instance_count = xfs.size()
-			for i in xfs.size():
-				var xf: Transform3D = xfs[i]
-				mm.set_instance_transform(i, Transform3D(xf.basis, xf.origin - center))
-			instances += xfs.size()
-			var mmi := MultiMeshInstance3D.new()
-			mmi.multimesh = mm
-			mmi.position = center
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var end := _draw_end()
+	for child in get_children():
+		var mmi := child as MultiMeshInstance3D
+		if mmi:
 			mmi.visibility_range_end = end
-			mmi.visibility_range_end_margin = 80.0
-			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-			add_child(mmi)
-	print_verbose("FarForest: %d impostors placed in %d ms" % [instances, Time.get_ticks_msec() - _t0])
+
+
+func _upload_chunk(key: Vector2i, buffers: Dictionary) -> void:
+	var end := _draw_end()
+	var center := _chunk_center(key)
+	for k: String in buffers:
+		var parts := k.split(":")
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _meshes[StringName(parts[0])][int(parts[1])]
+		var flat: PackedFloat32Array = buffers[k]
+		mm.instance_count = flat.size() / 12
+		mm.buffer = flat
+		instances += mm.instance_count
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.position = center
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = end
+		mmi.visibility_range_end_margin = END_FADE
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		add_child(mmi)
 
 
 func _exit_tree() -> void:
@@ -335,3 +364,6 @@ func _exit_tree() -> void:
 	if _task >= 0:
 		WorkerThreadPool.wait_for_group_task_completion(_task)
 		_task = -1
+	if _io_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_io_task)
+		_io_task = -1

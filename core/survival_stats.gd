@@ -112,7 +112,10 @@ func tick(delta: float, env: Dictionary) -> void:
 	var sprinting: bool = env.get("sprinting", false)
 	var warmth := float(env.get("warmth", 0.0))
 	var rain := float(env.get("rain", 0.0))
-	if rain > 0.0:
+	var soaked := float(env.get("soaked", 0.0))
+	if soaked > 0.0:
+		wetness = minf(wetness + 0.4 * delta, 1.0)
+	elif rain > 0.0:
 		wetness = minf(wetness + rain * 0.012 * delta, 1.0)
 	else:
 		wetness = maxf(wetness - (0.003 + warmth * 0.0015) * delta, 0.0)

@@ -22,9 +22,15 @@ enum State { IDLE, SIT, PATROL, GATHER, SUSPICIOUS, INVESTIGATE, WARN, COMBAT, F
 const WALK := 1.6
 const RUN := 4.6
 const SIDE_STEP := 1.0
-const TURN := 4.0
+## Turning: fast pivot standing, wide arcs at speed; the turn eases in and out instead of a constant spin.
+const STATIONARY_TURN := 6.5  # rad/s
+const TURN_ACCEL := 18.0       # rad/s²
 const ACCEL := 3.6  # m/s² — a walk builds up over a step or two instead of snapping to speed
 const DECEL := 5.5
+const PICK_NEXT := 1.2   # m: the next waypoint is taken this far before reaching the current one
+const SLOW_DOWN := 1.8   # m: walkers ease off over the last stretch to a goal
+const PERSONAL := 1.0    # m: people keep this much room from one another and from the player
+const STRIDE_CLIPS := ["walk", "run"]
 const SIGHT := 34.0
 const FOV := 210.0
 const HEARING := 24.0
@@ -41,8 +47,12 @@ const CLIP_TIMES := {"SapiensM": [0.43, 0.28, 0.28]}
 ## Clips of the "combat" / "life" libraries that loop, when a body carries them as combat_* / life_*.
 const LOOPED := ["guard", "strafe_l", "strafe_r", "sleep", "work", "step"]
 const THROW_SPEED := 20.0
+const ARROW_QUIVER := 8
 const SPEAR_TIP := 1.31  # model origin is the grip, with the tip along +Y
+const SPEAR_BUTT := 0.6  # the shaft's butt end behind the grip (SM_Item_spear spans -0.6 … 1.31 on Y)
 const DAMAGE := 18.0
+## A blow to the skull at least this hard kills (an arrow at half draw, a club, a spear; not a fist or a weak knife).
+const SKULL := 14.0
 const WARN_TIME := 6.0
 const BEAST_SCAN := 0.5
 const HUNT_OUT := Vector2(50.0, 85.0)  # how far from camp the hunting ground lies
@@ -75,8 +85,11 @@ var world: ForestWorld
 var group: TribeGroup
 var health := 100.0
 var max_health := 100.0
+var tower_archer := false
+var _bow: BoneAttachment3D
 var armed := false
-var spears := 0  # spare throwing spears (armed people carry one)
+var spears := 0  # spears carried: the one in hand, plus a spare for some raiders. A throw spends one.
+var arrows := 0  # a tower archer's quiver; nothing refills it
 var territory_radius := -1.0  # use the faction default unless the guard has a local assignment
 var warn_time := WARN_TIME
 var state: State = State.IDLE
@@ -113,6 +126,10 @@ var _goal := Vector3.ZERO
 var _travel := Vector3.ZERO
 var _speed := 0.0
 var _turning := false
+var _yaw_v := 0.0
+var _lean := Vector2.ZERO   # pitch (forward), roll (into the turn) of the model
+var _prev_speed := 0.0
+var _crowd: Array[Node3D] = []
 var _detour := Vector3.ZERO
 var _detour_t := 0.0
 var _path := PackedVector3Array()
@@ -180,6 +197,22 @@ func is_dead() -> bool:
 	return state == State.DEAD
 
 
+## Outside the player's bubble the body stops thinking and leaves the physics world.
+func set_live(on: bool) -> void:
+	set_physics_process(on)
+	set_process(on)
+	visible = on
+	if is_dead():
+		return
+	if on:
+		collision_layer = Animal.LAYER_CREATURE
+		collision_mask = 1 | 32
+	else:
+		collision_layer = 0
+		collision_mask = 0
+		velocity = Vector3.ZERO
+
+
 ## Free for a camp job (not fighting, fleeing, hunting or asleep).
 func is_idle_for_work() -> bool:
 	return not is_dead() and state in [State.IDLE, State.SIT, State.PATROL, State.SOCIAL, State.WORK, State.GATHER]
@@ -187,7 +220,7 @@ func is_idle_for_work() -> bool:
 
 func _ready() -> void:
 	collision_layer = Animal.LAYER_CREATURE
-	collision_mask = 1
+	collision_mask = 1 | 32  # 32: doorway slabs that stop soldiers and let the player through
 	floor_snap_length = 0.5
 	add_to_group("npc")
 	add_to_group("interactable")
@@ -237,9 +270,15 @@ func _ready() -> void:
 		_skel.add_child(_severed_mod)
 		_add_spring_bones()
 	if armed:
-		_attach_spear()
+		if tower_archer and _skel:
+			_bow = BoneAttachment3D.new()
+			_skel.add_child(_bow)
+			_bow.bone_name = "hand_l"
+			_bow.add_child(AssetLib.instance(AssetLib.item_model_path(&"bow")))
+		else:
+			_attach_spear()
 	process_priority = 1  # place the spear after AnimationPlayer has posed the hand
-	_set_state(State.SIT if rng.randf() < 0.5 else State.IDLE)
+	_set_state(State.SIT if not tower_archer and rng.randf() < 0.5 else State.IDLE)
 
 
 ## A body that carries its own clips (combat_thrust, life_sleep, …) gets its "combat" and "life" libraries from them.
@@ -322,22 +361,30 @@ func _center_mocap() -> void:
 			clip.track_set_key_value(track, i, key - offset)
 
 
+static var _skin_materials: Dictionary = {}
+
+
 static func _tune_skin(root: Node) -> void:
 	Animal._fix_materials(root)  # hair / beard / fur trims are alpha-tested strand cards
 	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		for s in mi.mesh.get_surface_count():
 			var m := mi.mesh.surface_get_material(s)
+			if _skin_materials.has(m):
+				mi.set_surface_override_material(s, _skin_materials[m])
+				continue
 			if m is BaseMaterial3D and String(m.resource_name).ends_with("_Skin"):
 				var d := (m as BaseMaterial3D).duplicate() as BaseMaterial3D
 				d.subsurf_scatter_enabled = true
 				d.subsurf_scatter_strength = 0.35
 				d.metallic_specular = 0.28
+				_skin_materials[m] = d
 				mi.set_surface_override_material(s, d)
 			elif m is BaseMaterial3D and String(m.resource_name).ends_with("_Eye"):
 				var d := (m as BaseMaterial3D).duplicate() as BaseMaterial3D
 				d.albedo_color *= Color("d0c2b3")
 				d.roughness = 0.38
 				d.metallic_specular = 0.25
+				_skin_materials[m] = d
 				mi.set_surface_override_material(s, d)
 
 
@@ -447,7 +494,22 @@ func _attach_spear() -> void:
 	add_child(_spear)
 
 
+## The spear in hand as a segment in the world [butt, tip], or [] without one. Projectiles that strike the shaft
+## glance off it (ThrownSpear); the guard itself is no shield against them.
+func spear_segment() -> Array:
+	if not is_instance_valid(_spear) or not _spear.visible or is_dead() or _spear_axis == Vector3.ZERO:
+		return []
+	var grip := _spear.global_position
+	return [grip - _spear_axis * SPEAR_BUTT, grip + _spear_axis * SPEAR_TIP]
+
+
 func _process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_process_work(delta)
+	PerfMonitor.add_usec(&"npc_vis", int(Time.get_ticks_usec() - t0))
+
+
+func _process_work(delta: float) -> void:
 	if is_instance_valid(_spear):
 		_pose_spear(delta)
 	if is_instance_valid(_carry_node) and _skel:
@@ -550,10 +612,19 @@ func _sees(p: Node3D) -> float:
 
 
 func _los(target: Vector3) -> bool:
-	if not is_inside_tree():
+	if world == null or not is_inside_tree():
 		return true
-	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 1.6, target, 1)
-	q.exclude = [get_rid()]
+	var from := global_position + Vector3.UP * 1.6
+	for i in 3:
+		var p := from.lerp(target, float(i + 1) / 4.0)
+		if world.height_at(p.x, p.z) > p.y + 0.35:
+			return false
+	var q := PhysicsRayQueryParameters3D.create(from, target, 1)
+	var skip: Array[RID] = [get_rid()]
+	var terrain := world.get_node_or_null("TerrainBody") as CollisionObject3D
+	if terrain:
+		skip.append(terrain.get_rid())
+	q.exclude = skip
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 
@@ -682,9 +753,10 @@ func is_staggered() -> bool:
 
 ## Damage with hit location. weapon = the item that hit (cutting weapons can sever); heavy = charged blow.
 func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector3.INF,
-		weapon: ItemData = null, heavy: bool = false) -> void:
+		weapon: ItemData = null, heavy: bool = false, projectile: bool = false) -> void:
 	_hurt_face_t = 1.4
-	var region: StringName = BodyRegions.region_at(_skel, hit_pos) if hit_pos != Vector3.INF else &"torso"
+	var bone := BodyRegions.bone_at(_skel, hit_pos) if hit_pos != Vector3.INF else ""
+	var region: StringName = BodyRegions.region_of_bone(bone) if bone != "" else &"torso"
 	if region in severed:
 		region = &"torso"
 	var cutting := weapon != null and weapon.has_tag(&"tool_axe")
@@ -698,13 +770,17 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 				sever(region, source)
 		return
 	var dmg := amount * float(BodyRegions.MULT.get(region, 1.0))
-	if _guard_t > 0.0 and source and region != &"leg_l" and region != &"leg_r":
+	var blocked := false
+	if _guard_t > 0.0 and source and not projectile and region != &"leg_l" and region != &"leg_r":
 		var to_src := (source.global_position - global_position).normalized()
 		if global_transform.basis.z.dot(to_src) > 0.3:
+			blocked = true
 			dmg *= 0.35  # blocked with the spear shaft
 			Sfx.play(&"stone_knock", at, -4.0)
 			if heavy:
 				stagger(0.8)
+	if not blocked and region not in severed and BodyRegions.is_skull(bone) and amount >= SKULL:
+		dmg = maxf(dmg, health)  # through the skull
 	health -= dmg
 	region_hp[region] = float(region_hp[region]) - dmg
 	Gore.burst(world, at, (at - (source.global_position if source else at + Vector3.FORWARD)).normalized(), 18 if heavy else 12)
@@ -780,8 +856,18 @@ func _drop_weapon() -> void:
 		_spear.hide()
 		_spear.queue_free()
 		_spear = null
-	if world:
-		world.spawn_pickup(ItemStack.new(&"spear", 1, 40), global_position + Vector3.UP * 1.0 + global_transform.basis.z * 0.5)
+	if is_instance_valid(_bow):
+		_bow.queue_free()
+	if world and tower_archer:
+		world.spawn_pickup(ItemStack.new(&"bow", 1, 40), global_position + Vector3.UP * 1.0 + global_transform.basis.z * 0.5)
+		if arrows > 0:
+			world.spawn_pickup(ItemStack.new(&"arrow", arrows), global_position + Vector3.UP * 0.4)
+			arrows = 0
+	elif world and spears > 0:
+		for i in spears:  # a spear does not stack
+			world.spawn_pickup(ItemStack.new(&"spear", 1, 40),
+				global_position + Vector3.UP * 1.0 + global_transform.basis.z * 0.5 + global_transform.basis.x * i * 0.35)
+		spears = 0
 
 
 ## Cuts a body region off: hides it on the skinned mesh, caps the stump, throws the part away.
@@ -999,36 +1085,12 @@ func carry_torch() -> void:
 	_torch_light.shadow_enabled = false
 	_torch_light.position = Vector3(0, 0.45, 0)
 	_carry_node.add_child(_torch_light)
-	var flame := CPUParticles3D.new()
-	flame.local_coords = true  # the flame stays on the torch instead of trailing behind a walking carrier
-	flame.amount = 24
-	flame.lifetime = 0.55
+	# the flame itself: the shared fire system (flames that stay on the torch, sparks and smoke trailing behind)
+	var flame := FireFX.new()
+	flame.preset = &"torch"
+	flame.light_enabled = false  # _torch_light above
+	flame.target_intensity = 0.9
 	flame.position = Vector3(0, 0.42, 0)
-	flame.direction = Vector3.UP
-	flame.spread = 14.0
-	flame.gravity = Vector3(0, 1.6, 0)
-	flame.initial_velocity_min = 0.2
-	flame.initial_velocity_max = 0.5
-	flame.scale_amount_min = 0.5
-	flame.scale_amount_max = 0.9
-	var curve := Curve.new()
-	curve.add_point(Vector2(0.0, 1.0))
-	curve.add_point(Vector2(1.0, 0.15))
-	flame.scale_amount_curve = curve
-	var grad := Gradient.new()
-	grad.set_color(0, Color(1.0, 0.85, 0.4, 0.95))
-	grad.set_color(1, Color(0.9, 0.25, 0.05, 0.0))
-	flame.color_ramp = grad
-	var quad := QuadMesh.new()
-	quad.size = Vector2(0.16, 0.22)
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	m.vertex_color_use_as_albedo = true
-	quad.material = m
-	flame.mesh = quad
 	_carry_node.add_child(flame)
 
 
@@ -1053,11 +1115,18 @@ func _flee(threat: Node3D) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_physics_work(delta)
+	PerfMonitor.add_usec(&"npcs", int(Time.get_ticks_usec() - t0))
+
+
+func _physics_work(delta: float) -> void:
 	_uptime += delta
 	_update_face(delta)
 	if not is_on_floor():
 		velocity.y -= _gravity * delta
 	if is_dead():
+		_apply_lean(Vector2.ZERO, delta)
 		_push_v = HitPhysics.brake(_push_v, HitPhysics.CORPSE_BRAKE, delta) if is_on_floor() else _push_v
 		velocity.x = _push_v.x
 		velocity.z = _push_v.z
@@ -1075,6 +1144,9 @@ func _physics_process(delta: float) -> void:
 		if health <= 0.0:
 			die(true)
 			return
+	if tower_archer:
+		_tick_tower_archer(delta)
+		return
 	if state == State.COMBAT and armed and _attack_time < 0.0 and _guard_t <= 0.0 and _stagger_t <= 0.0:
 		var pl := _player()
 		if pl and foe == pl and pl.has_method("is_winding_up") and pl.is_winding_up() \
@@ -1083,10 +1155,45 @@ func _physics_process(delta: float) -> void:
 	_think_t -= delta
 	if _think_t <= 0.0:
 		_think_t = 0.12
+		var t_think := Time.get_ticks_usec()
+		_gather_crowd()
 		_think(0.12)
+		PerfMonitor.add_usec(&"n_think", int(Time.get_ticks_usec() - t_think))
 	_update_attack(delta)
 	_move(delta)
 	_animate()
+
+
+func _tick_tower_archer(delta: float) -> void:
+	_animate()
+	move_and_slide()
+	_think_t -= delta
+	if _think_t > 0.0 or not armed:
+		return
+	_think_t = 0.35
+	var target: Node3D = _beast_threat()
+	var p := _player()
+	if p and not p.get("dead") and (factions.stance(faction) == &"hostile" or foe == p):
+		target = p
+	if target == null or global_position.distance_to(target.global_position) > 32.0:
+		return
+	var aim := _aim_point(target)
+	if not _los(aim):
+		return
+	_face(aim)
+	if _attack_cd > 0.0 or _stagger_t > 0.0 or arrows <= 0:
+		return
+	_attack_cd = 2.4
+	arrows -= 1
+	var origin := global_position + Vector3.UP * 1.6
+	var arrow := ThrownSpear.new()
+	world.pickups_root.add_child(arrow)
+	arrow.base_damage = 18.0
+	arrow.ref_speed = 32.0
+	arrow.drag = Player.ARROW_DRAG
+	arrow.break_chance = Player.ARROW_BREAK_CHANCE
+	var flight := maxf(origin.distance_to(aim) / 32.0, 0.05)
+	arrow.launch(ItemStack.new(&"arrow", 1), origin, (aim - origin) / flight + Vector3.UP * _gravity * flight * 0.5, self)
 
 
 func _inside_territory(pos: Vector3) -> bool:
@@ -1576,9 +1683,7 @@ func _think_hunt() -> void:
 					if group:
 						group.deposit(&"meat_raw", 2)
 			elif global_position.distance_to(spear.global_position) < 1.4:
-				_thrown.erase(spear)
-				spear.queue_free()
-				spears += 1
+				_take_back(spear)
 		&"home":
 			var store := group.storage if group else home
 			if global_position.distance_to(store) < 2.6:
@@ -1605,6 +1710,15 @@ func _nearest_thrown() -> Node3D:
 	return best
 
 
+## Picks a thrown spear back up: it leaves the world and returns to the hand.
+func _take_back(spear: Node3D) -> void:
+	_thrown.erase(spear)
+	spear.queue_free()
+	spears += 1
+	if is_instance_valid(_spear):
+		_spear.show()
+
+
 func _hunt_goal_now() -> Vector3:
 	match _hunt_phase:
 		&"out":
@@ -1627,7 +1741,8 @@ func _update_attack(delta: float) -> void:
 	var target := foe if foe and is_instance_valid(foe) else _player()
 	if (state != State.COMBAT or not armed or _stagger_t > 0.0 or _guard_t > 0.0 or target == null
 			or target.get("dead") == true or (target is Animal and (target as Animal).is_dead())
-			or not is_instance_valid(_spear) or _anim == null or not _anim.has_animation(&"combat/thrust")):
+			or not is_instance_valid(_spear) or not _spear.visible or _anim == null \
+			or not _anim.has_animation(&"combat/thrust")):
 		_cancel_attack()
 		return
 	if _attack_time < 0.0:
@@ -1739,6 +1854,8 @@ func _release_throw(target: Node3D) -> void:
 	if spears <= 0 or world == null:
 		return
 	spears -= 1
+	if spears <= 0 and is_instance_valid(_spear):
+		_spear.hide()  # that was the one in hand
 	var from := _spear.global_position + _spear_axis * 0.6 if is_instance_valid(_spear) else global_position + Vector3.UP * 1.7
 	var aim := _aim_point(target)
 	var lead: Vector3 = target.get("velocity") if target.get("velocity") != null else Vector3.ZERO
@@ -1762,23 +1879,41 @@ func _face(target: Vector3) -> void:
 ## Direction toward `goal`, following a path through the camp when one exists.
 func _steer(goal: Vector3) -> Vector3:
 	var nav: NpcNav = world.npc_nav if world else null
-	_path_t -= 0.016
+	_path_t -= get_physics_process_delta_time()
 	if nav and (_path_goal == Vector3.INF or _path_goal.distance_to(goal) > 1.5 or _path_t <= 0.0):
 		_path = nav.path(global_position, goal)
 		_path_i = 1 if _path.size() > 1 else 0
 		_path_goal = goal
 		_path_t = 3.0
-	while _path_i < _path.size() and Vector2(_path[_path_i].x - global_position.x, _path[_path_i].z - global_position.z).length() < 0.7:
+	while _path_i < _path.size() and Vector2(_path[_path_i].x - global_position.x, _path[_path_i].z - global_position.z).length() < PICK_NEXT:
 		_path_i += 1
 	if _path_i < _path.size():
 		var to_wp := _path[_path_i] - global_position
-		if _path_i == _path.size() - 1 and goal.distance_to(_path[_path_i]) > 1.5:
-			pass  # the path ends at the site edge; beyond it, steer straight
+		to_wp.y = 0.0
+		if _path_i + 1 < _path.size():
+			# nearing a corner the walker already heads for the next leg, rounding it like a person does
+			var next := _path[_path_i + 1] - global_position
+			next.y = 0.0
+			var k := 1.0 - clampf(to_wp.length() / 3.0, 0.0, 1.0)
+			return to_wp.normalized().lerp(next.normalized(), k * 0.6)
 		return to_wp
 	return goal - global_position
 
 
+## Walking speed over the last stretch to a goal `d` metres away: eases off instead of stopping dead.
+static func _arrive(d: float, speed: float) -> float:
+	return speed * clampf(d / SLOW_DOWN, 0.35, 1.0)
+
+
 func _desired() -> Dictionary:
+	var dropped := _nearest_thrown() if spears <= 0 and armed and not tower_archer else null
+	if dropped:
+		var back := dropped.global_position - global_position
+		back.y = 0.0
+		if back.length() <= 1.3:
+			_take_back(dropped)
+		else:
+			return {"dir": back.normalized(), "speed": RUN if state == State.COMBAT else WALK}
 	var p := _player()
 	var dir := Vector3.ZERO
 	var speed := 0.0
@@ -1788,7 +1923,7 @@ func _desired() -> Dictionary:
 			to_goal.y = 0.0
 			if to_goal.length() > 0.8:
 				dir = _steer(_goal)
-				speed = WALK
+				speed = _arrive(to_goal.length(), WALK)
 		State.SOCIAL:
 			if is_instance_valid(_partner):
 				var spot := _partner.global_position + (global_position - _partner.global_position).normalized() * 1.4
@@ -1796,7 +1931,7 @@ func _desired() -> Dictionary:
 				to_spot.y = 0.0
 				if to_spot.length() > 0.5:
 					dir = _steer(spot)
-					speed = WALK
+					speed = _arrive(to_spot.length(), WALK)
 				else:
 					dir = _partner.global_position - global_position
 		State.TEND:
@@ -1814,7 +1949,8 @@ func _desired() -> Dictionary:
 			var stop := 1.5 if _hunt_phase == &"butcher" else (1.0 if _hunt_phase == &"retrieve" else 2.0)
 			if to_g.length() > stop:
 				dir = _steer(g)
-				speed = WALK * (0.75 if _hunt_phase == &"stalk" else (1.25 if _hunt_phase in [&"out", &"home"] else 1.0))
+				speed = _arrive(to_g.length() - stop + 0.8,
+					WALK * (0.75 if _hunt_phase == &"stalk" else (1.25 if _hunt_phase in [&"out", &"home"] else 1.0)))
 			else:
 				dir = to_g
 		State.INVESTIGATE:
@@ -1907,6 +2043,13 @@ func _move(delta: float) -> void:
 	if _detour_t > 0.0:
 		dir = (_detour + dir * 0.25).normalized()
 		target_speed = minf(target_speed, WALK)
+	var push := _crowd_push()
+	if push != Vector3.ZERO:
+		if target_speed > 0.0:
+			dir = (dir + push * 0.8).normalized()
+		elif push.length() > 0.35 and state not in [State.SIT, State.SLEEP, State.WORK, State.TEND, State.COMBAT, State.WARN]:
+			dir = push.normalized()  # someone stepped right up: make room
+			target_speed = SIDE_STEP * 0.6
 	var face := dir
 	var pl := _player()
 	var target := foe if foe and is_instance_valid(foe) else pl
@@ -1919,10 +2062,19 @@ func _move(delta: float) -> void:
 	elif state == State.SLEEP and _arrived(0.9):
 		face = (global_position - home).cross(Vector3.UP)  # lie along the fire's circle
 	_turning = false
+	var want_v := 0.0
+	var diff := 0.0
 	if face.length() > 0.01:
-		var want_yaw := atan2(face.x, face.z)
-		_turning = absf(angle_difference(rotation.y, want_yaw)) > 0.35
-		rotation.y = rotate_toward(rotation.y, want_yaw, TURN * delta)
+		diff = angle_difference(rotation.y, atan2(face.x, face.z))
+		_turning = absf(diff) > 0.35
+		var max_rate := STATIONARY_TURN / (1.0 + _speed * 0.55) * (1.5 if state == State.COMBAT else 1.0)
+		want_v = clampf(diff * 6.0, -max_rate, max_rate)
+	_yaw_v = move_toward(_yaw_v, want_v, TURN_ACCEL * delta * (1.5 if state == State.COMBAT else 1.0))
+	var step := _yaw_v * delta
+	if diff != 0.0 and signf(step) == signf(diff) and absf(step) > absf(diff):
+		step = diff
+		_yaw_v = 0.0
+	rotation.y += step
 	var fwd := global_transform.basis.z
 	var desired := dir * target_speed * _limp
 	if state != State.COMBAT:
@@ -1938,12 +2090,57 @@ func _move(delta: float) -> void:
 	_push_v = HitPhysics.brake(_push_v, HitPhysics.FEET_BRAKE * (0.6 if _stagger_t > 0.0 else 1.0), delta)
 	velocity.x = horizontal.x + _push_v.x
 	velocity.z = horizontal.z + _push_v.z
+	var t_slide := Time.get_ticks_usec()
 	move_and_slide()
+	PerfMonitor.add_usec(&"n_slide", int(Time.get_ticks_usec() - t_slide))
 	if _detour_t <= 0.0 and target_speed > 0.0:
 		_step_around_wall(dir)
 	var actual := get_real_velocity()
 	_travel = Vector3(actual.x, 0.0, actual.z)
 	_speed = _travel.length()
+	var gain := (_speed - _prev_speed) / maxf(delta, 0.001)
+	_prev_speed = _speed
+	_apply_lean(Vector2(clampf(gain * 0.02 + maxf(_speed - WALK, 0.0) * 0.012, -0.08, 0.1),
+		clampf(-_yaw_v * _speed * 0.045, -0.14, 0.14)), delta)
+
+
+## The body leans forward into a sprint (back when braking) and into its turns; the feet stay where they are.
+func _apply_lean(want: Vector2, delta: float) -> void:
+	if _model == null or (want == Vector2.ZERO and _lean == Vector2.ZERO):
+		return
+	_lean = _lean.lerp(want, 1.0 - exp(-delta * 6.0))
+	if _lean.length_squared() < 0.00001 and want == Vector2.ZERO:
+		_lean = Vector2.ZERO
+	_model.basis = Basis.from_euler(Vector3(_lean.x, 0.0, _lean.y)).scaled(_model.basis.get_scale())
+
+
+## Push away from people (and the player) inside PERSONAL; the list itself is refreshed with each thought.
+func _crowd_push() -> Vector3:
+	var push := Vector3.ZERO
+	for n in _crowd:
+		if not is_instance_valid(n):
+			continue
+		var off := global_position - n.global_position
+		off.y = 0.0
+		var d := off.length()
+		if d >= PERSONAL:
+			continue
+		if d < 0.01:
+			off = global_transform.basis.x
+			d = 0.01
+		push += off / d * (1.0 - d / PERSONAL)
+	return push
+
+
+func _gather_crowd() -> void:
+	_crowd.clear()
+	for n: Node3D in get_tree().get_nodes_in_group("npc"):
+		if n != self and n.visible and not (n as HumanNPC).is_dead() \
+				and n.global_position.distance_squared_to(global_position) < 9.0:
+			_crowd.append(n)
+	var p := _player()
+	if p and state != State.COMBAT and p.global_position.distance_squared_to(global_position) < 9.0:
+		_crowd.append(p)
 
 
 func _step_around_wall(direction: Vector3) -> void:
@@ -2045,18 +2242,31 @@ func _play(name: String, blend: bool = true, rate := 1.0) -> void:
 	_anim.speed_scale = rate
 	if _cur_anim == name:
 		return
+	# walk <-> run keeps the step's phase, so the feet carry on instead of skipping
+	var phase := -1.0
+	if blend and _cur_anim in STRIDE_CLIPS and name in STRIDE_CLIPS and _anim.current_animation_length > 0.0:
+		phase = _anim.current_animation_position / _anim.current_animation_length
+	var gait := blend and (_cur_anim in STRIDE_CLIPS or _cur_anim == "idle") and (name in STRIDE_CLIPS or name == "idle")
 	_cur_anim = name
-	_anim.play(name, 0.18 if blend else 0.0, 1.0, rate < 0.0)
+	_anim.play(name, (0.28 if gait else 0.18) if blend else 0.0, 1.0, rate < 0.0)
+	if phase >= 0.0:
+		_anim.seek(phase * _anim.current_animation_length)
 
 
 # ---------------------------------------------------------------- persistence
 
 func save_state() -> Dictionary:
-	return {"health": health, "dead": is_dead()}
+	return {"health": health, "dead": is_dead(), "spears": spears, "arrows": arrows}
 
 
 func load_state(d: Dictionary) -> void:
 	health = float(d.get("health", max_health))
+	if d.has("spears"):
+		spears = int(d.spears)
+	if d.has("arrows"):
+		arrows = int(d.arrows)
+	if is_instance_valid(_spear) and spears <= 0 and armed:
+		_spear.hide()
 	if bool(d.get("dead", false)):
 		die(false)
 		var p := global_position

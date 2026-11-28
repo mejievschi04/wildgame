@@ -28,9 +28,12 @@ func _foundation(s: GameSession, offset: Vector3 = Vector3(4, 0, 4), built: bool
 	return f
 
 
-## Player-built pieces only (faction camps contribute their own structures).
+## Player-built pieces only (camps, regional bases and the starting camp bring their own).
 func _mine() -> Array:
-	return tree.get_nodes_in_group("building").filter(func(n: Node) -> bool: return not String(n.name).begins_with("camp_"))
+	return tree.get_nodes_in_group("building").filter(func(n: Node) -> bool:
+		var id := String(n.name)
+		return not id.begins_with("camp_") and not id.begins_with("base_") \
+			and not id.begins_with("player_camp_") and not id.begins_with("city_"))
 
 
 func _place(s: GameSession, id: StringName, mode: String, near: Vector3, pick: int = 0) -> BuildingPiece:
@@ -145,9 +148,18 @@ func test_shelter_insulation() -> void:
 	_place(s, &"wall", "edge", f.global_position, 2)
 	_place(s, &"roof", "top", f.global_position, 0)
 	near(s.world.get_shelter_at(inside), 11.0, 0.01, "roof + 3 walls shelter")
-	var lt: BuildingPiece = s.world.spawn_structure(&"piece", Transform3D(Basis(), p.global_position + Vector3(-8, 0, 0)), {"piece": "lean_to"})
+	var lt: BuildingPiece = s.world.spawn_structure(&"piece", Transform3D(Basis(), p.global_position + Vector3(-8, 0, 0)), {"piece": "hut"})
 	lt.complete()
-	near(s.world.get_shelter_at(lt.global_position + Vector3(0, 0.8, 0.2)), 6.0, 0.01, "lean-to shelter")
+	near(s.world.get_shelter_at(lt.global_position + Vector3(0, 0.8, 0.2)), 8.0, 0.01, "hut shelter")
+	s.world.weather.set_state(&"rain", true)
+	check(s.world.weather.rain_at(lt.global_position + Vector3(0, 1.0, 0.2)) < 0.01, "no rain inside the hut")
+	var Detail := load("res://world/settlement_detail.gd")
+	var at := Vector2(p.global_position.x + 16.0, p.global_position.z + 4.0)
+	var house: StaticBody3D = Detail.place(s.world, s.world.structures_root, "TestHouse", "player", "House", at, 0.0)
+	await tree.physics_frame
+	check(house != null and house.is_in_group("roofed"), "a generated house counts as a roof")
+	check(house.find_child("Interior", true, false) != null, "generated house has a lined interior")
+	check(s.world.weather.rain_at(house.global_position + Vector3(0, 1.2, 0)) < 0.01, "no rain inside a generated house")
 	await _teardown(s)
 
 

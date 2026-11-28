@@ -3,23 +3,26 @@ extends Node3D
 ## Draws the baked terrain (ForestWorld bake, ~2 m grid) in two levels:
 ##  · near: full-resolution chunks of CHUNK² cells in a (2·RADIUS+1)² window around the camera, streamed a few
 ##    per frame as the camera moves; each has a skirt so no crack shows against the far mesh.
-##  · far: one mesh over the whole map from every FAR_STRIDE-th sample (~8 m), whose material discards its pixels
+##  · far: independently culled tiles from every FAR_STRIDE-th sample (~16 m), whose material discards its pixels
 ##    inside the loaded window (terrain.gdshader "hole").
 ## Both use the bake grid's triangulation, so what you see matches the collision and ForestWorld.height_at().
 
 const CHUNK := 32            # cells per chunk side (~66 m)
 const RADIUS := 3            # chunks on each side of the camera's chunk: a ~460 m window at 2 m
 const FAR_STRIDE := 8        # far mesh: every 8th bake sample (~16 m on the 8 km map; must divide BAKE_N - 1)
-const BUILD_PER_FRAME := 2
+const BUILD_PER_FRAME := 1
+const FAR_TILE_CELLS := 64   # independently culled blocks of coarse cells
 const SKIRT := 1.5           # metres the chunk edges hang down under the far mesh
 
 var world: ForestWorld
 var material: ShaderMaterial
 var far_material: ShaderMaterial
-var far_mesh: MeshInstance3D
+var far_mesh: Node3D
 var _chunks: Dictionary = {}        # Vector2i -> MeshInstance3D
 var _window := Rect2i()             # chunk window being loaded / shown
 var _shown := Rect2i()              # window whose chunks are all built (the far mesh's hole)
+var _center := Vector2i(-1, -1)
+var _chunk_indices := PackedInt32Array()
 var _queue: Array[Vector2i] = []
 
 
@@ -32,11 +35,22 @@ func build(w: ForestWorld, mat: ShaderMaterial, focus: Vector3) -> void:
 	material = mat
 	far_material = mat.duplicate() as ShaderMaterial
 	far_material.set_shader_parameter("far_mesh", true)
-	far_mesh = MeshInstance3D.new()
+	far_mesh = Node3D.new()
 	far_mesh.name = "FarTerrain"
-	far_mesh.mesh = _far_mesh()
-	far_mesh.material_override = far_material
 	add_child(far_mesh)
+	var far_cells := (ForestWorld.BAKE_N - 1) / FAR_STRIDE
+	var indices := PackedInt32Array()
+	_grid_indices(FAR_TILE_CELLS + 1, indices)
+	for z in range(0, far_cells, FAR_TILE_CELLS):
+		for x in range(0, far_cells, FAR_TILE_CELLS):
+			var tile := MeshInstance3D.new()
+			tile.mesh = _far_tile(x, z, indices)
+			tile.material_override = far_material
+			# The sun's shadow only reaches the full-resolution ground. The far tiles cover the whole map, so
+			# leaving them in the shadow and GI passes shades kilometres of land the camera never resolves.
+			tile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			tile.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+			far_mesh.add_child(tile)
 	# the first window is built at once, so the opening frames are not drawn from the coarse mesh
 	_recenter(_chunk_of(focus))
 	while not _queue.is_empty():
@@ -44,17 +58,24 @@ func build(w: ForestWorld, mat: ShaderMaterial, focus: Vector3) -> void:
 	_finish_window()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_process_work(delta)
+	PerfMonitor.add_usec(&"terrain", int(Time.get_ticks_usec() - t0))
+
+
+func _process_work(_delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
 	var c := _chunk_of(cam.global_position)
-	if not _window.has_point(c) or c != _window.get_center():
+	if c != _center:
 		_recenter(c)
 	for i in BUILD_PER_FRAME:
 		if _queue.is_empty():
 			break
 		_build_next()
+	_evict_far()
 	if _queue.is_empty() and _shown != _window:
 		_finish_window()
 
@@ -67,6 +88,7 @@ func _chunk_of(p: Vector3) -> Vector2i:
 
 
 func _recenter(c: Vector2i) -> void:
+	_center = c
 	var n := chunks_per_side()
 	var lo := Vector2i(clampi(c.x - RADIUS, 0, n - 1), clampi(c.y - RADIUS, 0, n - 1))
 	var hi := Vector2i(clampi(c.x + RADIUS, 0, n - 1), clampi(c.y + RADIUS, 0, n - 1))
@@ -87,6 +109,7 @@ func _build_next() -> void:
 	mi.name = "Chunk_%d_%d" % [k.x, k.y]
 	mi.mesh = _chunk_mesh(k)
 	mi.material_override = material
+	mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	add_child(mi)
 	_chunks[k] = mi
 
@@ -105,8 +128,45 @@ func _finish_window() -> void:
 	far_material.set_shader_parameter("hole", Vector4(lo.x, lo.y, hi.x, hi.y))
 
 
+func loaded_chunk_count() -> int:
+	return _chunks.size()
+
+
 func is_full_resolution(x: float, z: float) -> bool:
 	return _chunks.has(_chunk_of(Vector3(x, 0.0, z)))
+
+
+## Chunks more than a ring outside the camera window are dropped even if a new window is still streaming.
+## Otherwise walking forever, or oscillating on a boundary, keeps every chunk that was ever built.
+func _evict_far() -> void:
+	if _center.x < 0:
+		return
+	var limit := RADIUS + 2
+	var removed := false
+	for k: Vector2i in _chunks.keys():
+		if maxi(absi(k.x - _center.x), absi(k.y - _center.y)) <= limit:
+			continue
+		(_chunks[k] as Node).queue_free()
+		_chunks.erase(k)
+		removed = true
+	if removed:
+		_fit_hole()
+
+
+func _fit_hole() -> void:
+	if _chunks.is_empty():
+		return
+	var lo := Vector2i(2147483647, 2147483647)
+	var hi := Vector2i(-2147483648, -2147483648)
+	for k: Vector2i in _chunks.keys():
+		lo.x = mini(lo.x, k.x)
+		lo.y = mini(lo.y, k.y)
+		hi.x = maxi(hi.x, k.x + 1)
+		hi.y = maxi(hi.y, k.y + 1)
+	var size := CHUNK * ForestWorld.BAKE_CELL
+	var a := Vector2(lo) * size - Vector2.ONE * ForestWorld.HALF
+	var b := Vector2(hi) * size - Vector2.ONE * ForestWorld.HALF
+	far_material.set_shader_parameter("hole", Vector4(a.x, a.y, b.x, b.y))
 
 
 # ---------------------------------------------------------------- meshes
@@ -146,24 +206,22 @@ static func _grid_indices(n: int, idx: PackedInt32Array) -> void:
 			idx.append_array([a, a + 1, a + n, a + 1, a + n + 1, a + n])
 
 
-func _far_mesh() -> ArrayMesh:
-	var n := (ForestWorld.BAKE_N - 1) / FAR_STRIDE + 1
+func _far_tile(x: int, z: int, indices: PackedInt32Array) -> ArrayMesh:
+	var n := FAR_TILE_CELLS + 1
 	var bake := ForestWorld._bake
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	verts.resize(n * n)
 	normals.resize(n * n)
 	for iz in n:
-		var bz := iz * FAR_STRIDE
+		var bz := (z + iz) * FAR_STRIDE
 		for ix in n:
-			var bx := ix * FAR_STRIDE
+			var bx := (x + ix) * FAR_STRIDE
 			verts[iz * n + ix] = Vector3(-ForestWorld.HALF + bx * ForestWorld.BAKE_CELL, bake[bz * ForestWorld.BAKE_N + bx],
 				-ForestWorld.HALF + bz * ForestWorld.BAKE_CELL)
 			normals[iz * n + ix] = ForestWorld.bake_normal(bx, bz, FAR_STRIDE)
-	var idx := PackedInt32Array()
-	_grid_indices(n, idx)
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _arrays(verts, normals, idx))
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _arrays(verts, normals, indices))
 	return mesh
 
 
@@ -181,8 +239,9 @@ func _chunk_mesh(k: Vector2i) -> ArrayMesh:
 			verts[iz * n + ix] = Vector3(-ForestWorld.HALF + bx * ForestWorld.BAKE_CELL, bake[bz * ForestWorld.BAKE_N + bx],
 				-ForestWorld.HALF + bz * ForestWorld.BAKE_CELL)
 			normals[iz * n + ix] = ForestWorld.bake_normal(bx, bz)
-	var idx := PackedInt32Array()
-	_grid_indices(n, idx)
+	var build_indices := _chunk_indices.is_empty()
+	if build_indices:
+		_grid_indices(n, _chunk_indices)
 	# skirts: each edge row copied SKIRT m lower and stitched to it (the shader draws both faces)
 	var edges: Array[PackedInt32Array] = [PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array()]
 	for i in n:
@@ -195,8 +254,10 @@ func _chunk_mesh(k: Vector2i) -> ArrayMesh:
 		for i in edge:
 			verts.append(verts[i] - Vector3(0.0, SKIRT, 0.0))
 			normals.append(normals[i])
+		if not build_indices:
+			continue
 		for j in n - 1:
-			idx.append_array([edge[j], edge[j + 1], base + j, edge[j + 1], base + j + 1, base + j])
+			_chunk_indices.append_array([edge[j], edge[j + 1], base + j, edge[j + 1], base + j + 1, base + j])
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _arrays(verts, normals, idx))
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _arrays(verts, normals, _chunk_indices))
 	return mesh

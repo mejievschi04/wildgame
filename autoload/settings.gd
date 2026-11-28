@@ -6,7 +6,7 @@ signal changed(section: String, key: String)
 const PATH := "user://settings.cfg"
 const DEFAULTS := {
 	"video": {"fullscreen": false, "vsync": true, "fov": 80.0, "render_scale": 1.0, "shadows": true, "max_fps": 0,
-		"quality": 1, "aa": 3, "upscaler": 0},
+		"quality": 1, "water": 2, "aa": 3, "upscaler": 0},
 	"audio": {"master": 0.8, "music": 0.6, "ambience": 0.65, "sfx": 0.9},
 	"gameplay": {
 		"mouse_sensitivity": 1.0, "invert_y": false, "difficulty": 1, "toggle_sprint": false,
@@ -16,10 +16,12 @@ const DEFAULTS := {
 }
 const DIFFICULTY_MULT := [0.6, 1.0, 1.45]
 ## Graphics presets (index = video.quality): low / medium / high.
+## One occlusion pass (SSAO) from medium up. Screen-space bounced light and SDFGI stay off on every preset:
+## on this map they cost a frame and do not change what you see under the trees.
 const QUALITY := [
 	{"shadow_dist": 45.0, "shadow_atlas": 2048, "splits": 2, "volfog": false, "ssao": false, "ssil": false, "sdfgi": false, "grass_range": 26.0, "fern_range": 45.0},
-	{"shadow_dist": 65.0, "shadow_atlas": 2048, "splits": 2, "volfog": true, "ssao": true, "ssil": true, "sdfgi": false, "grass_range": 34.0, "fern_range": 60.0},
-	{"shadow_dist": 120.0, "shadow_atlas": 4096, "splits": 4, "volfog": true, "ssao": true, "ssil": true, "sdfgi": true, "grass_range": 55.0, "fern_range": 90.0},
+	{"shadow_dist": 65.0, "shadow_atlas": 2048, "splits": 2, "volfog": true, "ssao": true, "ssil": false, "sdfgi": false, "grass_range": 34.0, "fern_range": 60.0},
+	{"shadow_dist": 120.0, "shadow_atlas": 4096, "splits": 4, "volfog": true, "ssao": true, "ssil": false, "sdfgi": false, "grass_range": 55.0, "fern_range": 90.0},
 ]
 const AUDIO_BUSES := ["Music", "Ambience", "SFX"]
 
@@ -118,6 +120,8 @@ func _apply(section: String, key: String) -> void:
 				Viewport.SCALING_3D_MODE_METALFX_TEMPORAL][clampi(int(v), 0, 2)]
 		["video", "max_fps"]:
 			Engine.max_fps = int(v)
+		["video", "water"]:
+			RenderingServer.global_shader_parameter_set(&"water_quality", float(v))
 		["audio", "master"]:
 			_set_bus_volume("Master", float(v))
 		["audio", "music"]:

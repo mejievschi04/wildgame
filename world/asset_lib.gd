@@ -47,6 +47,7 @@ static var _scenes: Dictionary = {}
 static var _tuned: Dictionary = {}  # [original material, profile] -> tuned material
 static var _icons: Dictionary = {}
 const FOLIAGE_SHADER := preload("res://world/shaders/foliage.gdshader")
+const BARK_SHADER := preload("res://world/shaders/bark.gdshader")
 
 
 ## The far LOD of a tree model (tools/blender/gen_trees.py writes <name>_LOD.gltf beside it), or "" if it has none.
@@ -130,6 +131,20 @@ static func tuned(m: Material, profile: StringName = &"ground") -> Material:
 			f.set_shader_parameter("color_mul", Vector3(0.62, 0.72, 0.5))
 			f.set_shader_parameter("backlight_color", Color(0.18, 0.24, 0.08))
 		out = f
+	elif profile == &"tree" and b.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and b.albedo_texture:
+		var bark := ShaderMaterial.new()
+		bark.shader = BARK_SHADER
+		bark.set_shader_parameter("albedo_tex", b.albedo_texture)
+		bark.set_shader_parameter("albedo_tint", b.albedo_color)
+		bark.set_shader_parameter("roughness", b.roughness)
+		if b.normal_enabled and b.normal_texture:
+			bark.set_shader_parameter("normal_tex", b.normal_texture)
+			bark.set_shader_parameter("use_normal", true)
+		if b.roughness_texture:
+			bark.set_shader_parameter("rough_tex", b.roughness_texture)
+			bark.set_shader_parameter("use_rough", true)
+			bark.set_shader_parameter("rough_channel", b.roughness_texture_channel)
+		out = bark
 	_tuned[key] = out
 	return out
 
@@ -141,10 +156,32 @@ static func item_model_path(id: StringName) -> String:
 
 
 static func item_icon(id: StringName) -> Texture2D:
-	var p := "res://assets/icons/T_Icon_%s.png" % id
+	var p := item_icon_path(id)
 	if not _icons.has(p):
 		_icons[p] = load(p) if ResourceLoader.exists(p) else null
 	return _icons[p]
+
+
+static func item_icon_path(id: StringName) -> String:
+	return "res://assets/icons/T_Icon_%s.png" % id
+
+
+## Keep the loaded resources in the same caches used by the HUD and by instance().
+static func warm_assets(paths: PackedStringArray, tree: SceneTree) -> void:
+	var pending := PackedStringArray()
+	for path in paths:
+		if path.is_empty() or _scenes.has(path) or _icons.has(path) or not ResourceLoader.exists(path):
+			continue
+		if ResourceLoader.load_threaded_request(path) == OK:
+			pending.append(path)
+	for path in pending:
+		while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			await tree.process_frame
+		var resource := ResourceLoader.load_threaded_get(path)
+		if resource is PackedScene:
+			_scenes[path] = resource
+		elif resource is Texture2D:
+			_icons[path] = resource
 
 
 ## Local AABB of an instantiated asset (merged over its meshes).

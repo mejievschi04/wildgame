@@ -5,9 +5,10 @@ extends Node3D
 ## vertex shader (grass_cards.gdshader). 6 triangles per clump; nothing is rebuilt while walking — only the list
 ## of bare spots (fires, buildings) is refreshed every second.
 
-const SPACING := {0: 0.5, 1: 0.4, 2: 0.32}   # clump grid spacing by video quality (low / medium / high)
-const RADIUS := {0: 15.0, 1: 20.0, 2: 30.0}
+const SPACING := {0: 0.62, 1: 0.52, 2: 0.44}   # clump grid spacing by video quality (low / medium / high)
+const RADIUS := {0: 15.0, 1: 20.0, 2: 26.0}
 const BARE_SLOTS := 12
+const MOVER_SLOTS := 8
 ## Grass masks sample every 4th bake sample (~8 m); they are filtered linearly in the shader.
 const MASK_STRIDE := 4
 const MASK_N := (ForestWorld.BAKE_N - 1) / MASK_STRIDE + 1
@@ -20,6 +21,7 @@ var _material: ShaderMaterial
 var _floor_material: ShaderMaterial
 var _bare_t := 0.0
 var _quality := -1
+var _walkers: Array[Node3D] = []
 
 
 func build(w: ForestWorld, heights: PackedFloat32Array, forest_mask: Image, macro_tex: Texture2D) -> void:
@@ -153,12 +155,12 @@ func _field(mesh: Mesh, spacing: float, radius: float, material: ShaderMaterial)
 	return mmi
 
 
-## 3 vertical cards crossed at 60°, 0.62 m wide and 0.5 m tall, roots at y = 0. UV.y = 1 at the root (atlas
+## 3 vertical cards crossed at 60°, 0.8 m wide and 0.5 m tall, roots at y = 0. UV.y = 1 at the root (atlas
 ## orientation), COLOR.g = card id (0, 0.5, 1) for the distance LOD.
 static func _cluster_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var w := 0.36
+	var w := 0.4
 	var hgt := 0.5
 	for k in 3:
 		var a := PI * k / 3.0
@@ -176,21 +178,37 @@ static func _cluster_mesh() -> ArrayMesh:
 
 
 func _process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_process_work(delta)
+	PerfMonitor.add_usec(&"grass", int(Time.get_ticks_usec() - t0))
+
+
+func _process_work(delta: float) -> void:
 	if world == null:
 		return
-	_bare_t -= delta
-	if _bare_t > 0.0:
-		return
-	_bare_t = 1.0
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
 	var at := cam.global_position
+	_part_grass()
+	_bare_t -= delta
+	if _bare_t > 0.0:
+		return
+	_bare_t = 1.0
+	_collect_walkers(at)
 	var spots: Array = []
+	for n: Node3D in get_tree().get_nodes_in_group("roofed"):
+		var half: Vector2 = n.get_meta("flora_half", Vector2.ZERO)
+		if half != Vector2.ZERO:
+			spots.append([n.global_position, half.length() + 0.6])
 	for n: Node3D in get_tree().get_nodes_in_group("campfire"):
 		spots.append([n.global_position, 1.4])
-	for n: Node3D in get_tree().get_nodes_in_group("building"):
-		spots.append([n.global_position, 2.2])
+	for n: BuildingPiece in get_tree().get_nodes_in_group("building"):
+		if n.built and n.piece_id in [&"hut", &"house", &"longhouse", &"canopy"]:
+			var fp: Array = n.def.get("footprint", [4.0, 1.0, 4.0])
+			spots.append([n.global_position, Vector2(float(fp[0]), float(fp[2])).length() * 0.5 + 0.6])
+		elif n.built:
+			spots.append([n.global_position, 1.8])
 	spots = spots.filter(func(s: Array) -> bool: return (s[0] as Vector3).distance_to(at) < RADIUS[2] + 6.0)
 	spots.sort_custom(func(a: Array, b: Array) -> bool: return (a[0] as Vector3).distance_to(at) < (b[0] as Vector3).distance_to(at))
 	var arr := PackedVector4Array()
@@ -202,7 +220,38 @@ func _process(delta: float) -> void:
 	_floor_material.set_shader_parameter("bare", arr)
 	if world.weather:
 		var wd: Vector2 = world.weather.wind_dir
-		var strength := 0.25 + 0.5 * world.weather.wind
 		for m: ShaderMaterial in [_material, _floor_material]:
 			m.set_shader_parameter("wind_dir", wd.normalized())
-			m.set_shader_parameter("wind_strength", strength)
+			m.set_shader_parameter("wind_strength", clampf(world.weather.wind, 0.0, 1.0))
+
+
+## The player and the visible creatures closest to the camera (refreshed every second).
+func _collect_walkers(at: Vector3) -> void:
+	var near: Array[Node3D] = []
+	for g: String in ["player", "npc", "animal"]:
+		for n: Node3D in get_tree().get_nodes_in_group(g):
+			if n.visible and n.is_inside_tree() and n.global_position.distance_squared_to(at) < RADIUS[2] * RADIUS[2]:
+				near.append(n)
+	near.sort_custom(func(a: Node3D, b: Node3D) -> bool:
+		return a.global_position.distance_squared_to(at) < b.global_position.distance_squared_to(at))
+	_walkers = near.slice(0, MOVER_SLOTS)
+
+
+## Every frame: where the walkers stand bends the grass away; walking also makes it rustle.
+func _part_grass() -> void:
+	var arr := PackedVector4Array()
+	arr.resize(MOVER_SLOTS)
+	var i := 0
+	for n in _walkers:
+		if not is_instance_valid(n) or not n.visible:
+			continue
+		var p := n.global_position
+		var speed := 0.0
+		if n is CharacterBody3D:
+			var v := (n as CharacterBody3D).velocity
+			speed = Vector2(v.x, v.z).length()
+		var r := 0.9 if n.is_in_group("animal") else 0.75
+		arr[i] = Vector4(p.x, p.z, r, clampf(speed / 3.0, 0.0, 1.0))
+		i += 1
+	_material.set_shader_parameter("movers", arr)
+	_floor_material.set_shader_parameter("movers", arr)

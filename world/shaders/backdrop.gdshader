@@ -1,13 +1,12 @@
 // Border mountains (Backdrop), shaded from the baked, eroded heightfield (tools/gen_backdrop.py):
 //  · per-texel normals (~21 m) and ambient occlusion from T_Backdrop_N; water flow (gullies) and deposited sediment
 //    from T_Backdrop_HM
-//  · real terrain shadows: every pixel marches toward the sun over the height texture, so ridges shade the valleys
-//    behind them and peaks throw long shadows at sunrise and sunset
+//  · shade comes from the baked normal and the baked ambient occlusion. A per-pixel march toward the sun
+//    was the frame cost, and this ring only appears once its mesh has finished building.
 //  · materials: conifer forest that climbs higher in the gullies, alpine meadow, layered granite with a scanned
-//    rock texture up close, scree fans, snow on ledges and in couloirs; on the volcanoes basalt, rusty ash and lava
-//    glowing in the gullies below the crater
+//    rock texture up close, scree fans, snow on ledges and in couloirs; basalt and rusty scree on the southern hills
 //  · own aerial haze (inside the map: the scene fog density; beyond it thinner) and mist lying in the valleys.
-// COLOR: r = north weight, g = south (volcanic) weight, b = near a crater, a = unused.
+// COLOR: r = north weight, g = south (volcanic) weight, b and a = unused.
 shader_type spatial;
 render_mode fog_disabled, cull_back;
 
@@ -25,7 +24,6 @@ uniform float haze_far_density = 0.00006;
 uniform float map_half = 2100.0;
 uniform float haze_energy = 1.0;
 uniform float mist = 0.3;
-uniform float lava_glow = 2.0;
 
 varying vec3 wpos;
 varying vec4 v_mask;
@@ -103,35 +101,12 @@ void fragment() {
 	float above = smoothstep(snowline - 60.0, snowline + 140.0, h);
 	float hold = 1.0 - smoothstep(0.32 + 0.22 * smoothstep(snowline, snowline + 900.0, h), 0.62, slope + (n3 - 0.5) * 0.16);
 	float couloir = smoothstep(0.35, 0.8, flow) * smoothstep(snowline - 250.0, snowline + 100.0, h) * (1.0 - smoothstep(0.6, 0.85, slope));
-	float snow = clamp(max(above * hold, couloir * 0.9), 0.0, 1.0) * (1.0 - v_mask.b * 0.95);
+	float snow = clamp(max(above * hold, couloir * 0.9), 0.0, 1.0);
 	vec3 snow_col = vec3(0.92, 0.94, 0.98) * mix(0.82, 1.0, ao) * (0.94 + 0.08 * n3);
 	col = mix(col, snow_col, snow);
 
-	// ---- lava: down the gullies just below the crater
-	float lava = smoothstep(0.45, 0.85, flow) * smoothstep(0.55, 0.95, v_mask.b);
-	lava = max(lava, smoothstep(0.96, 1.0, v_mask.b));
-	col = mix(col, vec3(0.04, 0.025, 0.02), lava * 0.8);
-
-	// ---- terrain shadow: march toward the sun across the height field
-	float shadow = 1.0;
-	if (sun_dir.y > -0.05) {
-		vec3 sd = normalize(sun_dir);
-		float t = 30.0;
-		for (int i = 0; i < 26; i++) {
-			vec3 p = wpos + sd * t + nw * 8.0;
-			vec2 q = to_uv(p.xz);
-			if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0 || p.y > 4200.0) {
-				break;
-			}
-			float hs = texture(height_tex, q).r;
-			shadow = min(shadow, clamp((p.y - hs) / (0.06 * t) + 0.5, 0.0, 1.0));
-			if (shadow <= 0.0) {
-				break;
-			}
-			t *= 1.24;
-		}
-	}
-	v_shadow = shadow;
+	// Gullies stay dark from the baked occlusion. The old loop sampled the height field up to 26 times per pixel.
+	v_shadow = mix(0.62, 1.0, ao);
 	v_snow = snow;
 	v_sun_view = normalize((VIEW_MATRIX * vec4(sun_dir, 0.0)).xyz);
 
@@ -151,7 +126,7 @@ void fragment() {
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.0;
 	ROUGHNESS = mix(0.9, 0.82, snow);  // old snow is matte: a glossy 0.5 read as plastic from afar
-	EMISSION = haze_color * haze * haze_energy + vec3(1.0, 0.32, 0.06) * lava * lava_glow * (1.0 - haze * 0.6);
+	EMISSION = haze_color * haze * haze_energy;
 }
 
 void light() {

@@ -20,5 +20,10 @@
 	"storage":     {"cost": {"stick": 6, "fiber": 6}, "snap": "ground_or_floor", "health": 80, "class": "furniture", "slots": 12, "footprint": [1.0, 0.7, 0.7], "icon": "#a58658"},
 	"drying_rack": {"cost": {"stick": 6, "fiber": 3}, "snap": "ground_or_floor", "health": 80, "class": "furniture", "footprint": [1.6, 1.6, 0.7], "icon": "#8b7350"},
 	"garden_bed":  {"cost": {"stick": 4, "stone": 2}, "tool": "tool_hoe", "snap": "ground", "health": 60, "class": "farm", "footprint": [2.0, 0.35, 1.2], "icon": "#5a4a30"},
-	"lean_to":     {"cost": {"stick": 10, "fiber": 6}, "snap": "ground", "health": 150, "class": "shelter", "shelter": 6.0, "footprint": [3.0, 2.0, 2.4], "icon": "#7a6040"}
+	"hut":         {"cost": {"wood": 8, "stick": 12, "fiber": 10}, "snap": "ground", "health": 220, "class": "shelter", "shelter": 8.0, "footprint": [5.4, 3.4, 5.4], "icon": "#6e5030"},
+	"house":       {"cost": {"wood": 16, "stick": 10, "fiber": 12, "stone": 4}, "snap": "ground", "health": 320, "class": "shelter", "shelter": 11.0, "footprint": [5.0, 5.2, 6.4], "icon": "#7a5a38"},
+	"longhouse":   {"cost": {"wood": 28, "stick": 16, "fiber": 16, "stone": 8}, "snap": "ground", "health": 420, "class": "shelter", "shelter": 12.0, "footprint": [8.0, 7.4, 11.0], "icon": "#5c4030"},
+	"canopy":      {"cost": {"wood": 6, "fiber": 8}, "snap": "ground", "health": 140, "class": "shelter", "shelter": 4.0, "footprint": [4.4, 3.3, 5.4], "icon": "#b8a060"},
+	"snare":       {"cost": {"fiber": 3, "stick": 2}, "snap": "ground", "health": 30, "class": "trap", "footprint": [1.2, 0.3, 1.2], "icon": "#c4b48a"},
+	"spike_trap":  {"cost": {"wood": 4, "stick": 4}, "snap": "ground", "health": 80, "class": "trap", "footprint": [1.8, 0.5, 1.8], "icon": "#6a4030"}
 }

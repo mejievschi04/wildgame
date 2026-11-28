@@ -39,8 +39,16 @@ func add(species: StringName, kind: String, pos: Vector3, yaw: float) -> void:
 		(old.decal as Node).queue_free()
 
 
+var _fade_acc := 0.0
+
+
+## Fading is a second-scale effect; 320 decals touched every frame was pure overhead.
 func _process(delta: float) -> void:
-	simulate(delta)
+	_fade_acc += delta
+	if _fade_acc < 1.0:
+		return
+	simulate(_fade_acc)
+	_fade_acc = 0.0
 
 
 func simulate(seconds: float) -> void:

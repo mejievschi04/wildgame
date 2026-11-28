@@ -39,6 +39,7 @@ func test_fall_is_physical_and_lands() -> void:
 	var p := s.player
 	var t: TreeNode = s.world.get_node_by_save_id("tree_pine_010")
 	_stand_at(p, t, Vector3(1, 0, 0))
+	check(not t.is_physics_processing() and not t.is_in_group("slow_sim"), "untouched tree sleeps")
 	var axe := _axe(p)
 	for i in t.fell_hits - 1:
 		t.on_hit(p, axe)
@@ -47,6 +48,7 @@ func test_fall_is_physical_and_lands() -> void:
 	var sticks_before := _sticks()
 	t.on_hit(p, axe)
 	eq(t.stage, TreeNode.Stage.FALLING, "falling")
+	check(t.is_physics_processing() and t.is_in_group("time_sim"), "falling tree advances in physics and time skips")
 	check(t.fall_dir.dot(Vector3(-1, 0, 0)) > 0.9, "falls away from the chopper")
 	var max_angle := 0.0
 	var frames := 0
@@ -55,6 +57,7 @@ func test_fall_is_physical_and_lands() -> void:
 		max_angle = maxf(max_angle, t.fall_angle)
 		frames += 1
 	eq(t.stage, TreeNode.Stage.FALLEN, "landed")
+	check(not t.is_physics_processing() and not t.is_in_group("slow_sim"), "landed tree sleeps")
 	var shed := _sticks() - sticks_before
 	check(shed >= TreeNode.TWIGS_MIN and shed <= TreeNode.TWIGS_MAX,
 		"the crown sheds %d-%d twigs when it hits the ground (%d)" % [TreeNode.TWIGS_MIN, TreeNode.TWIGS_MAX, shed])
@@ -213,3 +216,22 @@ func test_chop_effects_sit_on_the_real_bark() -> void:
 func _run_frames(n: int) -> void:
 	for i in n:
 		await tree.physics_frame
+
+
+## Blows after the first count only in the notch: one on the far side or a metre above leaves a scar, not progress.
+func test_only_blows_in_the_notch_deepen_it() -> void:
+	var s: GameSession = await _boot()
+	var p := s.player
+	var t: TreeNode = s.world.get_node_by_save_id("tree_pine_010")
+	_stand_at(p, t, Vector3(1, 0, 0))
+	var axe := _axe(p)
+	t.on_hit(p, axe)
+	var c := Vector3(t._trunk_c.x, t.cut_h, t._trunk_c.y)
+	check(t._in_notch(t.to_global(c + t._toward() * t._trunk_r)), "a blow on the notch counts")
+	check(not t._in_notch(t.to_global(c - t._toward() * t._trunk_r)), "the far side does not")
+	check(not t._in_notch(t.to_global(c + t._toward() * t._trunk_r + Vector3.UP * 1.0)), "a metre higher does not")
+	var before := t.chop
+	t._glancing_blow(t.to_global(c - t._toward() * t._trunk_r))
+	eq(t.chop, before, "a glancing blow leaves the notch as it was")
+	eq(t._scars, 1, "it leaves a scar where it struck")
+	await _teardown(s)

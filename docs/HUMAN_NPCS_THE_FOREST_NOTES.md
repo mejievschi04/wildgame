@@ -15,6 +15,16 @@ Instalarea analizată se află la `C:\Program Files (x86)\The Forest`. Datele di
 | Navigație și privire | `mutantAI.SearchPath` apelează `Seeker.StartPath`, iar `OnPathComplete` transmite rezultatul către PlayMaker. `mutantAnimatorControl.OnAnimatorIK` setează ținta și ponderea privirii. |
 | Comportament de grup | `mutantFamilyFunctions` are evenimente pentru semnalarea țintei, apărarea unui aliat, ambuscadă și retragere. |
 
+### Deplasare
+
+Numele de câmpuri și metode din `Assembly-CSharp.dll` arată cum e construită deplasarea:
+
+- **Animația conduce corpul.** Apar `applyRootMotion`, `useRootMotion`, `rootMotionIsAppliedEvent` și `deltaPosition`. Mutantul înaintează cât îl duce pasul din clip, așa că tălpile nu alunecă.
+- **Întoarcerea depinde de viteză.** `stationaryTurnSpeed`, `movingTurnSpeed` și `turnSpeedVelocityChange` indică o pivotare rapidă din repaus și arcuri largi în mers. `TurnOnSpot`, `PlantNTurnLeft` și `PlantNTurnRight` sunt clipuri de întoarcere cu piciorul înfipt. `feetPivotActive` și `setFootPivot` țin talpa fixă în timpul pivotului.
+- **Traseul e urmat din timp.** Câmpurile A* (`repathRate`, `pickNextWaypointDistance`, `slowdownDistance`, `endReachedDistance`) arată că punctul următor e ales înainte de a-l atinge, iar mutantul încetinește pe ultimii metri.
+- **Tranzițiile sunt netezite.** `smoothSpeed`, `walkBlendSpeed`, `blendSpeed` și `fsmStrafeWeight` amestecă mersul, alergarea și pașii laterali după viteză, fără schimbări bruște.
+- **Privirea precede corpul.** `SmoothLookAt` și `SetLookAtWeight` rotesc capul spre țintă înaintea trunchiului.
+
 Numărul de clipuri descrie referințele din controler. Frecvența cu care apar în joc, pragurile LOD și ferestrele exacte de contact necesită o probă în joc sau analiza suplimentară a datelor.
 
 ## Ce a confirmat echipa Endnight

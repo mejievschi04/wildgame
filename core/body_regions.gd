@@ -21,10 +21,22 @@ static func region_of_bone(bone: String) -> StringName:
 	return &"torso"
 
 
+## The skull itself (not the neck, jaw, muzzle, a mammoth's trunk, ears or hair): a blow that gets through it kills
+## outright.
+static func is_skull(bone: String) -> bool:
+	var b := bone.to_lower()
+	return b.begins_with("head") or b.begins_with("skull")
+
+
 ## Region of the bone segment nearest to a world point.
 static func region_at(skel: Skeleton3D, world_point: Vector3) -> StringName:
+	return region_of_bone(bone_at(skel, world_point)) if skel else &"torso"
+
+
+## Name of the bone whose segment passes nearest to a world point ("" without a skeleton).
+static func bone_at(skel: Skeleton3D, world_point: Vector3) -> String:
 	if skel == null:
-		return &"torso"
+		return ""
 	var best := INF
 	var best_bone := ""
 	var xf := skel.global_transform
@@ -36,7 +48,7 @@ static func region_at(skel: Skeleton3D, world_point: Vector3) -> StringName:
 		if d < best:
 			best = d
 			best_bone = skel.get_bone_name(i)
-	return region_of_bone(best_bone)
+	return best_bone
 
 
 static func _seg_dist(p: Vector3, a: Vector3, b: Vector3) -> float:

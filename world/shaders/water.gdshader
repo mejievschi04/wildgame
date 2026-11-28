@@ -1,72 +1,196 @@
-// River water: depth-based colour/opacity, scrolling normal waves, screen-space refraction, sky reflection
-// (low roughness + Fresnel), animated foam along the banks.
+// Open water shared by the river, creeks, lakes and the sea.
+// Vertex colour: R kind (0 river, 0.35 lake, 0.65 swamp, 1 sea), G/B flow direction, A speed.
+// Waves are a few sine layers (not a fluid sim). Detail falls off with distance and the water-quality preset.
 shader_type spatial;
-render_mode blend_mix, depth_draw_never, cull_back, diffuse_burley, specular_schlick_ggx;
+render_mode blend_mix, depth_draw_never, cull_disabled, diffuse_burley, specular_schlick_ggx;
 #include "res://world/shaders/biome.gdshaderinc"
 
-uniform vec3 shallow_color : source_color = vec3(0.12, 0.30, 0.27);
-uniform vec3 deep_color : source_color = vec3(0.015, 0.07, 0.09);
-uniform vec3 foam_color : source_color = vec3(0.85, 0.88, 0.85);
-uniform vec4 rapids = vec4(0.0, 0.0, 0.0, 0.0);  // x, z, radius, strength: white water below a waterfall
-uniform float depth_fade = 1.6;
+uniform vec3 shallow_color : source_color = vec3(0.10, 0.24, 0.22);
+uniform vec3 deep_color : source_color = vec3(0.012, 0.045, 0.055);
+uniform vec3 foam_color : source_color = vec3(0.78, 0.80, 0.76);
+uniform vec4 rapids = vec4(0.0, 0.0, 0.0, 0.0);
+uniform float depth_fade = 1.7;
 uniform sampler2D wave_a : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D wave_b : hint_normal, filter_linear_mipmap, repeat_enable;
-uniform vec2 flow = vec2(0.0, 0.035);
+uniform vec2 flow = vec2(0.0, 0.02);
 uniform sampler2D depth_tex : hint_depth_texture, filter_linear;
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 
+global uniform float wind_strength;
+global uniform vec2 wind_direction;
+global uniform vec3 cloud_sun_dir;
+global uniform float cloud_cover;
+global uniform float rain_amount;
+global uniform float water_quality;
+global uniform vec4 ripple_0;
+global uniform vec4 ripple_1;
+global uniform vec4 ripple_2;
+global uniform vec4 ripple_3;
+
 varying vec3 wpos;
+varying float wave_h;
+
+float _ring(vec4 r, vec2 xz) {
+	if (r.w < 0.02) {
+		return 0.0;
+	}
+	float age = TIME - r.z;
+	if (age < 0.0 || age > 2.6) {
+		return 0.0;
+	}
+	float rad = age * (1.3 + r.w);
+	float d = length(xz - r.xy);
+	return exp(-abs(d - rad) * 14.0) * (1.0 - age / 2.6) * r.w;
+}
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float kind = COLOR.r;
+	float frozen = smoothstep(0.35, 0.6, taiga_at(wpos.xz));
+	vec2 dir = vec2(COLOR.g, COLOR.b) - vec2(0.5);
+	if (length(dir) < 0.08) {
+		dir = wind_direction;
+	}
+	dir = normalize(dir + vec2(0.0001));
+	float spd = COLOR.a;
+	float q = clamp(water_quality, 0.0, 3.0);
+	float dist = distance(CAMERA_POSITION_WORLD.xz, wpos.xz);
+	float amp = 0.012 + q * 0.008;
+	amp *= 0.55 + wind_strength * 0.9;
+	amp *= mix(1.0, 1.7, step(0.85, kind));
+	amp *= mix(1.0, 0.35, smoothstep(0.5, 0.75, kind));
+	amp *= (0.45 + spd);
+	amp *= (1.0 - frozen);
+	amp *= smoothstep(520.0, 180.0, dist);
+	if (q < 0.5) {
+		amp *= 0.35;
+	}
+	float along = dot(wpos.xz, dir);
+	float across = dot(wpos.xz, vec2(-dir.y, dir.x));
+	float h = sin(along * 0.33 + TIME * (0.55 + spd * 0.8)) * 0.65;
+	h += sin(across * 0.71 + TIME * 0.42) * 0.35;
+	if (q >= 2.5 && dist < 200.0) {
+		h += sin(along * 1.15 - TIME * (0.9 + wind_strength)) * 0.22;
+	}
+	wave_h = h;
+	VERTEX.y += h * amp;
 }
 
 void fragment() {
-	vec2 uv1 = wpos.xz * 0.11 + flow * TIME;
-	vec2 uv2 = wpos.xz * 0.27 - flow.yx * TIME * 1.7;
-	vec3 n = normalize(texture(wave_a, uv1).rgb * 2.0 - 1.0 + texture(wave_b, uv2).rgb * 2.0 - 1.0);
-	NORMAL_MAP = n * 0.5 + 0.5;
-	NORMAL_MAP_DEPTH = 0.6;
+	float kind = COLOR.r;
+	float spd = COLOR.a;
+	vec2 dir = vec2(COLOR.g, COLOR.b) - vec2(0.5);
+	if (length(dir) < 0.08) {
+		dir = flow + wind_direction * 0.25;
+	}
+	dir = normalize(dir + vec2(0.0001));
+	float q = clamp(water_quality, 0.0, 3.0);
+	float dist = distance(CAMERA_POSITION_WORLD.xz, wpos.xz);
+	float near = smoothstep(200.0, 25.0, dist);
+	float mid = smoothstep(500.0, 75.0, dist);
+
+	vec2 scroll = dir * (TIME * (0.04 + spd * 0.12));
+	vec2 uv1 = wpos.xz * 0.09 + scroll;
+	vec2 uv2 = wpos.xz * 0.23 - vec2(-dir.y, dir.x) * TIME * (0.03 + spd * 0.05);
+	vec3 n1 = texture(wave_a, uv1).rgb * 2.0 - 1.0;
+	vec3 n2 = texture(wave_b, uv2).rgb * 2.0 - 1.0;
+	vec3 n = normalize(n1 + n2);
+	if (rain_amount > 0.02 && dist < 80.0) {
+		float drop = texture(wave_b, wpos.xz * 1.7 + vec2(TIME * 0.4, rain_amount)).r;
+		n.xy += (drop - 0.5) * rain_amount * 0.45 * near;
+	}
+	if (q >= 2.0 && dist < 40.0) {
+		float rings = _ring(ripple_0, wpos.xz) + _ring(ripple_1, wpos.xz) + _ring(ripple_2, wpos.xz) + _ring(ripple_3, wpos.xz);
+		n.xy += rings * 1.4;
+		n = normalize(n);
+	}
+	float nscale = mix(0.15, 0.85, near) * mix(0.4, 1.0, q / 3.0);
+	NORMAL_MAP = (n * nscale) * 0.5 + 0.5;
+	NORMAL_MAP_DEPTH = mix(0.15, 0.7, near);
 
 	float raw = texture(depth_tex, SCREEN_UV).r;
-	vec4 ndc = vec4(SCREEN_UV * 2.0 - 1.0, raw, 1.0);
-	vec4 view = INV_PROJECTION_MATRIX * ndc;
-	view.xyz /= view.w;
-	float depth = clamp(VERTEX.z - view.z, 0.0, 20.0);
-	float k = 1.0 - exp(-depth / depth_fade);
+	vec4 ndc = vec4(SCREEN_UV * 2.0 - 1.0, mix(CLIP_SPACE_FAR, 1.0, raw), 1.0);
+	vec4 view_p = INV_PROJECTION_MATRIX * ndc;
+	view_p.xyz /= view_p.w;
+	float depth = clamp(VERTEX.z - view_p.z, 0.0, 24.0);
+	float fade = depth_fade * mix(1.15, 0.55, smoothstep(0.5, 0.75, kind));
+	float k = 1.0 - exp(-depth / fade);
 
-	vec2 refr = SCREEN_UV + n.xy * 0.02 * k;
-	vec3 behind = textureLod(screen_tex, refr, 1.0).rgb;
-	vec3 tint = mix(shallow_color, deep_color, k);
-	// The riverbed seen through the water is light that already reached the eye: pass it as emission (lighting
-	// it again as albedo made the water grey); the water's own colour takes over with depth.
-	float clear_k = 1.0 - clamp(k * 0.92 + 0.05, 0.0, 1.0);
-	ALBEDO = tint * (1.0 - clear_k);
-	EMISSION = behind * tint * 3.2 * clear_k;
-	// Foam: a few broken flecks where the water laps the bank (not a solid white line along it), patchy along
-	// the shore — some stretches have none.
-	float fn = texture(wave_a, wpos.xz * 0.6 + flow * TIME * 2.0).r * texture(wave_b, wpos.xz * 1.3 - flow * TIME).g;
-	float patches = smoothstep(0.45, 0.7, texture(wave_a, wpos.xz * 0.04).g);
-	float foam = (1.0 - smoothstep(0.02, 0.14, depth)) * smoothstep(0.24, 0.4, fn) * patches * 0.6;
-	// white water: a churning patch where the falls hit, streaming off downstream (+z) in broken bands
+	vec3 shallow = shallow_color;
+	vec3 deep = deep_color;
+	if (kind > 0.5 && kind < 0.82) {
+		shallow = vec3(0.15, 0.16, 0.08);
+		deep = vec3(0.04, 0.045, 0.025);
+	} else if (kind > 0.85) {
+		shallow = vec3(0.09, 0.20, 0.22);
+		deep = vec3(0.01, 0.04, 0.06);
+	}
+	shallow = mix(shallow, shallow * vec3(0.72, 0.78, 0.8), cloud_cover * 0.65);
+
+	vec3 behind = shallow;
+	float refr_k = 0.0;
+	if (q >= 2.0 && dist < 75.0) {
+		vec2 refr = SCREEN_UV + n.xy * (0.012 + 0.01 * float(q >= 2.5)) * k * near;
+		behind = textureLod(screen_tex, refr, mix(2.0, 0.0, near)).rgb;
+		refr_k = 1.0;
+		if (q >= 2.0 && depth < 2.2 && dist < 40.0) {
+			float c1 = texture(wave_a, wpos.xz * 0.55 + scroll * 2.0).r;
+			float c2 = texture(wave_b, wpos.xz * 0.9 - scroll).g;
+			float caustic = smoothstep(0.55, 0.85, c1 * c2 * 2.0);
+			behind += behind * caustic * (1.0 - k) * 0.35;
+		}
+	}
+	vec3 tint = mix(shallow, deep, k);
+	float clear_k = (1.0 - clamp(k * 0.9 + 0.06, 0.0, 1.0)) * mix(0.35, 1.0, refr_k);
+	ALBEDO = tint * (1.0 - clear_k * 0.85);
+	EMISSION = behind * tint * 2.6 * clear_k;
+
+	if (kind > 0.5 && kind < 0.82 && dist < 30.0) {
+		float mote = smoothstep(0.72, 0.86, texture(wave_a, wpos.xz * 1.8 + vec2(0.0, TIME * 0.02)).r);
+		EMISSION += vec3(0.25, 0.28, 0.16) * mote * (1.0 - k) * 0.25;
+	}
+
+	float fn = texture(wave_a, wpos.xz * 0.55 + dir * TIME * (0.4 + spd)).r * texture(wave_b, wpos.xz * 1.1 - dir * TIME * 0.3).g;
+	float patches = smoothstep(0.42, 0.72, texture(wave_a, wpos.xz * 0.035).g);
+	float foam = (1.0 - smoothstep(0.015, 0.16, depth)) * smoothstep(0.22, 0.42, fn) * patches * 0.55 * mid;
+	foam += spd * smoothstep(0.55, 0.8, fn) * 0.25 * mid;
 	if (rapids.w > 0.0) {
 		vec2 rel = wpos.xz - rapids.xy;
 		float down = max(rel.y, 0.0);
-		float reach = length(vec2(rel.x * mix(1.0, 1.6, smoothstep(0.0, 25.0, down)), min(rel.y, 0.0)))
-			+ max(down - 0.0, 0.0) * 0.25;
-		float zone = (1.0 - smoothstep(rapids.z * 0.3, rapids.z, reach)) * rapids.w;
-		float churn = texture(wave_a, wpos.xz * 0.35 + vec2(0.0, -TIME * 0.6)).r * texture(wave_b, wpos.xz * 0.9 - vec2(0.0, TIME * 1.1)).g;
-		float ww = zone * smoothstep(0.32 - zone * 0.12, 0.5, churn) * 0.85;
-		foam = max(foam, ww);
-		n = normalize(n + vec3(0.0, 0.0, zone * 0.6));
+		float reach = length(vec2(rel.x, min(rel.y, 0.0))) + down * 0.25;
+		float zone = (1.0 - smoothstep(rapids.z * 0.25, rapids.z, reach)) * rapids.w;
+		float churn = texture(wave_a, wpos.xz * 0.35 + vec2(0.0, -TIME * 0.7)).r;
+		foam = max(foam, zone * smoothstep(0.28, 0.55, churn) * 0.9);
 	}
-	ALBEDO = mix(ALBEDO, foam_color, foam * 0.8);
+	if (q >= 2.0 && dist < 40.0) {
+		foam = max(foam, _ring(ripple_0, wpos.xz) * 0.35);
+	}
+	ALBEDO = mix(ALBEDO, foam_color, clamp(foam, 0.0, 1.0) * 0.75);
+
+	vec3 n_world = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
+	vec3 to_cam = normalize(CAMERA_POSITION_WORLD - wpos);
+	vec3 sun = normalize(cloud_sun_dir + vec3(0.0001, 0.2, 0.0001));
+	float sun_up = smoothstep(-0.05, 0.25, cloud_sun_dir.y);
+	vec3 moon = normalize(vec3(-sun.x, abs(sun.y) + 0.15, -sun.z));
+	float spec = pow(clamp(dot(reflect(-to_cam, n_world), sun), 0.0, 1.0), mix(90.0, 220.0, near));
+	float mspec = pow(clamp(dot(reflect(-to_cam, n_world), moon), 0.0, 1.0), 80.0);
+	EMISSION += vec3(1.0, 0.92, 0.75) * spec * sun_up * (1.0 - cloud_cover * 0.75) * (1.0 - foam) * 0.55;
+	EMISSION += vec3(0.65, 0.72, 0.85) * mspec * (1.0 - sun_up) * (1.0 - foam) * 0.22;
+
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
-	ROUGHNESS = mix(0.06, 0.6, foam);
+	ROUGHNESS = mix(mix(0.08, 0.45, 1.0 - near), 0.65, foam);
 	METALLIC = 0.0;
-	SPECULAR = mix(0.5, 0.9, fres);
-	ALPHA = smoothstep(0.0, 0.25, depth);  // soft shoreline instead of a hard cut along the terrain
-	// Frozen over in the cold north: opaque, snow-dusted ice with pale cracks and darker clear patches.
+	SPECULAR = mix(0.35, 0.85, fres) * mid;
+	ALPHA = smoothstep(0.0, 0.28, depth);
+
+	if (CAMERA_POSITION_WORLD.y < wpos.y - 0.05) {
+		float facing = clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0);
+		float window = smoothstep(0.55, 0.82, facing);
+		ALBEDO = mix(deep, shallow, window * 0.6);
+		EMISSION = mix(deep * 0.15, behind * vec3(0.55, 0.7, 0.68), window);
+		ALPHA = 0.94;
+	}
+
 	float frozen = smoothstep(0.35, 0.6, taiga_at(wpos.xz));
 	if (frozen > 0.0) {
 		float crack_n = texture(wave_b, wpos.xz * 0.07).r;

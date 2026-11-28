@@ -411,11 +411,8 @@ func _ready() -> void:
 		p.head.rotation.x = -0.32
 		p.inventory.add_item(&"stone_axe")
 		p.inventory.equip_slot(p.inventory.first_slot_of(&"stone_axe"))
-		if _env("pose") != "":  # SHOT_POSE=windup|strike: the swing frozen at that pose (no auto swings)
-			var st: Array = p.SWING_STYLES[&"chop"]
-			var k := {"rest": -1, "windup": 0, "strike": 2}.get(_env("pose"), 2) as int
-			p.swing_rot = st[k] if k >= 0 else Vector3.ZERO
-			p.swing_pos = st[k + 1] if k >= 0 else Vector3.ZERO
+		if _env("pose") != "":  # SHOT_POSE=[move:]windup|strike|rest: the swing frozen at that pose (no auto swings)
+			_freeze_pose(p, _env("pose"))
 			if _env("srot") != "":  # SHOT_SROT=x,y,z / SHOT_SPOS=x,y,z: try a pose without editing the styles
 				var r := _env("srot").split_floats(",")
 				p.swing_rot = Vector3(r[0], r[1], r[2])
@@ -474,7 +471,7 @@ func _ready() -> void:
 			fire.ignite()
 			var face := atan2(-fwd.x, -fwd.z)
 			var lp: Vector3 = fp + fwd * 2.6 + right * 1.4
-			var lean: BuildingPiece = session.world.spawn_structure(&"piece", Transform3D(Basis(Vector3.UP, face + 0.4), session.world.ground_point(lp.x, lp.z)), {"piece": "lean_to"})
+			var lean: BuildingPiece = session.world.spawn_structure(&"piece", Transform3D(Basis(Vector3.UP, face + 0.4), session.world.ground_point(lp.x, lp.z)), {"piece": "hut"})
 			lean.complete()
 			var bp: Vector3 = fp + fwd * 2.0 + right * 1.5
 			var bed: Node3D = session.world.spawn_structure(&"bed", Transform3D(Basis(Vector3.UP, face + 0.4), session.world.ground_point(bp.x, bp.z)))
@@ -602,9 +599,51 @@ func _ready() -> void:
 					tgt = session.world.ground_point(c.x, c.z) + side * 1.2 + fwd * -1.0
 				var from := tgt + side * 8.0 + fwd * 1.5 + Vector3.UP * 0.8
 				a.launch(ItemStack.new(&"arrow", 1), from, (tgt - from).normalized() * 42.0, p))
-	if scenario in ["spear", "club", "bow", "axe", "knife"]:
+	if scenario == "bare":  # empty hands (SHOT_FIST=1: the right one clenched, as for a punch)
+		session.world.wildlife.enabled = false
+		if _env("bare") != "":  # SHOT_BARE=rx,ry,rz,lx,ly,lz: try the empty hands' turn (HandModels.BARE_*_ROT)
+			var v := _env("bare").split_floats(",")
+			HandModels.BARE_R_ROT = Vector3(v[0], v[1], v[2])
+			HandModels.BARE_L_ROT = Vector3(v[3], v[4], v[5])
+			var old: Node = p._hand_models.get(&"")
+			if old:
+				old.queue_free()
+			p._hand_models.erase(&"")
+			p._prepare_hand_model(&"")
+		p.inventory.unequip()
+		p._hand_item_id = &"-"
+		p._refresh_hand()
+		if _env("fist") != "":
+			get_tree().create_timer(0.5).timeout.connect(func() -> void: p._set_blocking(true); p._clench(true))
+	if scenario in ["spear", "club", "bow", "axe", "knife", "torch"]:
 		session.world.wildlife.enabled = false
 		var weapon := StringName({"axe": "stone_axe", "knife": "flint_knife"}.get(scenario, scenario))
+		if _env("noitem") != "":  # SHOT_NOITEM=1: the held item's own meshes hidden, only the hand round it
+			get_tree().create_timer(0.5).timeout.connect(func() -> void:
+				var m := (p._hand_visual as Node3D).get_node_or_null("Model")
+				for c in m.get_children():
+					if c.name != "Hand" and c is Node3D:
+						(c as Node3D).visible = false
+				for mi: MeshInstance3D in m.find_children("*", "MeshInstance3D", false, false):
+					mi.visible = false
+				if m is MeshInstance3D:
+					(m as MeshInstance3D).visible = false)
+		# SHOT_GRIP=px,py,pz,hx,hy,hz,fx,fy,fz,roll[,bend]: try a hold on the item's ViewmodelProfile (grip position,
+		# handle direction, forearm direction, handle roll, wrist bend) without editing its file
+		if _env("grip") != "":
+			var g := _env("grip").split_floats(",")
+			var prof := HandModels.profile(weapon)
+			prof.grip_position = Vector3(g[0], g[1], g[2])
+			prof.handle_direction = Vector3(g[3], g[4], g[5])
+			prof.forearm_direction = Vector3(g[6], g[7], g[8])
+			prof.handle_roll = g[9]
+			if g.size() > 10:
+				prof.wrist_bend = g[10]
+			var old: Node = p._hand_models.get(weapon)
+			if old:
+				old.queue_free()
+			p._hand_models.erase(weapon)
+			p._prepare_hand_model(weapon)
 		p.inventory.add_item(weapon)
 		p.inventory.equip_slot(p.inventory.first_slot_of(weapon))
 		if weapon == &"bow":
@@ -615,6 +654,11 @@ func _ready() -> void:
 			var b := _env("bow").split_floats(",")
 			HandModels.BOW_GRIP = Vector3(b[0], b[1], b[2])
 			HandModels.BOW_CANT = b[3]
+		if _env("block") != "":  # SHOT_BLOCK=1 (or rx,ry,rz,px,py,pz,twist to try a guard pose): RMB guard
+			var v := _env("block").split_floats(",")
+			if v.size() >= 7:
+				Player.BLOCK_POSE = [Vector3(v[0], v[1], v[2]), Vector3(v[3], v[4], v[5]), v[6]]
+			get_tree().create_timer(1.0).timeout.connect(func() -> void: p._set_blocking(true))
 		if _env("aim") != "":  # SHOT_AIM=1: the aiming pose (spear over the shoulder)
 			p.set_deferred("aiming", true)
 
@@ -702,18 +746,11 @@ func _process(delta: float) -> void:
 		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	if _n == 5 and not bench_off.is_empty():
 		_apply_bench()
-	# SHOT_HOLD=x,y,z,rx,ry,rz: try a hold pose on the held item (tuning HandModels.HOLD)
-	if _n >= 5 and _env("hold") != "":
-		var p: Node = get_parent().get("player")
-		var hv: Node3D = p.get("_hand_visual") if p else null
-		var m := hv.get_node_or_null("Model") as Node3D if hv else null
-		var v := _env("hold").split_floats(",")
-		if m and v.size() >= 6:
-			m.position = Vector3(v[0], v[1], v[2])
-			m.rotation_degrees = Vector3(v[3], v[4], v[5])
-			var hand := m.get_node_or_null("Hand") as Node3D
-			if hand:  # the hand turns round the handle with the new pose, as HandModels.build does
-				hand.basis = HandModels.hand_basis(p.get("_hand_item_id"), m.basis).scaled(hand.scale)
+	if _n == 40 and _env("editor") != "":  # SHOT_EDITOR=1: the Viewmodel Editor open, a blow previewed
+		var ed := get_node_or_null("/root/ViewmodelEditor")
+		if ed:
+			ed._toggle()
+			ed._preview("strike")
 	if _n > frames - 120:
 		_fps_samples.append(1.0 / maxf(delta, 0.0001))
 	var session := get_parent() as GameSession
@@ -721,7 +758,7 @@ func _process(delta: float) -> void:
 		match scenario:
 			"inventory": session.open_inventory(0)
 			"journal": session.open_inventory(1)
-			"craft": session.open_inventory(2)
+			"craft": session.open_craft()
 			"pause": session.open_pause()
 			"buildmenu": session.open_build_menu()
 	if _gore_pending and _n == 30:
@@ -750,7 +787,7 @@ func _process(delta: float) -> void:
 		var sk2 := b._skel
 		var head := sk2.global_transform * sk2.get_bone_global_pose(sk2.find_bone("head")).origin + Vector3.UP * 0.08
 		b.take_damage(40.0, null, head, axe)
-	if scenario == "chop" and _env("pose") == "" and _chop_tree and _chop_tree.stage == TreeNode.Stage.STANDING and _n > 30 and _n % 45 == 0:
+	if scenario == "chop" and _env("pose") == "" and _env("poses") == "" and _chop_tree and _chop_tree.stage == TreeNode.Stage.STANDING and _n > 30 and _n % 45 == 0:
 		var pl := (get_parent() as GameSession).player
 		pl.stats.stamina = 100.0
 		pl.swing()
@@ -758,6 +795,10 @@ func _process(delta: float) -> void:
 		# Look at the falling crown.
 		var pl2 := (get_parent() as GameSession).player
 		pl2.head.rotation.x = lerpf(pl2.head.rotation.x, 0.25, 0.4)
+	if _env("poses") != "" and session:  # SHOT_POSES=side:windup,side:strike,...: one pose per shot frame
+		var poses := _env("poses").split(",")
+		var k := mini(shot_list.filter(func(f: int) -> bool: return f < _n).size(), poses.size() - 1)
+		_freeze_pose(session.player, poses[k])
 	if _n in shot_list and _n < frames:
 		get_viewport().get_texture().get_image().save_png(out_path.get_basename() + "_%d.png" % _n)
 	if _n >= frames:
@@ -770,6 +811,24 @@ func _process(delta: float) -> void:
 		avg /= maxf(_fps_samples.size(), 1.0)
 		print("AutoShot saved ", out_path, "  fps=", Engine.get_frames_per_second(), " avg_last120=", snappedf(avg, 0.1), " off=", bench_off, " gpu_ms=", snappedf(RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()), 0.1), " cpu_ms=", snappedf(RenderingServer.viewport_get_measured_render_time_cpu(get_viewport().get_viewport_rid()) + RenderingServer.get_frame_setup_time_cpu(), 0.1), "  draw_calls=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), " objects=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME), " prims=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
 		get_tree().quit()
+
+
+## Freezes the player's swing at "move:phase" (move defaults to the axe's sideways swing; phase rest|windup|strike).
+static func _freeze_pose(p: Player, spec: String) -> void:
+	var parts := spec.split(":")
+	var move := StringName(parts[0]) if parts.size() > 1 else &"side"
+	var phase := parts[-1]
+	var pose: Array
+	if move == &"raw":  # raw:rx/ry/rz/px/py/pz/twist — try a pose without editing MOVES
+		var v := phase.split_floats("/")
+		pose = [Vector3(v[0], v[1], v[2]), Vector3(v[3], v[4], v[5]), v[6]]
+	else:
+		pose = Player.REST_POSE if phase == "rest" else p.MOVES[move][phase]
+	p.swing_rot = pose[0]
+	p.swing_pos = pose[1]
+	p.swing_twist = pose[2]
+	if _env("stwist") != "":
+		p.swing_twist = float(_env("stwist"))
 
 
 func _build_demo(session: GameSession) -> void:
@@ -805,7 +864,7 @@ func _build_demo(session: GameSession) -> void:
 		var pz := p.global_position + Vector3(9.5, 0, 3.0 + i * 2.0)
 		w.spawn_structure(&"piece", Transform3D(Basis(Vector3.UP, PI * 0.5), w.ground_point(pz.x, pz.z)), {"piece": "palisade", "built": true})
 	var lt_pos := p.global_position + Vector3(6, 0, -6)
-	var lt: BuildingPiece = w.spawn_structure(&"piece", Transform3D(Basis(Vector3.UP, 0.6), w.ground_point(lt_pos.x, lt_pos.z)), {"piece": "lean_to"})
+	var lt: BuildingPiece = w.spawn_structure(&"piece", Transform3D(Basis(Vector3.UP, 0.6), w.ground_point(lt_pos.x, lt_pos.z)), {"piece": "hut"})
 	lt.complete()
 	var rk_pos := p.global_position + Vector3(4, 0, 3.5)
 	var rack: BuildingPiece = w.spawn_structure(&"piece", Transform3D(Basis(Vector3.UP, -0.4), w.ground_point(rk_pos.x, rk_pos.z)), {"piece": "drying_rack"})

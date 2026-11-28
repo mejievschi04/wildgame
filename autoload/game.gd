@@ -60,7 +60,9 @@ func _enter_game() -> void:
 	tree.root.add_child(_loading)
 	await _loading.opened
 	_loading.set_stage("LOAD_STAGE_SCENE", 0.08)
-	if ResourceLoader.load_threaded_request(GAME_SCENE) != OK:
+	var scene_request := ResourceLoader.load_threaded_request(GAME_SCENE)
+	await HandModels.warm_assets(tree)
+	if scene_request != OK:
 		tree.change_scene_to_file(GAME_SCENE)
 	else:
 		var prog := []
@@ -76,6 +78,9 @@ func _enter_game() -> void:
 	await tree.process_frame
 	await tree.process_frame
 	_loading.set_stage("LOAD_STAGE_LIFE", 0.9)
+	var session := tree.current_scene as GameSession
+	if session:
+		await session.player.warm_hand_rendering()
 	# Let the first frames stream the nearby region and compile shaders behind the curtain.
 	for i in 40:
 		await tree.process_frame
@@ -85,6 +90,5 @@ func _enter_game() -> void:
 	_loading.finish()
 	await _loading.finished
 	_loading = null
-	var session := tree.current_scene as GameSession
-	if session:
+	if is_instance_valid(session) and tree.current_scene == session:
 		session.play_opening()

@@ -2,11 +2,11 @@
 """Bakes the border mountains (world/backdrop.gd) with hydraulic erosion.
 
 Run with a Python that has numpy (Blender's works):
-  /Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13 tools/gen_backdrop.py [--size 1024] [--preview out.png]
+  /Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13 tools/gen_backdrop.py [--size 1280] [--preview out.png]
 
 The square ±EXTENT around the map is a heightfield of mountain height *above the map's edge*: 0 inside the map
 (and it stays 0 there — the valleys drain toward it), a snowy range to the north, wooded hills east and west, a
-volcanic plain with four volcanoes to the south. Shapes come from domain-warped ridged multifractal noise; then
+low plain to the south. Shapes come from domain-warped ridged multifractal noise; then
 ~2 million simulated raindrops carve gullies, sharpen ridges and drop sediment in fans and valley floors.
 
 Outputs (assets/textures/backdrop/):
@@ -21,13 +21,6 @@ OUT = os.path.join(ROOT, "assets", "textures", "backdrop")
 EXTENT = 13100.0
 INNER = 4200.0
 HMAX = 6000.0
-# keep in sync with Backdrop.VOLCANOES: [x, z, height, radius, crater radius, smoke]
-VOLCANOES = [
-    [1350.0, 7500.0, 2700.0, 3900.0, 380.0],
-    [-2250.0, 6000.0, 1800.0, 2700.0, 240.0],
-    [4650.0, 5700.0, 1350.0, 2300.0, 200.0],
-    [-5550.0, 5300.0, 1100.0, 2000.0, 170.0],
-]
 
 
 # ------------------------------------------------------------------ noise
@@ -104,11 +97,6 @@ def base_heights(n):
     sides = rise * (220.0 + 900.0 * (R ** 1.4) * (0.35 + 0.65 * massif) + 160.0 * R2 * R) + 0.04 * e
     south = rise * (80.0 + 320.0 * (fbm(B, x / 2600.0, z / 2600.0, 5) * 0.5 + 0.5) + 120.0 * R2)
     h = (sides * (1 - wn) + north * wn) * (1 - ws) + south * ws
-    for vx, vz, H, Rv, cr in VOLCANOES:
-        d = np.hypot(x - vx, z - vz)
-        cone = H * np.clip(1.0 - d / Rv, 0, 1) ** 1.7 + 120.0 * np.clip(1.0 - d / Rv, 0, 1)
-        k = 140.0  # smooth maximum: the cone's foot spreads into the plain instead of meeting it at a crease
-        h = np.maximum(h, cone) + np.maximum(k - np.abs(h - cone), 0.0) ** 2 / (4.0 * k)
     inner = cheb <= INNER
     h[inner] = 0.0
     return h, inner, x, z
@@ -229,7 +217,7 @@ def write_png(path, rgba):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--size", type=int, default=1024)
+    ap.add_argument("--size", type=int, default=1280)
     ap.add_argument("--drops", type=int, default=2_000_000)
     ap.add_argument("--preview", default="")
     a = ap.parse_args()
@@ -240,12 +228,6 @@ def main():
     print(f"shape {time.time() - t0:.1f}s  max {h.max():.0f} m")
     h, flow, dep = erode(h, inner, cell, drops=a.drops)
     h = thermal(h, cell)
-    # craters are carved after erosion so they stay crisp
-    for vx, vz, H, Rv, cr in VOLCANOES:
-        d = np.hypot(x - vx, z - vz)
-        top = H * (1.0 - cr / Rv) ** 1.7 + 120.0 * (1.0 - cr / Rv)
-        bowl = top - 0.35 * cr * (1.0 - np.clip(d / cr, 0, 1) ** 2)
-        h = np.where(d < cr * 1.15, np.minimum(h, np.maximum(bowl, h - (1.0 - smoothstep(cr, cr * 1.15, d)) * 400.0)), h)
     h[inner] = 0.0
     h = np.clip(h, 0.0, HMAX)
     print(f"eroded {time.time() - t0:.1f}s  max {h.max():.0f} m")

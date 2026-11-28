@@ -12,6 +12,7 @@ const SUITES := [
 	"res://tests/test_building.gd",
 	"res://tests/test_audio.gd",
 	"res://tests/test_weather.gd",
+	"res://tests/test_fire.gd",
 	"res://tests/test_wildlife.gd",
 	"res://tests/test_animal_ai.gd",
 	"res://tests/test_trees.gd",
@@ -19,7 +20,9 @@ const SUITES := [
 	"res://tests/test_npc_ai.gd",
 	"res://tests/test_raids.gd",
 	"res://tests/test_combat.gd",
+	"res://tests/test_viewmodel.gd",
 	"res://tests/test_farming.gd",
+	"res://tests/test_fish_strikes.gd",
 ]
 
 

@@ -509,7 +509,13 @@ func fade_flash() -> void:
 	tw.tween_property(_fade, "color:a", 0.0, 1.2)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_process_work(delta)
+	PerfMonitor.add_usec(&"hud", int(Time.get_ticks_usec() - t0))
+
+
+func _process_work(_delta: float) -> void:
 	if player == null:
 		return
 	var s := player.stats
@@ -557,6 +563,8 @@ func _update_context(s: SurvivalStats) -> void:
 	for c: StringName in CONDITION_KEYS:
 		if s.has_condition(c):
 			conds.append(Loc.t("COND_%s" % String(c).to_upper()))
+	if player.diving and player.oxygen < 0.98:
+		conds.append(Loc.t("HUD_BREATH", {"n": roundi(player.oxygen * 100.0)}))
 	_cond_label.visible = not conds.is_empty()
 	_cond_label.text = " · ".join(conds)
 

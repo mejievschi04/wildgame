@@ -188,7 +188,8 @@
 		"tags": [
 			"equippable",
 			"weapon",
-			"spear"
+			"spear",
+			"fish_strike"
 		],
 		"damage": 30,
 		"icon": "#a58658"
@@ -437,6 +438,7 @@
 		"max_durability": 120,
 		"tags": [
 			"tool_hoe",
+			"fish_strike",
 			"equippable"
 		],
 		"damage": 6,
@@ -464,6 +466,7 @@
 		"max_durability": 90,
 		"tags": [
 			"tool_fishing",
+			"fish_strike",
 			"equippable",
 			"weapon"
 		],

@@ -72,6 +72,12 @@ static func _bird_mesh() -> ArrayMesh:
 
 
 func _process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_process_work(delta)
+	PerfMonitor.add_usec(&"birds", int(Time.get_ticks_usec() - t0))
+
+
+func _process_work(delta: float) -> void:
 	if world == null or world.day_night == null or not is_instance_valid(world.player):
 		return
 	_time += delta

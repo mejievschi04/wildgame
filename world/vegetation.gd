@@ -3,8 +3,10 @@ extends Node3D
 ## Streamed harvestable trees, plants and stones, with batched decorative ferns and shrubs.
 
 const CHUNK := 48.0
+const BUILD_BUDGET_USEC := 2500
+const TREE_BATCH_SIZE := 4
 const LOAD_RADIUS := 2  # real (fellable) trees within ~100–170 m; FarForest impostors take over beyond
-const FERN_DENSITY := 0.16
+const FERN_DENSITY := 0.07
 const FERN_RANGE := 75.0
 const ROCK_RANGE := 160.0
 const TREE_SCALE := 1.2  # wilderness trees grow a little taller than the starter valley's…
@@ -53,6 +55,16 @@ var _log_box := AABB()
 var _active: Dictionary = {}
 var _last_center := Vector2i(2147483647, 2147483647)
 var _queue: Array = []  # Vector2i chunk keys waiting to be built (nearest first)
+var _unload_queue: Array[Vector2i] = []
+var _prefer_unload := false
+var _build_steps: Array[Callable] = []
+
+
+var trees_loaded := 0
+
+
+func loaded_chunk_count() -> int:
+	return _active.size()
 
 
 func build(w: ForestWorld, forest_mask: Image) -> void:
@@ -68,24 +80,40 @@ func build(w: ForestWorld, forest_mask: Image) -> void:
 	_scatter_decor(forest_mask)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_process_work(delta)
+	PerfMonitor.add_usec(&"vegetation", int(Time.get_ticks_usec() - t0))
+
+
+func _process_work(_delta: float) -> void:
 	if not is_instance_valid(world) or not is_instance_valid(world.player):
 		return
+	if not _build_steps.is_empty():
+		_run_build_steps(false)
+		return
 	_stream_near(Vector2(world.player.global_position.x, world.player.global_position.z), false)
-	# Build queued chunks one per frame, nearest first: walking into new ground never builds a whole ring of
-	# chunks (hundreds of trees) in one frame.
-	if not _queue.is_empty():
+	# Alternate removals with new chunks so crossing a boundary doesn't detach an entire row at once.
+	if not _unload_queue.is_empty() and (_prefer_unload or _queue.is_empty()):
+		_remove_chunk(_unload_queue.pop_back())
+		_prefer_unload = false
+	elif not _queue.is_empty():
 		var key: Vector2i = _queue.pop_front()
 		if not _active.has(key):
-			_add_chunk(key, Vector2(key.x * CHUNK, key.y * CHUNK))
+			_add_chunk(key, Vector2(key.x * CHUNK, key.y * CHUNK), false)
+		_prefer_unload = true
 
 
 ## immediate = build every missing chunk now (start-up, teleports, tests); otherwise queue them for _process.
 func _stream_near(pos: Vector2, immediate := true) -> void:
+	if immediate:
+		_run_build_steps(true)
 	var center := Vector2i(floori(pos.x / CHUNK), floori(pos.y / CHUNK))
-	if center == _last_center:
+	if center == _last_center and (not immediate or (_queue.is_empty() and _unload_queue.is_empty())):
 		return
 	_last_center = center
+	_queue.clear()
+	_unload_queue.clear()
 	var wanted := {}
 	for dz in range(-LOAD_RADIUS, LOAD_RADIUS + 1):
 		for dx in range(-LOAD_RADIUS, LOAD_RADIUS + 1):
@@ -98,27 +126,46 @@ func _stream_near(pos: Vector2, immediate := true) -> void:
 			if not _active.has(key):
 				if immediate:
 					_add_chunk(key, origin)
-				elif not _queue.has(key):
+				else:
 					_queue.append(key)
-	_queue = _queue.filter(func(k: Vector2i) -> bool: return wanted.has(k))
 	_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		return (a - center).length_squared() < (b - center).length_squared())
 	for key: Vector2i in _active.keys():
 		if not wanted.has(key):
-			var root: Node3D = _active[key]
-			world.unload_region_resources(root)
-			remove_child(root)
-			root.queue_free()
-			_active.erase(key)
+			if immediate:
+				_remove_chunk(key)
+			else:
+				_unload_queue.append(key)
 
 
-func _add_chunk(key: Vector2i, origin: Vector2) -> void:
+func _remove_chunk(key: Vector2i) -> void:
+	var root: Node3D = _active[key]
+	world.unload_region_resources(root)
+	for child in root.get_children():
+		if child is TreeNode:
+			trees_loaded = maxi(trees_loaded - 1, 0)
+	remove_child(root)
+	root.queue_free()
+	_active.erase(key)
+
+
+func _add_chunk(key: Vector2i, origin: Vector2, immediate := true) -> void:
 	var root := Node3D.new()
 	root.name = "Vegetation_%d_%d" % [key.x, key.y]
 	add_child(root)
 	_active[key] = root
 	_rng.seed = int(hash(Vector3i(key.x, key.y, ForestWorld.SEED + 77)))
 	_chunk(key, origin, _fern_meshes, world.forest_mask, root)
+	_run_build_steps(immediate)
+
+
+func _run_build_steps(immediate: bool) -> void:
+	var deadline := Time.get_ticks_usec() + BUILD_BUDGET_USEC
+	while not _build_steps.is_empty():
+		var step: Callable = _build_steps.pop_front()
+		step.call()
+		if not immediate and Time.get_ticks_usec() >= deadline:
+			break
 
 
 func _mask_at(mask: Image, x: float, z: float) -> float:
@@ -129,17 +176,11 @@ func _mask_at(mask: Image, x: float, z: float) -> float:
 
 func _ok_ground(x: float, z: float) -> bool:
 	var h := world.height_at(x, z)
-	return h > 0.55 and h < 125.0 and world.normal_at(x, z).y > 0.86 and ForestWorld.glacier_at(x, z) < 0.05 \
+	return not ForestWorld.on_volcanic_rock(x, z) and h > 0.55 and h < 125.0 and world.normal_at(x, z).y > 0.86 and ForestWorld.glacier_at(x, z) < 0.05 \
 		and absf(x) < ForestWorld.PLAYABLE and absf(z) < ForestWorld.PLAYABLE and world.creek_distance(x, z) > 4.5 and not world.in_cave_cut(x, z, 2.0)
 
 
 func _chunk(key: Vector2i, origin: Vector2, ferns: Array[Mesh], mask: Image, root: Node3D) -> void:
-	var f_xf: Array = []
-	for i in ferns.size():
-		f_xf.append([])
-	var p_xf: Array = []
-	for i in _ground_prop_meshes.size():
-		p_xf.append([])
 	var region := world.region_at(origin.x + CHUNK * 0.5, origin.y + CHUNK * 0.5)
 	var species: StringName = &"pine"
 	var tree_density := 0.0012
@@ -170,7 +211,19 @@ func _chunk(key: Vector2i, origin: Vector2, ferns: Array[Mesh], mask: Image, roo
 			tree_density = 0.0042
 	var tree_count := int(CHUNK * CHUNK * tree_density * (0.3 + _mask_at(mask, origin.x + CHUNK * 0.5, origin.y + CHUNK * 0.5)))
 	var occupied: Array[Vector2] = []
-	for i in tree_count:
+	for start in range(0, tree_count, TREE_BATCH_SIZE):
+		var end := mini(start + TREE_BATCH_SIZE, tree_count)
+		_build_steps.append(_place_tree_batch.bind(key, origin, root, occupied, species, tree_density, start, end))
+	_build_steps.append(_place_ground_cover.bind(key, origin, root, occupied, region, ferns, mask))
+	_build_steps.append(_place_groves.bind(key, origin, region, species, tree_density, root, occupied))
+	_build_steps.append(_place_outcrops.bind(key, origin, root, occupied))
+	_build_steps.append(_place_understory.bind(key, origin, species, root, occupied))
+	_build_steps.append(_place_deadwood.bind(key, origin, region, root, occupied))
+
+
+func _place_tree_batch(key: Vector2i, origin: Vector2, root: Node3D, occupied: Array[Vector2],
+		species: StringName, tree_density: float, start: int, end: int) -> void:
+	for i in range(start, end):
 		var x := origin.x + _rng.randf() * CHUNK
 		var z := origin.y + _rng.randf() * CHUNK
 		if Vector2(x, z).distance_to(ForestWorld.SPAWN) < 135.0 or world.water_distance(x, z) < 20.0:
@@ -187,7 +240,18 @@ func _chunk(key: Vector2i, origin: Vector2, ferns: Array[Mesh], mask: Image, roo
 			continue  # the tundra is open: most trees just don't grow there
 		occupied.append(Vector2(x, z))
 		var sp: StringName = climate[0]
-		world.spawn_region_resource(root, id, tree_kind(sp), Vector2(x, z), size * float(climate[1]), yaw, sp)
+		if world.spawn_region_resource(root, id, tree_kind(sp), Vector2(x, z), size * float(climate[1]), yaw, sp):
+			trees_loaded += 1
+
+
+func _place_ground_cover(key: Vector2i, origin: Vector2, root: Node3D, occupied: Array[Vector2],
+		region: StringName, ferns: Array[Mesh], mask: Image) -> void:
+	var f_xf: Array = []
+	for i in ferns.size():
+		f_xf.append([])
+	var p_xf: Array = []
+	for i in _ground_prop_meshes.size():
+		p_xf.append([])
 	for kind: StringName in [&"sticks", &"stones"]:
 		for i in 2:
 			var at := origin + Vector2(_rng.randf_range(2.0, CHUNK - 2.0), _rng.randf_range(2.0, CHUNK - 2.0))
@@ -208,7 +272,7 @@ func _chunk(key: Vector2i, origin: Vector2, ferns: Array[Mesh], mask: Image, roo
 		var at := Vector2(pile.global_position.x, pile.global_position.z)
 		if bounds.has_point(at):
 			pile_positions.append(at)
-	var prop_density := 0.0022 if region == &"meyra" else (0.0028 if region == &"kharum" else 0.0012)
+	var prop_density := 0.0011 if region == &"meyra" else (0.0014 if region == &"kharum" else 0.0006)
 	var prop_count := int(CHUNK * CHUNK * prop_density)
 	for i in prop_count:
 		var x := origin.x + _rng.randf() * CHUNK
@@ -222,7 +286,7 @@ func _chunk(key: Vector2i, origin: Vector2, ferns: Array[Mesh], mask: Image, roo
 		p_xf[index].append(prop_xf)
 	var n_fern := int(CHUNK * CHUNK * FERN_DENSITY)
 	if region == &"meyra":
-		n_fern = int(CHUNK * CHUNK * 0.18)
+		n_fern = int(CHUNK * CHUNK * 0.08)
 	for i in n_fern:
 		var x := origin.x + _rng.randf() * CHUNK
 		var z := origin.y + _rng.randf() * CHUNK
@@ -235,12 +299,9 @@ func _chunk(key: Vector2i, origin: Vector2, ferns: Array[Mesh], mask: Image, roo
 			world.ground_point(x, z) + Vector3(0, -0.05, 0))
 		f_xf[_rng.randi() % ferns.size()].append(xf)
 	var center := Vector3(origin.x + CHUNK * 0.5, 0, origin.y + CHUNK * 0.5)
-	_place_rocks(key, origin, root, pile_positions)
-	_place_wild_grass(key, origin, mask, root, pile_positions)
-	_place_groves(key, origin, region, species, tree_density, root, occupied)
-	_place_outcrops(key, origin, root, occupied)
-	_place_understory(key, origin, species, root, occupied)
-	_place_deadwood(key, origin, region, root, occupied)
+	# These resource placements precede grove generation and share its clearance data.
+	_build_steps.push_front(_place_wild_grass.bind(key, origin, mask, root, pile_positions))
+	_build_steps.push_front(_place_rocks.bind(key, origin, root, pile_positions))
 	for i in ferns.size():
 		_multimesh(ferns[i], f_xf[i], center, FERN_RANGE, root)
 	for i in _ground_prop_meshes.size():
@@ -254,6 +315,37 @@ func _chunk(key: Vector2i, origin: Vector2, ferns: Array[Mesh], mask: Image, roo
 ## RNG, so the chunk's resources keep their places and saved states.
 const OUTCROP_TRIES := 40
 const OUTCROP_RANGE := 260.0
+## Collision hull points per rock. The full mesh hull has hundreds, and every creature brushing a rock tests it
+## several times per physics step: a walking herd among the outcrops dropped the game to a few FPS.
+const HULL_POINTS := 32
+
+
+## The rock's hull from its extreme points in HULL_POINTS directions spread over the sphere.
+static func _simple_hull(mesh: Mesh) -> ConvexPolygonShape3D:
+	var full := mesh.create_convex_shape(true, false)
+	var src := full.points
+	if src.size() <= HULL_POINTS:
+		return full
+	var picked := {}
+	for i in HULL_POINTS:
+		var y := 1.0 - 2.0 * (i + 0.5) / HULL_POINTS
+		var r := sqrt(1.0 - y * y)
+		var a := i * 2.39996323  # golden angle
+		var dir := Vector3(cos(a) * r, y, sin(a) * r)
+		var best := 0
+		var best_d := -INF
+		for k in src.size():
+			var d := src[k].dot(dir)
+			if d > best_d:
+				best_d = d
+				best = k
+		picked[best] = true
+	var pts := PackedVector3Array()
+	for k: int in picked:
+		pts.append(src[k])
+	var hull := ConvexPolygonShape3D.new()
+	hull.points = pts
+	return hull
 
 
 func _place_outcrops(key: Vector2i, origin: Vector2, root: Node3D, occupied: Array[Vector2]) -> void:
@@ -282,7 +374,7 @@ func _place_outcrops(key: Vector2i, origin: Vector2, root: Node3D, occupied: Arr
 		xfs[mesh].append(xf)
 		if solid:
 			if not _convex.has(mesh):
-				_convex[mesh] = mesh.create_convex_shape()
+				_convex[mesh] = _simple_hull(mesh)
 			var cs := CollisionShape3D.new()
 			cs.shape = _convex[mesh]
 			cs.transform = Transform3D(b.scaled(Vector3.ONE * sc), xf.origin - body.position)
@@ -373,7 +465,7 @@ func _place_outcrops(key: Vector2i, origin: Vector2, root: Node3D, occupied: Arr
 ## young trees and deadfall, thickest along the forest edge where light reaches the floor, thinner deep inside, and
 ## a lone bush now and then out in the meadow. Decorative (MultiMesh); saplings, logs and stumps block like the real
 ## thing (one static body per chunk). Own RNG, so the chunk's resources keep their places and saved states.
-const UNDERSTORY_TRIES := 70
+const UNDERSTORY_TRIES := 42
 const BUSH_RANGE := 70.0
 const SAPLING_RANGE := 110.0
 
@@ -417,11 +509,11 @@ func _place_understory(key: Vector2i, origin: Vector2, species: StringName, root
 		var inside := smoothstep(0.5, 0.9, f)
 		var roll := rng.randf()
 		var what := &""
-		if roll < 0.04 + edge * 0.55 + inside * 0.25:
+		if roll < 0.02 + edge * 0.28 + inside * 0.12:
 			what = &"bush"
-		elif roll < 0.06 + edge * 0.8 + inside * 0.38:
+		elif roll < 0.04 + edge * 0.53 + inside * 0.25:
 			what = &"sapling"
-		elif roll < 0.06 + edge * 0.86 + inside * 0.5:
+		elif roll < 0.04 + edge * 0.59 + inside * 0.37:
 			what = &"log" if rng.randf() < 0.6 else &"stump"
 		if what == &"" or (tn > 0.6 and what != &"bush") or (ForestWorld.taiga_at(x, z) > 0.5 and what == &"bush"):
 			continue
@@ -608,7 +700,8 @@ func _place_groves(key: Vector2i, origin: Vector2, region: StringName, species: 
 			continue
 		occupied.append(Vector2(x, z))
 		sp = climate[0]
-		world.spawn_region_resource(root, gid, tree_kind(sp), Vector2(x, z), sc * float(climate[1]), yaw, sp)
+		if world.spawn_region_resource(root, gid, tree_kind(sp), Vector2(x, z), sc * float(climate[1]), yaw, sp):
+			trees_loaded += 1
 		if g > 0.7 and rng.randf() < 0.06:
 			logs.append(Vector2(x + rng.randf_range(-4, 4), z + rng.randf_range(-4, 4)))
 	# fallen trunks on the forest floor
@@ -763,7 +856,7 @@ func _place_plants(key: Vector2i, origin: Vector2, region: StringName, root: Nod
 		if r.randf() < float(table[k]):
 			wants.append(k)
 	for k: StringName in [&"reeds", &"clay"]:
-		if r.randf() < (0.55 if k == &"reeds" else 0.3):
+		if r.randf() < (0.22 if k == &"reeds" else 0.3):
 			wants.append(k)
 	var n := 0
 	for want in wants:
@@ -796,7 +889,7 @@ func _within_clearance(x: float, z: float, positions: Array[Vector2]) -> bool:
 
 func _ok_tree_ground(x: float, z: float) -> bool:
 	var h := world.height_at(x, z)
-	return h > 1.5 and h < 135.0 and world.normal_at(x, z).y > 0.72 and ForestWorld.glacier_at(x, z) < 0.05 \
+	return not ForestWorld.on_volcanic_rock(x, z) and h > 1.5 and h < 135.0 and world.normal_at(x, z).y > 0.72 and ForestWorld.glacier_at(x, z) < 0.05 \
 		and absf(x) < ForestWorld.PLAYABLE and absf(z) < ForestWorld.PLAYABLE and world.creek_distance(x, z) > 5.5 and not world.in_cave_cut(x, z, 4.0)
 
 

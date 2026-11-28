@@ -3,88 +3,110 @@ extends RefCounted
 ## First-person viewmodels for held items: the item model in a per-item hold pose.
 
 
-## Hold pose per item: [position, rotation_degrees, scale] relative to the hand anchor.
+## How each item is held and moves: a ViewmodelProfile per item in PROFILE_DIR (data/viewmodel/<id>.tres), edited in
+## the Inspector or with tools/set_viewmodel_profile.js, checked in scenes/viewmodel_test_lab.tscn. The bow (placed in view space by
+## bow_view_transform) and the empty hands (build_bare) have their own poses below.
+const PROFILE_DIR := "res://data/viewmodel"
+## [position, rotation_degrees, scale] of the bow model before _place_bow takes over, and of the empty right hand.
 const HOLD := {
-	# Low on the right and tipped forward, the head leaning in toward the crosshair (as in Far Cry Primal):
-	# the blade/club head reads in silhouette and the forearm comes from the lower right corner.
-	&"stone_axe": [Vector3(-0.02, 0.12, 0.26), Vector3(-30, -50, 24), 1.0],
-	&"club": [Vector3(-0.02, 0.1, 0.26), Vector3(-30, -45, 24), 1.0],
-	&"flint_knife": [Vector3(0, -0.02, 0), Vector3(-55, 0, -5), 1.0],
-	&"bone_knife": [Vector3(0, -0.02, 0), Vector3(-55, 0, -5), 1.0],
-	&"sickle": [Vector3(0, -0.04, 0), Vector3(-35, -20, -8), 1.0],
-	&"digging_stick": [Vector3(-0.02, 0.05, 0.12), Vector3(-62, 0, 0), 0.9],
-	&"fishing_spear": [Vector3(-0.02, 0.05, 0.14), Vector3(-75, 0, 0), 0.9],
-	# As in Far Cry Primal: the fist over the shaft low on the right, knuckles up, the forearm out of the bottom edge,
-	# the shaft running forward to the middle of the view (HAND_TILT cocks the wrist to match). Right hand, thumb
-	# toward the head.
-	&"spear": [Vector3(-0.129, 0.136, 0.377), Vector3(-39.1, -56.2, 67.1), 0.9],
-	&"torch": [Vector3(0, -0.12, 0), Vector3(-12, 0, -6), 0.9],
-	&"stone": [Vector3(0, 0, 0), Vector3(0, 30, 0), 1.0],
-	# Held out front on the left, string toward the camera, canted like an instinctive archer (the stave is thick:
-	# kept clear of the line of sight).
 	&"bow": [Vector3(-0.62, 0.42, -0.05), Vector3(6, 14, 24), 1.0],
+	# empty hands (HandModels.build_bare): the right fist low on the right, knuckles up and forward
+	&"": [Vector3(0.06, 0.0, 0.12), Vector3(30, 0, 70), 1.0],
 }
+static var _profiles: Dictionary = {}
+
+
+## The item's profile (cached); an item without one gets a neutral default so nothing breaks.
+static func profile(id: StringName) -> ViewmodelProfile:
+	var p: ViewmodelProfile = _profiles.get(id)
+	if p == null:
+		var path := "%s/%s.tres" % [PROFILE_DIR, id]
+		if id != &"" and ResourceLoader.exists(path):
+			p = load(path) as ViewmodelProfile
+		if p == null:
+			p = ViewmodelProfile.new()
+			p.item_id = id
+			if id == &"":
+				p.mass = 0.45
+				p.sway = 0.55
+				p.bob = 0.45
+				p.sprint = 0.4
+				p.length = 0.35
+			elif id == &"bow":
+				p.mass = 0.65
+				p.sway = 0.7
+				p.bob = 0.5
+				p.sprint = 0.75
+				p.breath = 0.8
+				p.show_hand = false
+		_profiles[id] = p
+	return p
+
+
+## Drops cached profiles (after the Viewmodel Editor saved one, or to reload edited files).
+static func reload_profiles() -> void:
+	_profiles.clear()
+
+
 ## Held items and the hand round them are drawn this much bigger than the 0.75-scaled hand anchor gave them, scaled
 ## about the grip (the fist stays where it is on screen). At 0.75 a 1.9 m spear held 0.6 m from the eye read as a
 ## 1.3 m toy; this brings them to their real size at arm's length, as other first-person games show them.
 const VIEW_SCALE := 1.4
+## The hands (and forearms) are drawn this much bigger again than the items they hold, as first-person games show
+## them: a hand at true size beside a tool at arm's length reads small and weak. Scaled about the grip, so the fist
+## stays round the handle.
+const HAND_SCALE := 1.18
 ## The bow is placed in view space by its own transform and already spans most of the view: kept as it was.
 const BOW_SCALE_UP := 1.0
+## The player's skinned forearm and hand (tools/blender/gen_fp_hand.py): rest pose closed round a handle, with
+## the poses Grip / Open / Fist as animations. The left hand is the same model mirrored (mirror_left).
 const HAND_PATH := "res://assets/models/humans/SM_FP_Hand_R.gltf"
-const HAND_L_PATH := "res://assets/models/humans/SM_FP_Hand_L.gltf"
+## How fast the fingers move between poses (seconds).
+const FINGER_BLEND := 0.14
 ## Items held without the right hand drawn (the bow is held in the left hand; small stones are thrown).
-const NO_HAND := [&"bow", &"stone"]
 ## Held in the left hand (its own hand model, its forearm coming from the lower left).
 const LEFT_HAND := [&"bow"]
-## Aiming pose (right mouse button) per item, blended in by the player: [position, rotation_degrees] of the model.
-## The spear is raised over the shoulder, the fist up in the right of the view and the point aimed at the crosshair
-## (25 m out), ready to throw; the forearm drops away to the lower right.
-const AIM := {
-	&"spear": [Vector3(-0.019, 0.597, 0.06), Vector3(-29.5, -72.8, 81.3)],
-}
-## Per item: [yaw of the hand around the handle (degrees), offset along the handle] in the item's model space.
-const HAND_FIX := {}
-const FOREARM_TOWARD := Vector3(0.45, -0.55, 1.0)  # in the hand anchor's space: back toward the eye, low right
+## Whether the right hand is drawn round the item (the bow is held in the left hand).
+static func shows_hand(id: StringName) -> bool:
+	return id != &"bow" and (id == &"" or profile(id).show_hand)
+
+
+## Places a built item's Model (and the hand round it) at its hold, eased by `aim_w` (0..1) toward its aiming hold:
+## rotations turned the shortest way so a shaft never loops round on the way.
+static func apply_hold(id: StringName, root: Node3D, aim_w := 0.0) -> void:
+	var m := root.get_node_or_null("Model") as Node3D
+	if m == null or id == &"bow" or id == &"":
+		return
+	var p := profile(id)
+	var e := aim_w * aim_w * (3.0 - 2.0 * aim_w) if p.has_aim else 0.0
+	var sc := p.item_scale * VIEW_SCALE
+	var mb := Basis(p.item_basis().get_rotation_quaternion().slerp(p.item_basis(true).get_rotation_quaternion(), e))
+	m.basis = mb.scaled(Vector3.ONE * sc)
+	m.position = p.grip_position.lerp(p.position(true), e) - mb * (p.hand_point() * sc)
+	var hand := m.get_node_or_null("Hand") as Node3D
+	if hand:
+		var hb := Basis(p.hand_basis().get_rotation_quaternion().slerp(p.hand_basis(true).get_rotation_quaternion(), e))
+		hand.basis = hb.scaled(hand.scale)
+		hand.position = p.hand_point()
+
+
+## Motion settings of an item (ViewmodelMotion): mass, sway, bob, sprint, breath, length.
+static func feel(id: StringName) -> Dictionary:
+	var p := profile(id)
+	return {"mass": p.mass, "sway": p.sway, "bob": p.bob, "sprint": p.sprint, "length": p.length, "breath": p.breath}
+
+
+const FOREARM_TOWARD := Vector3(0.45, -0.55, 1.0)  # empty right hand: back toward the eye, low right
 const FOREARM_TOWARD_L := Vector3(-0.35, -0.6, 1.0)  # the left hand's forearm: back toward the eye, low left
-## Per item, where the forearm goes instead of FOREARM_TOWARD (hand anchor space).
-const FOREARM_DIR := {
-	# the spear, as in Far Cry Primal: the fist over the shaft at the bottom right, the forearm dropping out of the
-	# bottom edge, the shaft running forward to the middle of the view
-	&"spear": Vector3(0.25, -0.9, 0.35),
-}
 
 
-## Per item, the wrist bent toward the butt (degrees about the hand's own X axis): the fist modelled square to the
-## forearm, a spear carried pointing forward needs the hand cocked back so the forearm still comes from below.
-const HAND_TILT := {&"spear": 40.0}
-## Held with the thumb toward the butt (the fist turned round on the shaft). Empty: the player's right hand always
-## grips with the thumb toward the head.
-const HAND_FLIP := []
-
-
-## Rotation of the hand (child of the item model) for the item held in `item_basis`: turned round the handle so the
-## forearm points most toward forearm_toward(id), with the wrist bent by HAND_TILT.
-static func hand_basis(id: StringName, item_basis: Basis) -> Basis:
-	var tilt := Basis(Vector3.RIGHT, deg_to_rad(float(HAND_TILT.get(id, 0.0))))
-	if id in HAND_FLIP:
-		tilt = tilt * Basis(Vector3.BACK, PI)
-	var target := forearm_toward(id).normalized()
-	var b := item_basis.orthonormalized()
-	var best := 0.0
-	var best_dot := -INF
-	for k in 72:
-		var yaw := deg_to_rad(k * 5.0)
-		var dot := (b * Basis(Vector3.UP, yaw) * tilt * Vector3(0, 0, 1)).dot(target)
-		if dot > best_dot:
-			best_dot = dot
-			best = yaw
-	return Basis(Vector3.UP, best) * tilt
-
-
+## Where the forearm goes from the grip (hand anchor space): the axis a blow twists the forearm about.
 static func forearm_toward(id: StringName) -> Vector3:
 	if id in LEFT_HAND:
 		return FOREARM_TOWARD_L
-	return FOREARM_DIR.get(id, FOREARM_TOWARD)
+	if id == &"":
+		return FOREARM_TOWARD
+	return profile(id).forearm()
 
 
 ## Yaw (degrees, about the handle = the item's +Y) that points the hand's forearm (its +Z) most toward `toward`.
@@ -107,49 +129,143 @@ static func _forearm_yaw(item_basis: Basis, toward := FOREARM_TOWARD) -> float:
 const NOCK := Vector3(0.032, 0.03, 0.195)
 
 
+## The left hand is the right one mirrored across its handle (the model's X): `s` is the scale it would have.
+static func mirror_left(s: Vector3) -> Vector3:
+	return Vector3(-s.x, s.y, s.z)
+
+
+## Blends a hand's fingers (or every hand under `n`) into a pose: &"Grip", &"Open" or &"Fist".
+static func set_fingers(n: Node, pose: StringName, blend := FINGER_BLEND) -> void:
+	var players: Array = [n] if n is AnimationPlayer else n.find_children("*", "AnimationPlayer", true, false)
+	for ap: AnimationPlayer in players:
+		if not ap.has_animation(pose) or (ap.current_animation == pose and ap.is_playing()):
+			continue
+		# Each pose is a still clip a frame long: looped, so it keeps playing while the blend into it runs its
+		# course (a clip that ends mid-blend freezes the fingers half way between two poses).
+		var anim := ap.get_animation(pose)
+		if anim.loop_mode != Animation.LOOP_LINEAR:
+			anim.loop_mode = Animation.LOOP_LINEAR
+		ap.play(pose, blend)
+
+
+## Empty hands, as The Forest shows them: both forearms low in the corners of the view, hands half open; the right
+## one clenches into a fist to punch. Built like an item's viewmodel (a "Model" the swing turns round the elbow).
+## Static vars so AutoShot can tune them (SHOT_BARE). The right hand's place is HOLD[&""] (the swing pivots on it).
+static var BARE_R_ROT := Vector3(30, 0, 70)
+static var BARE_L := Vector3(-0.7, 0.0, 0.12)       # the left hand's place (hand anchor space)
+static var BARE_L_ROT := Vector3(30, 0, -70)
+
+
+static func build_bare() -> Node3D:
+	var root := Node3D.new()
+	root.name = "BareHands"
+	if not ResourceLoader.exists(HAND_PATH):
+		return root
+	var pose: Array = HOLD[&""]
+	var m := Node3D.new()
+	m.name = "Model"
+	m.position = pose[0]
+	m.rotation_degrees = BARE_R_ROT
+	m.scale = Vector3.ONE * VIEW_SCALE
+	root.add_child(m)
+	var right := AssetLib.instance(HAND_PATH)
+	right.name = "Hand"
+	right.scale = Vector3.ONE * HAND_SCALE
+	right.rotation_degrees = Vector3(0, _forearm_yaw(m.basis, FOREARM_TOWARD), 0)
+	m.add_child(right)
+	HumanNPC._tune_skin(right)
+	var lm := Node3D.new()
+	lm.name = "ModelL"
+	lm.position = BARE_L
+	lm.rotation_degrees = BARE_L_ROT
+	root.add_child(lm)
+	var left := AssetLib.instance(HAND_PATH)
+	left.name = "HandL"
+	left.rotation_degrees = Vector3(0, _forearm_yaw(lm.basis, FOREARM_TOWARD_L), 0)
+	left.scale = mirror_left(Vector3.ONE * VIEW_SCALE * HAND_SCALE)
+	lm.add_child(left)
+	HumanNPC._tune_skin(left)
+	_no_shadows(root)
+	_viewmodel_materials(root)
+	set_fingers(root, &"Open", 0.0)
+	return root
+
+
+static func warm_assets(tree: SceneTree) -> void:
+	var paths := PackedStringArray([HAND_PATH, AssetLib.item_model_path(&"arrow")])
+	for item: ItemData in ItemDB.items.values():
+		if item.is_equippable():
+			paths.append(AssetLib.item_model_path(item.id))
+			paths.append(AssetLib.item_icon_path(item.id))
+	await AssetLib.warm_assets(paths, tree)
+
+
 static func build(id: StringName) -> Node3D:
 	var root := Node3D.new()
 	var path := AssetLib.item_model_path(id)
 	if path != "":
 		var m := AssetLib.instance(path)
 		m.name = "Model"
-		var pose: Array = HOLD.get(id, [Vector3.ZERO, Vector3(-30, 0, 0), 1.0])
-		m.position = pose[0]
-		m.rotation_degrees = pose[1]
-		m.scale = Vector3.ONE * float(pose[2]) * (VIEW_SCALE if id not in LEFT_HAND else 1.0)
+		var prof := profile(id)
+		if id in LEFT_HAND:
+			var pose: Array = HOLD[id]
+			m.position = pose[0]
+			m.rotation_degrees = pose[1]
+			m.scale = Vector3.ONE * float(pose[2])
+		else:
+			# the fist at grip_position, the item turned so its handle runs through it (ViewmodelProfile)
+			var mb := prof.item_basis()
+			var sc := prof.item_scale * VIEW_SCALE
+			m.basis = mb.scaled(Vector3.ONE * sc)
+			m.position = prof.grip_position - mb * (prof.hand_point() * sc)
 		root.add_child(m)
-		if id not in NO_HAND and ResourceLoader.exists(HAND_PATH):
+		if prof.show_hand and id not in LEFT_HAND and ResourceLoader.exists(HAND_PATH):
 			# The player's own hand around the grip: a child of the item, so it follows its hold pose and swings.
 			var hand := AssetLib.instance(HAND_PATH)
 			hand.name = "Hand"
-			var fix: Array = HAND_FIX.get(id, [INF, Vector3.ZERO])
-			# turn round the handle so the forearm comes from the camera, down and to the right
-			if fix[0] != INF:
-				hand.rotation_degrees = Vector3(0, float(fix[0]), 0)
-			elif HAND_TILT.has(id) or id in HAND_FLIP:
-				hand.basis = hand_basis(id, m.basis)
-			else:
-				hand.rotation_degrees = Vector3(0, _forearm_yaw(m.basis, forearm_toward(id)), 0)
-			hand.position = fix[1]
-			hand.scale = Vector3.ONE / maxf(float(pose[2]), 0.01)
+			hand.basis = prof.hand_basis()
+			hand.position = prof.hand_point()
+			hand.set_meta(&"hold_rotation", prof.hand_basis().get_rotation_quaternion())
+			if prof.has_aim:
+				hand.set_meta(&"aim_rotation", prof.hand_basis(true).get_rotation_quaternion())
+			hand.scale = Vector3.ONE * HAND_SCALE / maxf(prof.item_scale, 0.01)
 			m.add_child(hand)
 			HumanNPC._tune_skin(hand)
-		if id in LEFT_HAND and ResourceLoader.exists(HAND_L_PATH):
+			if prof.finger_pose != &"Grip":
+				set_fingers(hand, prof.finger_pose, 0.0)
+			FingerAdjust.attach(hand, prof.finger_curl)
+		if id in LEFT_HAND and ResourceLoader.exists(HAND_PATH):
 			# the bow hand: round the grip at the model's origin, forearm toward the lower left
-			var left := AssetLib.instance(HAND_L_PATH)
+			var left := AssetLib.instance(HAND_PATH)
 			left.name = "HandL"
 			left.rotation_degrees = Vector3(0, _forearm_yaw(m.basis, FOREARM_TOWARD_L), 0)
-			left.scale = Vector3.ONE * BOW_HAND_SCALE / BOW_VIEW_SCALE
+			left.scale = mirror_left(Vector3.ONE * HAND_SCALE * BOW_HAND_SCALE / BOW_VIEW_SCALE)
 			m.add_child(left)
 			HumanNPC._tune_skin(left)
 		if id == &"torch":
-			var head := (pose[0] as Vector3) + (Vector3(0, 0.33, -0.08) - (pose[0] as Vector3)) * VIEW_SCALE
-			var flame := Graybox.part(root, Graybox.sphere(0.05 * VIEW_SCALE, 8), Color(1.0, 0.6, 0.2), head)
-			flame.material_override = Graybox.mat(Color(1.0, 0.55, 0.2), 1.0, 3.0)
+			# the top of the burning head (model space), wherever the hold puts it
+			var head := m.transform * Vector3(0, 0.44, 0)
+			# the shared fire system (torch preset): tongues of flame, sparks and a thread of smoke; the player's own
+			# torch light stays on the player (Player._torch_light)
+			var flame := FireFX.new()
+			flame.name = "TorchFire"
+			flame.preset = &"torch"
+			flame.light_enabled = false
+			flame.forced_lod = 0
+			flame.target_intensity = 0.9
+			flame.position = head
+			root.add_child(flame)
 	else:
 		Graybox.part(root, Graybox.box(Vector3(0.1, 0.1, 0.1)), Color.GRAY)
 	_no_shadows(root)
 	_viewmodel_materials(root)
+	if id == &"bow":
+		var limbs := {}
+		for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+			var index := mi.find_blend_shape_by_name(&"Drawn")
+			if index >= 0:
+				limbs[mi] = index
+		root.set_meta(&"drawn_limbs", limbs)
 	return root
 
 
@@ -163,8 +279,8 @@ const VIEW_Z_CLIP := 0.2
 ## Where a swing turns the held item round (hand_root space): the elbow, one forearm back from the grip along
 ## the forearm's direction, so the forearm stays rooted in the corner of the view as the blow comes down.
 static func swing_pivot(id: StringName) -> Vector3:
-	var pose: Array = HOLD.get(id, [Vector3.ZERO, Vector3(-30, 0, 0), 1.0])
-	return (pose[0] as Vector3) + forearm_toward(id).normalized() * FOREARM * VIEW_SCALE
+	var grip: Vector3 = HOLD[id][0] if HOLD.has(id) else profile(id).grip_position
+	return grip + forearm_toward(id).normalized() * FOREARM * VIEW_SCALE * HAND_SCALE
 
 
 static var _view_mats: Dictionary = {}
@@ -219,25 +335,26 @@ static func bow_view_transform(w: float, pull := 0.0) -> Transform3D:
 ## Yaw about a hand's grip axis (its +Y) that brings its forearm (+Z) closest to `toward`, both in view space;
 ## `basis` is the hand parent's basis in view space.
 static func forearm_yaw_in(basis: Basis, toward: Vector3) -> float:
-	var target := toward.normalized()
-	var best := 0.0
-	var best_dot := -INF
-	for k in 72:
-		var yaw := k * 5.0
-		var d := (basis * Basis(Vector3.UP, deg_to_rad(yaw)) * Vector3(0, 0, 1)).normalized()
-		if d.dot(target) > best_dot:
-			best_dot = d.dot(target)
-			best = yaw
-	return best
+	# Callers supply an orthonormal basis. Its local XZ projection gives the
+	# best yaw directly, with the same five-degree poses as the sampled search.
+	var local := basis.transposed() * toward
+	return fposmod(snappedf(rad_to_deg(atan2(local.x, local.z)), 5.0), 360.0)
 
 
 ## Puts an arrow on the string of a bow viewmodel built by build(&"bow"), with the right hand pinching it on the
 ## string; returns the nock (arrow + hand) so the caller can pull it back along +Z while drawing
 ## (position.z = NOCK.z + pull).
 static func nock_arrow(bow_root: Node3D) -> Node3D:
-	var path := AssetLib.item_model_path(&"arrow")
 	var model := bow_root.get_node_or_null("Model") as Node3D
-	if path == "" or model == null:
+	if model == null:
+		return null
+	var existing := model.get_node_or_null("Nock") as Node3D
+	if existing:
+		existing.position = NOCK
+		existing.show()
+		return existing
+	var path := AssetLib.item_model_path(&"arrow")
+	if path == "":
 		return null
 	var nock := Node3D.new()
 	nock.name = "Nock"
@@ -253,7 +370,7 @@ static func nock_arrow(bow_root: Node3D) -> Node3D:
 		hand.name = "DrawHand"
 		hand.position = Vector3(0.012, 0.0, 0.035)
 		hand.rotation_degrees = Vector3(0, DRAW_HAND_YAW, 0)
-		hand.scale = Vector3.ONE * BOW_HAND_SCALE / BOW_VIEW_SCALE
+		hand.scale = Vector3.ONE * HAND_SCALE * BOW_HAND_SCALE / BOW_VIEW_SCALE
 		nock.add_child(hand)
 		HumanNPC._tune_skin(hand)
 	_no_shadows(nock)
@@ -271,10 +388,9 @@ static func set_bow_draw(bow_root: Node3D, w: float) -> void:
 	var hand := bow_root.get_node_or_null("Model/Nock/DrawHand") as Node3D
 	if hand:
 		hand.visible = w < DRAW_HAND_HIDE
-	for mi: MeshInstance3D in bow_root.find_children("*", "MeshInstance3D", true, false):
-		var idx := mi.find_blend_shape_by_name(&"Drawn")
-		if idx >= 0:
-			mi.set_blend_shape_value(idx, w)
+	var limbs: Dictionary = bow_root.get_meta(&"drawn_limbs", {})
+	for mi: MeshInstance3D in limbs:
+		mi.set_blend_shape_value(limbs[mi], w)
 
 
 static func _no_shadows(n: Node) -> void:
