@@ -1,0 +1,248 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "SM_Alder_03"
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "M_AlderBark",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  },
+  {
+   "alphaMode": "MASK",
+   "doubleSided": true,
+   "name": "M_AlderFoliage",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.8500000238418579
+   },
+   "alphaCutoff": 0.4
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SM_Alder_03",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  },
+  {
+   "sampler": 0,
+   "source": 3
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/jpeg",
+   "name": "T_AlderBark_nor_gl",
+   "uri": "textures/T_AlderBark_nor_gl.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "T_AlderBark_diff",
+   "uri": "textures/T_AlderBark_diff.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "T_AlderBark_arm",
+   "uri": "textures/T_AlderBark_arm.jpg"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_LeavesCard_D",
+   "uri": "textures/T_LeavesCard_D.png"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1221,
+   "max": [
+    5.503828525543213,
+    13.22192096710205,
+    3.1156134605407715
+   ],
+   "min": [
+    -1.9415136575698853,
+    -0.011764156632125378,
+    -4.184133052825928
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1221,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1221,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 4380,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 5340,
+   "max": [
+    4.7589216232299805,
+    14.555764198303223,
+    4.405208110809326
+   ],
+   "min": [
+    -3.406492233276367,
+    6.519987106323242,
+    -4.657664775848389
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 5340,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 5340,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5123,
+   "count": 10680,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 14652,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 14652,
+   "byteOffset": 14652,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 9768,
+   "byteOffset": 29304,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 8760,
+   "byteOffset": 39072,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 64080,
+   "byteOffset": 47832,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 64080,
+   "byteOffset": 111912,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 42720,
+   "byteOffset": 175992,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 21360,
+   "byteOffset": 218712,
+   "target": 34963
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 240072,
+   "uri": "SM_Alder_03.bin"
+  }
+ ]
+}

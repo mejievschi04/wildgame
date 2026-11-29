@@ -11,7 +11,7 @@ const WATER_LEVEL := 0.0
 const PLAYABLE := 4000.0
 const Layout := preload("res://world/world_layout.gd")
 static var SPAWN := Layout.point("player_camp")
-static var VOLCANO := Layout.point("volcano")
+static var VOLCANO := Layout.point("volcano")   # far off the map on C3 (no volcano): its smoke is not built
 static var OLD_CAMP := SPAWN + Vector2(55.0, -58.0)
 ## Standing water outside the rivers (x, z, radius x, radius z): the Great Freshwater Lake and the swamp's pools,
 ## written by the terrain bake (tools/bake_reference_world.py bake_lakes) round the water painted on the concept.
@@ -30,24 +30,25 @@ const CAVES_JSON := Layout.TERRAIN_DIR + "caves.json"
 const BAKE_N := 4097
 const BAKE_CELL := SIZE / (BAKE_N - 1)
 ## Shallow crossings of the main river: river z, half-length along the river (m), bed height (water ~0.15 m deep).
-## Cut into the bake: keep in sync with tools/gen_terrain.py FORDS.
-const FORDS := {
-	&"stone_ford": Vector3(-200.0, 9.0, -0.12),  # Vadul de Piatră: quick, open, stepping stones
-	&"dry_ford": Vector3(1510.0, 15.0, -0.08),   # Vadul Secat: the southern gravel bar, hard to spot
-}
+## None on the C3 world (the old map's fords were cut by its bake; the rivers now run through gorges and the lake).
+static var FORDS: Dictionary = {}
 const CREEK_HASH := 32.0
 
-## Region centers also anchor the strategic map and future clan strongholds.
+## Region centers (the areas of the C3 world concept) also anchor the strategic map and the clan strongholds.
+## The ids are kept from the old map (tables, saves, localisation keys); what each one now is:
 static var REGIONS := {
-	&"aruun": Layout.point("aruun"),
-	&"varkai": Layout.point("red"),
-	&"meyra": Vector2(1300.0, -470.0),
-	&"kharum": Layout.point("stone"),
-	&"ossara": Layout.point("player_camp"),
-	&"tavren": Vector2(-850.0, -1150.0),
-	&"tundra": Vector2(1550.0, -2250.0),
-	&"sakhal": Layout.point("north"),
-	&"ilmar": Vector2(2800.0, -3640.0),
+	&"ossara": Layout.point("player_camp"),   # the Temperate Valley (player start)
+	&"tavren": Vector2(-2343.0, -2834.0),     # the Ancient Dense Forest
+	&"kharum": Vector2(-1624.0, -906.0),      # the Stone Spine (grand barrier, flint)
+	&"meyra": Vector2(226.0, -537.0),         # the Great Freshwater Lake
+	&"swamp": Vector2(972.0, -1643.0),        # the Swamp Basin (marshlands)
+	&"sakhal": Layout.point("north"),         # the Snowy Alpine Plateau (Frosttusk Clan)
+	&"tundra": Vector2(-740.0, -2158.0),      # the North Pass (highland route)
+	&"ilmar": Vector2(3293.0, -2527.0),       # the Dry Badlands
+	&"steppe": Vector2(2575.0, -759.0),       # the Eastern Steppe Basin (Skyrang Clan)
+	&"canyon": Vector2(254.0, 1598.0),        # the Rocky Canyon Corridor
+	&"varkai": Vector2(2630.0, 2114.0),       # the South-eastern Jungle Basin (Bloodleaf Clan)
+	&"aruun": Layout.point("aruun"),          # the Ruins of Arun
 }
 const STRUCTURE_SCRIPTS := {
 	&"campfire": preload("res://world/campfire.gd"),
@@ -343,8 +344,9 @@ func _load_camp_sites() -> void:
 	for k: String in (d as Dictionary).keys():
 		if (d[k] as Dictionary).has("camp"):
 			_add_camp_site(Camps.site(d[k]), 10.0)
-	for id: String in Camps.REGIONAL_BASES:
-		var center := Camps.site(Camps.REGIONAL_BASES[id])
+	var towns := Camps.settlements()
+	for id: String in towns:
+		var center := Camps.site(towns[id])
 		var radius := Camps.Layout.radius(id)
 		_add_camp_site(center, radius)
 		# Scatter queries scan adjacent 6 m cells. Tile the reserved area so even
@@ -363,8 +365,9 @@ func _add_camp_site(c: Vector2, flat_radius: float) -> void:
 
 func in_settlement(x: float, z: float) -> bool:
 	var at := Vector2(x, z)
-	for id: String in Camps.REGIONAL_BASES:
-		var center := Camps.site(Camps.REGIONAL_BASES[id])
+	var towns := Camps.settlements()
+	for id: String in towns:
+		var center := Camps.site(towns[id])
 		var radius := Camps.Layout.radius(id)
 		if center.distance_squared_to(at) < radius * radius:
 			return true
@@ -565,6 +568,20 @@ func _terrain_height(x: float, z: float) -> float:
 	return bake_height(x, z)
 
 
+## The tree line: forest climbs the ranges (spruce and pine) up to ~270–330 m, wavering with the terrain: the
+## ordinary ranges (~200 m) are wooded nearly to their crests, the snowy plateau and the world's rim rise above it.
+static func treeline(x: float, z: float) -> float:
+	return 300.0 + 35.0 * sin(x * 0.0031 + 1.3) * cos(z * 0.0027 - 0.4) - 90.0 * taiga_at(x, z)
+
+
+## Montane forest (0..1): the flanks between the valley floors and the tree line, where the concept paints rock
+## but real ranges wear a coat of conifers broken by rockfalls and avalanche tracks.
+static func montane_at(x: float, z: float, h: float) -> float:
+	var band := smoothstep(35.0, 80.0, h) * (1.0 - smoothstep(treeline(x, z) - 60.0, treeline(x, z), h))
+	var patches := 0.5 + 0.5 * sin(x * 0.011 + sin(z * 0.007) * 2.0) * cos(z * 0.0093 + sin(x * 0.006) * 1.7)
+	return band * smoothstep(0.12, 0.5, patches) * (1.0 - redrock_at(x, z)) * (1.0 - sand_at(x, z))
+
+
 ## Climate read from the concept (biome maps, see _biome): keep in sync with biome.gdshaderinc.
 static func jungle_at(x: float, z: float) -> float:
 	return _biome(_biome_a, x, z).g
@@ -675,7 +692,8 @@ func _build_water() -> void:
 		var line := func(z: float) -> float: return Layout.river_x(river, z)
 		_build_water_channel(river.name, float(points[0][0]), float(points[-1][0]), 15.0,
 			float(river.width) + 8.0, line, m, true)
-	_build_ocean(m)
+	if Layout.coast_z(0.0) < SIZE:   # no sea on the C3 world
+		_build_ocean(m)
 	_build_lake(m)
 	for i in creeks.size():
 		_build_creek(i, m)
@@ -1074,12 +1092,18 @@ func _scatter() -> void:
 	for s: Array in starters:
 		_occupy(SPAWN.x + s[1], SPAWN.y + s[2], 1.5)
 		_spawn_node(s[0], SPAWN.x + s[1], SPAWN.y + s[2])
-	# Flint on the river bank nearest to spawn.
+	# Flint on the bank of the river nearest to spawn (the Temperate Valley's river on C3), on the camp's side.
+	var near_river: Dictionary = Layout.data.rivers[0]
+	for river: Dictionary in Layout.data.rivers:
+		if absf(Layout.river_x(river, SPAWN.y) - SPAWN.x) < absf(Layout.river_x(near_river, SPAWN.y) - SPAWN.x):
+			near_river = river
 	for dz: float in [-6.0, 14.0]:
 		var z := SPAWN.y + dz
-		var x := river_x(z) - 14.0  # on the dry bank: the waterline wanders 4-18 m from the channel centre
-		while height_at(x, z) < 0.6 and x > river_x(z) - 30.0:
-			x -= 1.0
+		var rx := Layout.river_x(near_river, z)
+		var side := signf(SPAWN.x - rx)
+		var x := rx + side * 14.0  # on the dry bank: the waterline wanders 4-18 m from the channel centre
+		while height_at(x, z) < 0.6 and absf(x - rx) < 30.0:
+			x += side
 		_occupy(x, z, 2.0)
 		_spawn_node(&"flint", x, z)
 
@@ -1180,7 +1204,10 @@ func _build_biome_tint() -> Image:
 		&"tavren": Color(0.95, 0.99, 0.94),
 		&"tundra": Color(0.98, 0.99, 1.0),
 		&"sakhal": Color(0.97, 0.99, 1.02),
-		&"ilmar": Color(0.98, 1.0, 1.03),
+		&"ilmar": Color(1.03, 0.97, 0.92),
+		&"steppe": Color(1.04, 1.0, 0.9),
+		&"canyon": Color(1.03, 0.96, 0.92),
+		&"swamp": Color(0.94, 0.98, 0.93),
 	}
 	for y in RES:
 		for x in RES:
@@ -1213,7 +1240,7 @@ func _build_landmarks() -> void:
 	var avoid: Array[Vector2] = [SPAWN, OLD_CAMP]
 	for c: Vector2 in _camp_sites:
 		avoid.append(c)
-	for b: Dictionary in Camps.REGIONAL_BASES.values():
+	for b: Dictionary in Camps.REGIONAL_BASES.values() + Camps.RUINS.values():
 		avoid.append(Vector2(float(b.camp[0]), float(b.camp[1])))
 	landmarks = Landmarks.new()
 	landmarks.name = "Landmarks"
@@ -1263,7 +1290,8 @@ func _build_pois() -> void:
 		var xf := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 2.4), pos)
 		spawn_scattered_resource(camp, "old_camp_stash_stone_%d" % i, &"loose_stone", hearth_stones[i % hearth_stones.size()], xf)
 
-	_build_stone_ford()
+	if FORDS.has(&"stone_ford"):
+		_build_stone_ford()
 
 	# Fresh kill on the near river bank.
 	var cz := SPAWN.y + 26.0

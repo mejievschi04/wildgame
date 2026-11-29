@@ -1,0 +1,203 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "SM_Periwinkle_05"
+  }
+ ],
+ "materials": [
+  {
+   "alphaMode": "MASK",
+   "doubleSided": true,
+   "name": "periwinkle_plant",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   },
+   "alphaCutoff": 0.5
+  }
+ ],
+ "meshes": [
+  {
+   "name": "tree.004",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2,
+      "TEXCOORD_1": 3,
+      "COLOR_0": 4,
+      "COLOR_1": 5
+     },
+     "indices": 6,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/jpeg",
+   "name": "periwinkle_plant_nor_gl_1k",
+   "uri": "textures/periwinkle_plant_nor_gl_1k.jpg"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "periwinkle_plant_diff_1k",
+   "uri": "textures/periwinkle_plant_diff_1k.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "periwinkle_plant_arm_1k",
+   "uri": "textures/periwinkle_plant_arm_1k.png"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1443,
+   "max": [
+    0.055562615394592285,
+    0.2057982087135315,
+    0.07046041637659073
+   ],
+   "min": [
+    -0.0555625855922699,
+    0,
+    -0.07046041637659073
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1443,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1443,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 1443,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5123,
+   "count": 1443,
+   "normalized": true,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5123,
+   "count": 1443,
+   "normalized": true,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5123,
+   "count": 4500,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 17316,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 17316,
+   "byteOffset": 17316,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 11544,
+   "byteOffset": 34632,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 11544,
+   "byteOffset": 46176,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 11544,
+   "byteOffset": 57720,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 11544,
+   "byteOffset": 69264,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 9000,
+   "byteOffset": 80808,
+   "target": 34963
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 89808,
+   "uri": "SM_Periwinkle_05.bin"
+  }
+ ]
+}

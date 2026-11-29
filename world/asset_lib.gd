@@ -7,14 +7,13 @@ extends RefCounted
 const JUNGLE_TREE := "res://assets/models/trees/SM_Jungle_Tripo.gltf"
 const TREE_MODEL_SCALE := 1.3
 const TREES := {
-	&"spruce": ["res://assets/models/trees/SM_Spruce_01.gltf", "res://assets/models/trees/SM_Spruce_02.gltf",
-		"res://assets/models/trees/SM_Spruce_03.gltf"],
-	&"pine": ["res://assets/models/trees/SM_Pine_01.gltf", "res://assets/models/trees/SM_Pine_02.gltf"],
-	&"alder": ["res://assets/models/trees/SM_Alder_01.gltf", "res://assets/models/trees/SM_Alder_02.gltf"],
+	&"spruce": ["res://assets/models/trees/SM_Spruce_01.gltf", "res://assets/models/trees/SM_Spruce_02.gltf", "res://assets/models/trees/SM_Spruce_03.gltf", "res://assets/models/trees/SM_Spruce_04.gltf", "res://assets/models/trees/SM_Spruce_05.gltf", "res://assets/models/trees/SM_Spruce_06.gltf"],
+	&"pine": ["res://assets/models/trees/SM_Pine_01.gltf", "res://assets/models/trees/SM_Pine_02.gltf", "res://assets/models/trees/SM_Pine_03.gltf", "res://assets/models/trees/SM_Pine_04.gltf"],
+	&"alder": ["res://assets/models/trees/SM_Alder_01.gltf", "res://assets/models/trees/SM_Alder_02.gltf", "res://assets/models/trees/SM_Alder_03.gltf", "res://assets/models/trees/SM_Alder_04.gltf"],
 	&"jungle": [JUNGLE_TREE],
 	&"palm": ["res://assets/models/trees/SM_Palm_01.gltf", "res://assets/models/trees/SM_Palm_02.gltf"],
 	&"stump": ["res://assets/models/trees/SM_Stump_01.gltf", "res://assets/models/trees/SM_Stump_02.gltf"],
-	&"dead_trunk": ["res://assets/models/trees/SM_DeadTrunk_01.gltf"],
+	&"dead_trunk": ["res://assets/models/trees/SM_DeadTrunk_01.gltf", "res://assets/models/trees/SM_DeadTrunk_02.gltf"],
 }
 const ROCKS := {
 	&"big": ["res://assets/models/rocks/SM_RockMoss_A01.gltf", "res://assets/models/rocks/SM_RockMoss_A02.gltf",
@@ -35,6 +34,14 @@ const PLANTS := {
 		"res://assets/models/plants/SM_Shrub03_02.gltf"],
 	&"grass": ["res://assets/models/plants/SM_Grass_01.gltf", "res://assets/models/plants/SM_Grass_02.gltf",
 		"res://assets/models/plants/SM_Grass_03.gltf", "res://assets/models/plants/SM_Grass_06.gltf"],
+	# forest floor and understory (CC0 Poly Haven: shrub_02, nettle_plant, periwinkle_plant, celandine_01,
+	# weed_plant_02, fir_sapling_medium, pine_sapling_medium) placed by Vegetation._place_forest_floor
+	&"bush": ["res://assets/models/plants/SM_Shrub02_01.gltf", "res://assets/models/plants/SM_Shrub02_02.gltf", "res://assets/models/plants/SM_Shrub02_03.gltf", "res://assets/models/plants/SM_Shrub02_04.gltf"],
+	&"nettle": ["res://assets/models/plants/SM_Nettle_01.gltf", "res://assets/models/plants/SM_Nettle_02.gltf", "res://assets/models/plants/SM_Nettle_05.gltf", "res://assets/models/plants/SM_Nettle_06.gltf"],
+	&"flowers": ["res://assets/models/plants/SM_Periwinkle_01.gltf", "res://assets/models/plants/SM_Periwinkle_02.gltf", "res://assets/models/plants/SM_Periwinkle_03.gltf", "res://assets/models/plants/SM_Celandine_01.gltf", "res://assets/models/plants/SM_Celandine_03.gltf", "res://assets/models/plants/SM_Celandine_04.gltf"],
+	&"weed": ["res://assets/models/plants/SM_Weed_01.gltf", "res://assets/models/plants/SM_Weed_02.gltf", "res://assets/models/plants/SM_Weed_03.gltf"],
+	&"sapling": ["res://assets/models/plants/SM_FirSaplingM_01.gltf", "res://assets/models/plants/SM_FirSaplingM_02.gltf", "res://assets/models/plants/SM_FirSaplingM_03.gltf", "res://assets/models/plants/SM_PineSaplingM_01.gltf", "res://assets/models/plants/SM_PineSaplingM_02.gltf", "res://assets/models/plants/SM_PineSaplingM_03.gltf"],
+	&"roots": ["res://assets/models/ground/SM_Roots_01.gltf"],
 	&"branches": ["res://assets/models/ground/SM_Branches_01.gltf", "res://assets/models/ground/SM_Branches_02.gltf",
 		"res://assets/models/ground/SM_Branches_03.gltf"],
 }

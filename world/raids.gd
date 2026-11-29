@@ -93,7 +93,7 @@ func _site(f: StringName) -> Vector2:
 	if d.has("camp"):
 		return Camps.site(d)
 	for id: String in Camps.REGIONAL_BASES:
-		var faction_of := &"varkai" if id == "aruun" else StringName(id)
+		var faction_of := StringName(id)
 		if faction_of == f:
 			return Camps.site(Camps.REGIONAL_BASES[id])
 	return Vector2.INF

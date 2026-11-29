@@ -4,7 +4,10 @@ import bpy, os, numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SRC = os.path.join(ROOT, "art_source", "textures")
 OUT = os.path.join(ROOT, "assets", "textures", "terrain")
-LAYERS = ["forest_ground_04", "leafy_grass", "brown_mud_leaves_01", "lichen_rock", "ganges_river_pebbles", "snow_02"]
+# 0 forest floor · 1 meadow · 2 mud · 3 mountain rock · 4 pebbles · 5 snow · 6 red rock strata (badlands, canyon)
+# 7 dry dusty ground (Arun basin, mesa tops) · 8 scree (gullies, talus) · 9 steppe soil — all CC0, Poly Haven
+LAYERS = ["forest_ground_04", "leafy_grass", "brown_mud_leaves_01", "rock_face_03", "ganges_river_pebbles", "snow_02",
+          "cliff_side", "dry_ground_rocks", "rocks_ground_05", "aerial_grass_rock"]
 MAPS = {"albedo": "diff", "normal": "nor_gl", "arm": "arm"}
 RES = 2048
 for out_name, key in MAPS.items():

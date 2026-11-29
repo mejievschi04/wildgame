@@ -1,0 +1,433 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "extensionsUsed": [
+  "KHR_materials_specular",
+  "KHR_materials_ior",
+  "KHR_texture_transform"
+ ],
+ "extensionsRequired": [
+  "KHR_texture_transform"
+ ],
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "SM_PineSaplingM_01"
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.03999999910593033
+    },
+    "KHR_materials_ior": {
+     "ior": 1.4500000476837158
+    }
+   },
+   "name": "pine_sapling_medium_bark",
+   "normalTexture": {
+    "extensions": {
+     "KHR_texture_transform": {
+      "offset": [
+       0,
+       0.9000000655651093
+      ],
+      "scale": [
+       1.2000000476837158,
+       0.09999993443489075
+      ]
+     }
+    },
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "extensions": {
+      "KHR_texture_transform": {
+       "offset": [
+        0,
+        0.9000000655651093
+       ],
+       "scale": [
+        1.2000000476837158,
+        0.09999993443489075
+       ]
+      }
+     },
+     "index": 1
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "extensions": {
+      "KHR_texture_transform": {
+       "offset": [
+        0,
+        0.9000000655651093
+       ],
+       "scale": [
+        1.2000000476837158,
+        0.09999993443489075
+       ]
+      }
+     },
+     "index": 2
+    }
+   }
+  },
+  {
+   "doubleSided": true,
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.019999999552965164
+    },
+    "KHR_materials_ior": {
+     "ior": 1.4500000476837158
+    }
+   },
+   "name": "pine_sapling_medium_twig",
+   "normalTexture": {
+    "index": 3
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 4
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "index": 5
+    }
+   }
+  },
+  {
+   "doubleSided": true,
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.03999999910593033
+    },
+    "KHR_materials_ior": {
+     "ior": 1.4500000476837158
+    }
+   },
+   "name": "pine_sapling_medium_dead_branches",
+   "normalTexture": {
+    "index": 6
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 7
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "index": 8
+    }
+   }
+  }
+ ],
+ "meshes": [
+  {
+   "name": "NurbsPath.006",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    },
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 2
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  },
+  {
+   "sampler": 0,
+   "source": 3
+  },
+  {
+   "sampler": 0,
+   "source": 4
+  },
+  {
+   "sampler": 0,
+   "source": 5
+  },
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/jpeg",
+   "name": "pine_sapling_medium_bark_nor_gl_1k",
+   "uri": "textures/pine_sapling_medium_bark_nor_gl_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "pine_sapling_medium_bark_diff_1k",
+   "uri": "textures/pine_sapling_medium_bark_diff_1k.jpg"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "pine_sapling_medium_bark_arm_1k",
+   "uri": "textures/pine_sapling_medium_bark_arm_1k.png"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "pine_sapling_medium_twig_nor_gl_1k",
+   "uri": "textures/pine_sapling_medium_twig_nor_gl_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "pine_sapling_medium_twig_diff_1k",
+   "uri": "textures/pine_sapling_medium_twig_diff_1k.jpg"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "pine_sapling_medium_twig_arm_1k",
+   "uri": "textures/pine_sapling_medium_twig_arm_1k.png"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 6373,
+   "max": [
+    2.128966808319092,
+    11.031858444213867,
+    1.990692138671875
+   ],
+   "min": [
+    -2.286404609680176,
+    0.024076471105217934,
+    -1.9741483926773071
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 6373,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 6373,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 9072,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 2403,
+   "max": [
+    2.238741397857666,
+    11.257448196411133,
+    2.3060147762298584
+   ],
+   "min": [
+    -2.360914707183838,
+    1.4613919258117676,
+    -2.2071943283081055
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 2403,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 2403,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5123,
+   "count": 2601,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 45,
+   "max": [
+    0.39203202724456787,
+    1.8806445598602295,
+    0.14420843124389648
+   ],
+   "min": [
+    -0.1218680590391159,
+    0,
+    -0.4586772918701172
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 45,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 45,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5123,
+   "count": 45,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 76476,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 76476,
+   "byteOffset": 76476,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 50984,
+   "byteOffset": 152952,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 18144,
+   "byteOffset": 203936,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 28836,
+   "byteOffset": 222080,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 28836,
+   "byteOffset": 250916,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 19224,
+   "byteOffset": 279752,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 5202,
+   "byteOffset": 298976,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 540,
+   "byteOffset": 304180,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 540,
+   "byteOffset": 304720,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 360,
+   "byteOffset": 305260,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 90,
+   "byteOffset": 305620,
+   "target": 34963
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 305712,
+   "uri": "SM_PineSaplingM_01.bin"
+  }
+ ]
+}

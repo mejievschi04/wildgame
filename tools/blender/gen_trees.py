@@ -391,7 +391,12 @@ def spruce2(seed):
     b = Builder()
     H = rng.uniform(14.0, 17.0)
     r0 = rng.uniform(0.27, 0.34)
-    path, radii = trunk_with_flare(b, H, r0, Vector((rng.uniform(-0.25, 0.25), rng.uniform(-0.25, 0.25), 0)), rng, 16)
+    # each tree its own character: a slim or a broad crown, an upright or a leaning trunk, gaps in the boughs
+    wide = rng.uniform(0.72, 1.3)
+    lean_r = rng.uniform(0.1, 0.25) if rng.random() < 0.7 else rng.uniform(0.45, 0.8)
+    lean_a = rng.uniform(0, 2 * math.pi)
+    path, radii = trunk_with_flare(b, H, r0, Vector((math.cos(lean_a) * lean_r, math.sin(lean_a) * lean_r, 0)), rng, 16)
+    gaps = rng.uniform(0.0, 0.18)
     # the live crown starts well above a walker's head: the lowest boughs sag, so their needles still clear ~2.7 m
     # (the smallest trees are placed at about this size); below it only bare dead twigs, as on forest spruces
     crown_base = rng.uniform(CROWN_BASE_MIN, CROWN_BASE_MAX)
@@ -410,7 +415,11 @@ def spruce2(seed):
     whorl = 0
     while z < H - 0.5:
         rel = (z - crown_base) / (H - crown_base)
-        L = 0.35 + 3.1 * (1 - rel) ** 1.1          # long boughs low down, short at the top: a narrow cone
+        L = (0.35 + 3.1 * (1 - rel) ** 1.1) * wide   # long boughs low down, short at the top: a narrow cone
+        if rel > 0.1 and rel < 0.85 and rng.random() < gaps:
+            z += rng.uniform(0.3, 0.4) * (1.0 - 0.35 * rel)   # a whorl lost to storm or shade: sky shows through
+            whorl += 1
+            continue
         n = rng.randint(5, 7) if rel < 0.85 else rng.randint(4, 5)
         a0 = rng.uniform(0, 2 * math.pi) + whorl * 0.7
         base = trunk_at(path, H, z)
@@ -604,7 +613,7 @@ def main():
         "jungle": [bark_material("M_JungleBark", "AlderBark"), card_material("M_JungleFoliage", "T_JungleLeafCard_D.png")],
         "palm": [bark_material("M_PalmBark", "PineBark"), card_material("M_PalmFoliage", "T_PalmFrondCard_D.png")],
     }
-    makers = {"spruce": ("SM_Spruce", spruce2, 3), "pine": ("SM_Pine", pine2, 2), "alder": ("SM_Alder", alder2, 2),
+    makers = {"spruce": ("SM_Spruce", spruce2, 6), "pine": ("SM_Pine", pine2, 4), "alder": ("SM_Alder", alder2, 4),
               "jungle": ("SM_Jungle", jungle, 2), "palm": ("SM_Palm", palm, 2)}
     import sys
     only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

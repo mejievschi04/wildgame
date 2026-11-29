@@ -1,6 +1,6 @@
 class_name Camps
 extends Node3D
-## Builds small field camps and the six clan settlements. City populations stream near the player.
+## Builds small field camps, the three clan settlements (Frosttusk, Skyrang, Bloodleaf) and the Ruins of Arun. City populations stream near the player.
 
 const Layout := preload("res://world/settlement_layout.gd")
 const Geography := preload("res://world/world_layout.gd")
@@ -12,8 +12,10 @@ static var REGIONAL_BASES := {
 		"supplies": {"hide": 4, "meat_dried": 3, "bandage": 2}},
 	"varkai": {"camp": Geography.data.red, "level": 5, "wall_radius": 15.0,
 		"supplies": {"hide": 4, "arrow": 12, "bandage": 3}},
-	"aruun": {"camp": Geography.data.aruun, "level": 5, "wall_radius": 0.0,
-		"supplies": {"hide": 3, "flint": 6, "bandage": 2}},
+}
+## Settlements nobody lives in any more: their architecture only (the Ruins of Arun in their sandy basin, C3).
+static var RUINS := {
+	"aruun": {"camp": Geography.data.aruun},
 }
 const GUARD_LOAD_RADIUS := 145.0
 const GUARD_UNLOAD_RADIUS := 210.0
@@ -26,6 +28,13 @@ var _regional_guards: Dictionary = {}  # base id -> Array[HumanNPC]
 var _regional_states: Dictionary = {}  # guard id -> saved health/death while inactive
 var _stream_t := 0.0
 var _city_posts: Dictionary = {}
+
+
+## Every built settlement, lived in or ruined (id -> def with "camp"): the ground they stand on is kept clear.
+static func settlements() -> Dictionary:
+	var out := REGIONAL_BASES.duplicate()
+	out.merge(RUINS)
+	return out
 
 
 static func site(faction_def: Dictionary) -> Vector2:
@@ -61,6 +70,11 @@ func build_structures() -> void:
 		city.name = id.capitalize()
 		add_child(city)
 		_city_posts[id] = Layout.build(world, city, id, site(def), float(def.wall_radius))
+	for id: String in RUINS:
+		var ruin := Node3D.new()
+		ruin.name = id.capitalize()
+		add_child(ruin)
+		Layout.build(world, ruin, id, site(RUINS[id]), 0.0)
 	build_city_services()
 	build_player_camp()
 
@@ -267,11 +281,11 @@ func _tower_guard(tower: Node3D, id: String, faction: StringName) -> HumanNPC:
 func _spawn_regional_guards(base_id: String, c: Vector2, level: int) -> void:
 	var guards: Array[HumanNPC] = []
 	var center := world.ground_point(c.x, c.y)
-	var faction := &"varkai" if base_id == "aruun" else StringName(base_id)
+	var faction := StringName(base_id)
 	var variants: Array = factions.def_of(faction).variants
 	var patrols: Array[Vector2] = _city_posts[base_id]
 	var guard_count := level + 1 + patrols.size()
-	var workers := 0 if base_id == "aruun" else patrols.size()
+	var workers := patrols.size()
 	var radius := Layout.radius(base_id)
 	var g := _make_group("base_%s" % base_id, faction, c, level + 1)
 	g.guards = true

@@ -1,0 +1,161 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "SM_Nettle_02"
+  }
+ ],
+ "materials": [
+  {
+   "alphaMode": "MASK",
+   "doubleSided": true,
+   "name": "nettle_plant",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Plane.021",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/jpeg",
+   "name": "nettle_plant_nor_gl_1k",
+   "uri": "textures/nettle_plant_nor_gl_1k.jpg"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "nettle_plant_diff_1k",
+   "uri": "textures/nettle_plant_diff_1k.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "nettle_plant_arm_1k",
+   "uri": "textures/nettle_plant_arm_1k.png"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1174,
+   "max": [
+    0.03274136781692505,
+    0.10452838242053986,
+    0.03308241814374924
+   ],
+   "min": [
+    -0.032741427421569824,
+    0,
+    -0.03308241814374924
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1174,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1174,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 4497,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 14088,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 14088,
+   "byteOffset": 14088,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 9392,
+   "byteOffset": 28176,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 8994,
+   "byteOffset": 37568,
+   "target": 34963
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 46564,
+   "uri": "SM_Nettle_02.bin"
+  }
+ ]
+}

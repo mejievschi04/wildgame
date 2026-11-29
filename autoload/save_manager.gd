@@ -1,7 +1,8 @@
 extends Node
 ## Versioned JSON save slots in user://saves/. Gameplay code builds/consumes the dictionaries.
 
-const SAVE_VERSION := 1
+## 2: the C3 world (new map, settlements and regions): saves from the old world can't be loaded into it.
+const SAVE_VERSION := 2
 ## Overridden by the test runner so tests never touch real player saves.
 var save_dir := "user://saves"
 const SLOTS := ["autosave", "slot1", "slot2", "slot3"]
@@ -92,6 +93,9 @@ func _migrate(d: Dictionary) -> Dictionary:
 	if v > SAVE_VERSION:
 		push_error("SaveManager: save version %d is newer than supported %d" % [v, SAVE_VERSION])
 		return {}
-	# v0 → v1: no structural changes yet; future migrations go here step by step.
+	if v < 2:
+		push_warning("SaveManager: this save was made on the old world map and can't be loaded")
+		return {}
+	# future migrations go here step by step.
 	d["version"] = SAVE_VERSION
 	return d

@@ -272,14 +272,15 @@ func _draw_camps() -> void:
 func _draw_key_places() -> void:
 	var camp := ForestWorld.SPAWN
 	_place_label(_world_to_screen(camp.x, camp.y), "Tabăra ta", Color("b88c2d"), "camp")
+	# the three rival tribes of the C3 world (faction ids kept from the old map) and the Ruins of Arun
 	var entries := {
-		"kharum": ["Tribul Stâncii", Color("813f31")],
-		"north": ["Tribul Nordului", Color("224a73")],
-		"varkai": ["Tribul Roșu", Color("a34323")],
-		"aruun": ["Ruinele orașului Arun", Color("90765b")],
+		"north": ["Clanul Frosttusk", Color("224a73")],
+		"kharum": ["Clanul Skyrang", Color("813f31")],
+		"varkai": ["Clanul Bloodleaf", Color("a34323")],
+		"aruun": ["Ruinele Arun", Color("90765b")],
 	}
 	for id: String in entries:
-		var site := Camps.site(Camps.REGIONAL_BASES[id])
+		var site := Camps.site(Camps.REGIONAL_BASES[id] if Camps.REGIONAL_BASES.has(id) else Camps.RUINS[id])
 		_place_label(_world_to_screen(site.x, site.y), entries[id][0], entries[id][1], id)
 
 

@@ -65,7 +65,7 @@ func test_regional_bases_have_distinct_defenses_and_stream_guards() -> void:
 	var s: GameSession = await _boot()
 	var w := s.world
 	var camps := w.camps
-	eq(Camps.REGIONAL_BASES.size(), 4, "the occupied ruins and three rival settlements")
+	eq(Camps.REGIONAL_BASES.size(), 3, "the three rival clans of the C3 world (Frosttusk, Skyrang, Bloodleaf)")
 	var guard_counts := []
 	var warning_times := []
 	for id: String in Camps.REGIONAL_BASES:
@@ -87,13 +87,9 @@ func test_regional_bases_have_distinct_defenses_and_stream_guards() -> void:
 		check(city.find_children("*", "StaticBody3D", true, false).size() >= 8, "%s has enterable buildings" % id)
 		check(city.has_node("LookoutTower") and city.find_child("GatheringShelter", true, false) != null,
 			"%s has its main shelter and lookout tower" % id)
-		var owner := &"varkai" if id == "aruun" else StringName(id)
-		check(guards.all(func(n: HumanNPC) -> bool: return n.faction == owner), "%s uses its current occupant" % id)
-		if id == "aruun":
-			check(city.has_node("SacredHearth") and city.has_node("OccupiedQuarter"), "Aruun preserves the hearth and has an occupied quarter")
-			eq(w.factions.stance(owner), &"hostile", "occupying Varkai start hostile")
-		else:
-			check(guards.any(func(n: HumanNPC) -> bool: return not n.armed), "%s has residents as well as guards" % id)
+		var owner := StringName(id)
+		check(guards.all(func(n: HumanNPC) -> bool: return n.faction == owner), "%s is guarded by its own clan" % id)
+		check(guards.any(func(n: HumanNPC) -> bool: return not n.armed), "%s has residents as well as guards" % id)
 		if id == "varkai":
 			var first: HumanNPC = guards[0]
 			first.die(false)
@@ -103,10 +99,17 @@ func test_regional_bases_have_distinct_defenses_and_stream_guards() -> void:
 			camps._stream_regional_guards(center)
 			check((camps.npcs[first.npc_id] as HumanNPC).is_dead(), "guard stays dead after streaming")
 		camps._stream_regional_guards(Vector3.ZERO)
-	eq(guard_counts, [8, 9, 11, 11], "garrisons cover the keep, districts and tower")
-	eq(warning_times, [6.0, 4.0, 2.0, 2.0], "higher difficulty gives a shorter warning")
+	eq(guard_counts, [8, 9, 11], "garrisons cover the keep, districts and tower")
+	eq(warning_times, [6.0, 4.0, 2.0], "higher difficulty gives a shorter warning")
 	eq(w.get_piece("base_varkai_wall2").piece_id, &"palisade", "strongest base uses a palisade")
-	check(w.get_piece("base_aruun_wall2") == null, "the ruins have breachable outer defenses")
+	# the Ruins of Arun: empty, no fire, no stores, no guards; their architecture all ruins
+	var ruins: Node = camps.get_node("Aruun")
+	check(ruins.has_node("SacredHearth") and ruins.has_node("Streets"), "the Ruins of Arun keep their old hearth and streets")
+	check(not ruins.has_node("LookoutTower"), "nobody keeps a lookout over the ruins")
+	check(w.structures_root.get_node_or_null("base_aruun_fire") == null, "no fire burns in the ruins")
+	check(ruins.find_children("Smoke", "", true, false).is_empty(), "no hearth smoke rises from the ruins")
+	camps._stream_regional_guards(w.ground_point(Camps.site(Camps.RUINS["aruun"]).x, Camps.site(Camps.RUINS["aruun"]).y))
+	check(not camps._regional_guards.has("aruun"), "no guards in the ruins")
 	await _teardown(s)
 
 
@@ -120,13 +123,13 @@ func test_regional_bases_migrate_old_saves_without_resetting_new_ones() -> void:
 		return not str(row.id).begins_with("base_") and not str(row.id).begins_with("city_"))
 	w.apply_save(old)
 	check(w.get_piece("base_kharum_cache") != null, "older saves gain regional bases")
-	check(w.get_piece("city_aruun_workshops_store") != null, "older saves gain the city's workshop")
+	check(w.get_piece("city_varkai_workers_quarter_store") != null, "older saves gain the city's workshop")
 	var state := w.collect_save()
 	state.structures = (state.structures as Array).filter(func(row: Dictionary) -> bool:
-		return str(row.id) not in ["base_kharum_cache", "city_aruun_workshops_store"])
+		return str(row.id) not in ["base_kharum_cache", "city_varkai_workers_quarter_store"])
 	w.apply_save(state)
 	check(w.get_piece("base_kharum_cache") == null, "a removed cache stays removed after loading")
-	check(w.get_piece("city_aruun_workshops_store") == null, "a removed city store stays removed after loading")
+	check(w.get_piece("city_varkai_workers_quarter_store") == null, "a removed city store stays removed after loading")
 	await _teardown(s)
 
 

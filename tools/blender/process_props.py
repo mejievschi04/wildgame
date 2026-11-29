@@ -24,6 +24,17 @@ ASSETS = [
     ("shrub_03", "SM_Shrub03_{i}", "each", 2500, 1.0, "plants"),
     ("shrub_04", "SM_Shrub04_01", "merge", 6000, 1.0, "plants"),
     ("grass_medium_01", "SM_Grass_{i}", "each", 500, 1.0, "plants"),
+    # forest understory (CC0, Poly Haven): bushes, nettles, flowering ground cover, saplings, roots, a fallen trunk
+    ("shrub_01", "SM_Shrub01_{i}", "each", 3000, 1.0, "plants"),
+    ("shrub_02", "SM_Shrub02_{i}", "each", 3000, 1.0, "plants"),
+    ("nettle_plant", "SM_Nettle_{i}", "each", 1500, 1.0, "plants"),
+    ("periwinkle_plant", "SM_Periwinkle_{i}", "each", 1500, 1.0, "plants"),
+    ("celandine_01", "SM_Celandine_{i}", "each", 1500, 1.0, "plants"),
+    ("weed_plant_02", "SM_Weed_{i}", "each", 1200, 1.0, "plants"),
+    ("fir_sapling_medium", "SM_FirSaplingM_{i}", "each", 4000, 1.0, "plants"),
+    ("pine_sapling_medium", "SM_PineSaplingM_{i}", "each", 4000, 1.0, "plants"),
+    ("root_cluster_01", "SM_Roots_{i}", "each", 3000, 1.0, "ground"),
+    ("dead_tree_trunk_02", "SM_DeadTrunk_02", "merge", 5000, 1.0, "trees"),
     ("wicker_basket_01", "SM_WickerBasket_01", "merge", 4000, 1.0, "props"),
     ("stone_fire_pit", "SM_StoneFirePit_01", "merge", 4000, 1.0, "props"),
 ]

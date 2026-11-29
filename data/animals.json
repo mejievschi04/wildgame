@@ -7,7 +7,7 @@
 		"radius": 0.35, "height": 1.5, "length": 1.4,
 		"loot": {"meat_raw": 6, "hide": 2, "bone": 3}, "group": [6, 8], "max": 8, "track": "hoof",
 		"spawn_min": 55, "spawn_max": 95,
-		"habitat": ["aruun","tavren","meyra","kharum","ossara"], "min_wild": 0, "respawn_h": 2, "jungle": true, "tundra": false
+		"habitat": ["ossara","tavren","meyra","swamp","kharum","aruun"], "min_wild": 0, "respawn_h": 2, "jungle": true, "tundra": false
 	},
 	"megaloceros": {
 		"model": "res://assets/models/animals/SK_Megaloceros_Textured.glb", "diet": "prey", "health": 220, "skull": 24,
@@ -18,7 +18,7 @@
 		"radius": 0.45, "height": 2.4, "length": 2.0,
 		"loot": {"meat_raw": 14, "hide": 4, "bone": 6}, "group": [4, 6], "max": 6, "track": "hoof", "track_scale": 1.4,
 		"spawn_min": 60, "spawn_max": 110,
-		"habitat": ["meyra","ossara","aruun","tavren"], "min_wild": 350, "respawn_h": 8, "jungle": true, "tundra": false
+		"habitat": ["meyra","ossara","tavren","swamp","steppe"], "min_wild": 350, "respawn_h": 8, "jungle": true, "tundra": false
 	},
 	"wolf": {
 		"model": "res://assets/models/animals/SK_Wolf_Textured.glb", "diet": "predator", "health": 70, "skull": 14,
@@ -36,7 +36,7 @@
 		"give_up": 22.0, "flee_health": 0.4, "fire_fear": 7.0, "max_prey_health": 160,
 		"loot": {"meat_raw": 3, "hide": 1, "bone": 2}, "group": [2, 3], "max": 3, "track": "paw",
 		"spawn_min": 48, "spawn_max": 90,
-		"habitat": ["ossara","aruun","tavren","kharum","varkai","tundra"], "min_wild": 130, "respawn_h": 24, "jungle": false, "tundra": true
+		"habitat": ["ossara","tavren","kharum","tundra","steppe","aruun"], "min_wild": 130, "respawn_h": 24, "jungle": false, "tundra": true
 	},
 	"lion": {
 		"model": "res://assets/models/animals/SK_Lion_Textured.glb", "diet": "predator", "territory": 10.0, "max_prey_health": 250,
@@ -48,7 +48,7 @@
 		"give_up": 15.0, "flee_health": 0.35, "fire_fear": 7.0,
 		"loot": {"meat_raw": 10, "hide": 3, "bone": 5}, "group": [1, 2], "max": 2, "track": "paw", "track_scale": 1.7,
 		"spawn_min": 70, "spawn_max": 110,
-		"habitat": ["ossara","kharum"], "min_wild": 260, "respawn_h": 48, "jungle": true, "tundra": false
+		"habitat": ["canyon"], "min_wild": 260, "respawn_h": 48, "jungle": true, "tundra": false
 	},
 	"smilodon": {
 		"model": "res://assets/models/animals/SK_Smilodon.glb", "diet": "predator", "territory": 10.0, "max_prey_health": 250,
@@ -60,7 +60,7 @@
 		"give_up": 15.0, "flee_health": 0.35, "fire_fear": 7.0,
 		"loot": {"meat_raw": 10, "hide": 3, "bone": 5}, "group": [1, 1], "max": 1, "track": "paw", "track_scale": 1.7,
 		"spawn_min": 80, "spawn_max": 120,
-		"habitat": ["ossara","kharum"], "min_wild": 300, "respawn_h": 48, "jungle": true, "tundra": false
+		"habitat": ["canyon","kharum"], "min_wild": 300, "respawn_h": 48, "jungle": true, "tundra": false
 	},
 	"bear": {
 		"model": "res://assets/models/animals/SK_Bear_Textured.glb", "diet": "predator", "hunts": false, "territory": 14.0,
@@ -72,7 +72,7 @@
 		"give_up": 14.0, "flee_health": 0.3, "fire_fear": 6.0,
 		"loot": {"meat_raw": 14, "hide": 4, "bone": 6}, "group": [1, 1], "max": 1, "track": "paw", "track_scale": 1.9,
 		"spawn_min": 60, "spawn_max": 110,
-		"habitat": ["ossara","tavren","kharum","varkai"], "min_wild": 200, "respawn_h": 48, "jungle": false, "tundra": true
+		"habitat": ["tavren","kharum","tundra","swamp"], "min_wild": 200, "respawn_h": 48, "jungle": false, "tundra": true
 	},
 	"rhino": {
 		"model": "res://assets/models/animals/SK_Rhino_Textured.glb", "diet": "defensive", "health": 600, "skull": 55,
@@ -84,7 +84,7 @@
 		"charge_range": 12.0, "give_up": 8.0, "flee_health": 0.2, "fire_fear": 7.0,
 		"loot": {"meat_raw": 24, "hide": 6, "bone": 8}, "group": [3, 5], "max": 5, "track": "pad", "track_scale": 1.6,
 		"spawn_min": 70, "spawn_max": 110,
-		"habitat": ["tundra","varkai","ossara"], "min_wild": 240, "respawn_h": 24, "jungle": false, "tundra": true
+		"habitat": ["steppe","ilmar"], "min_wild": 240, "respawn_h": 24, "jungle": false, "tundra": true
 	},
 	"bison": {
 		"model": "res://assets/models/animals/SK_Bison_Textured.glb", "diet": "defensive", "health": 380, "skull": 38,
@@ -96,7 +96,7 @@
 		"charge_range": 6.0, "give_up": 7.0, "flee_health": 0.3, "fire_fear": 7.0,
 		"loot": {"meat_raw": 18, "hide": 5, "bone": 7}, "group": [6, 8], "max": 8, "track": "hoof", "track_scale": 1.5,
 		"spawn_min": 55, "spawn_max": 100,
-		"habitat": ["ossara","varkai","tundra"], "min_wild": 150, "respawn_h": 12, "jungle": false, "tundra": true
+		"habitat": ["steppe","ossara"], "min_wild": 150, "respawn_h": 12, "jungle": false, "tundra": true
 	},
 	"mammoth": {
 		"model": "res://assets/models/animals/SK_Mammoth_Textured.glb", "diet": "defensive", "health": 900, "skull": 80,
@@ -114,6 +114,6 @@
 		"charge_range": 9.0, "give_up": 9.0, "flee_health": 0.2, "fire_fear": 8.0,
 		"loot": {"meat_raw": 40, "hide": 8, "bone": 14}, "group": [5, 7], "max": 7, "track": "pad", "track_scale": 3.2,
 		"spawn_min": 80, "spawn_max": 130,
-		"habitat": ["tundra","varkai"], "min_wild": 700, "respawn_h": 24, "jungle": false, "tundra": true
+		"habitat": ["steppe","tundra","sakhal"], "min_wild": 700, "respawn_h": 24, "jungle": false, "tundra": true
 	}
 }

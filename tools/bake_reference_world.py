@@ -122,9 +122,19 @@ def relief(x, z):
     lowland_wide = smoothstep(.4, .7, c["lowland_wide"]) * (1 - snowy)
     mountain = np.maximum(smoothstep(.3, .58, c["range"]) * (1 - .85*redw) * (1 - lowland), rim)
     core = smoothstep(.4, .8, c["core"]) * (1 - .85*redw) * (1 - lowland)
-    uplift = np.maximum(smoothstep(.28, .55, c["wide"]) * (1 - lowland_wide), rim) * (45 + 110*snowy)
+    uplift = np.maximum(smoothstep(.3, .9, c["wide"]) * (1 - lowland_wide), rim) * (45 + 110*snowy)
     plateau = snowy * 150.0                                    # the snowy alpine plateau stands high
-    peaks = (mountain*.55 + core*.45) * (250 + 230*snowy) * (.12 + .9*crest + .35*fine)
+    # a massif: one broad mass rising out of long, concave foot slopes (where the forest climbs), steepening toward
+    # its crest; the jagged ridges and spires only on its upper part (the old peaks rose like spikes from the plain)
+    # the mass follows a wider mask than the painted rock, so its foot slopes run out over a few hundred metres;
+    # ordinary ranges stay ~130 m high (a range 600 m across can't be 350 m high without walls), the snowy plateau
+    # and the rim keep their height
+    soft = smoothstep(.2, .95, .3*c["range"] + .3*c["wide"] + .4*c["range_xl"]) * (1 - .85*redw) \
+        * (1 - smoothstep(.45, .8, c["lowland_xl"]) * (1 - snowy))
+    dome = np.clip(np.maximum(soft, rim), 0, 1)
+    massif = dome ** 1.5 * (120 + 300*snowy + 160*rim)
+    spires = dome ** 2.2 * (.5*crest + .3*fine + .2*crest*fine) * (70 + 160*snowy + 80*rim)
+    peaks = massif + spires
     # mesas: flat tops in steps, cut by gullies (badlands, canyon corridor)
     t4 = (fbm(Noise(212), x/420, z/420, 3) + .5) * 4.0 + fbm(Noise(213), x/90, z/90, 2) * .35
     step = (np.floor(t4) + smoothstep(.62, 1.0, t4 - np.floor(t4))) / 4.0   # terraces with sloping risers
@@ -143,6 +153,41 @@ def relief(x, z):
     swamp = smoothstep(.3, .7, c["swamp"]) * (1 - mountain)
     h = h + swamp * ((1.2 + 2.2*rolling + 1.2*detail) - h)
     return h
+
+
+def erode(h, cell, seed=31):
+    """Gullies and spurs on the mountain slopes (an erosion filter: stripes that run downhill, the way water cuts a
+    slope). Per octave every point sums cosine stripes from the jittered points of a grid around it, each stripe
+    turned to run along the local downhill direction and faded with distance; the result deepens the slope's
+    valleys and sharpens the spurs between them, as much as the slope is steep. Coarse grid `h`, `cell` m apart."""
+    rng = np.random.default_rng(seed)
+    n = h.shape[0]
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
+    total = np.zeros_like(h)
+    for spacing, amp in ((34.0, 28.0), (16.0, 11.0), (7.0, 4.0)):    # grid spacing in cells, depth in metres
+        gz, gx = np.gradient(h + total, cell)
+        mag = np.sqrt(gx * gx + gz * gz)
+        sx, sz = gx / np.maximum(mag, 1e-4), gz / np.maximum(mag, 1e-4)
+        steep = np.clip((mag - 0.12) / 0.5, 0, 1)            # flat ground keeps its shape
+        gi, gj = np.floor(xx / spacing), np.floor(yy / spacing)
+        acc = np.zeros_like(h)
+        wsum = np.zeros_like(h)
+        jitter = rng.random((64, 64, 2)).astype(np.float32)
+        freq = 2.0 * np.pi / spacing * 1.15
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                ci, cj = gi + di, gj + dj
+                jx = jitter[(ci.astype(int)) % 64, (cj.astype(int)) % 64, 0]
+                jz = jitter[(ci.astype(int)) % 64, (cj.astype(int)) % 64, 1]
+                px, pz = (ci + jx) * spacing, (cj + jz) * spacing
+                dx, dz = xx - px, yy - pz
+                along_perp = dx * -sz + dz * sx              # across the slope: the stripes run downhill
+                w = np.exp(-(dx * dx + dz * dz) / (spacing * spacing) * 1.6)
+                acc += np.cos(along_perp * freq) * w
+                wsum += w
+        g = acc / np.maximum(wsum, 1e-4)                     # -1..1: valleys negative, spurs positive
+        total += g * amp * steep
+    return h + total
 
 
 def river_band(x, z, river):
@@ -200,14 +245,29 @@ def flatten_sites(h, x, z, sample):
 
 
 def bake_streams(h, axis):
-    courses = [] if LAYOUT.get("version", 2) >= 3 else [
-        ("western_run", [(-3100,-780),(-2900,-620),(-2610,-470),(-2250,-350),(-1710,-220),(-1120,-120)],
-         LAYOUT["rivers"][2], .55),
-        ("red_hills_brook", [(2800,760),(2480,660),(2110,500),(1700,370),(1290,255),(620,140)],
-         LAYOUT["rivers"][0], .40),
-        ("coastal_brook", [(-3250,610),(-3080,780),(-2920,1050),(-2680,1240),(-2250,1400)],
-         LAYOUT["rivers"][0], .25),
-    ]
+    if LAYOUT.get("version", 2) >= 3:
+        # C3: brooks off the hills into the rivers (the last point is moved onto the river)
+        R = LAYOUT["rivers"]
+        courses = [
+            # down from the western hills, past the player's camp (~150 m north of it) into the valley's river
+            ("valley_brook", [(-3650,-1250),(-3520,-1080),(-3390,-930),(-3250,-820),(-3110,-770),(-2980,-760)],
+             R[1], .45),
+            # off the Stone Spine's western foot into the same river
+            ("spine_brook", [(-2480,-430),(-2620,-330),(-2760,-240),(-2900,-170),(-3040,-150)], R[1], .35),
+            # from the steppe's north-eastern hills into the steppe river
+            ("steppe_brook", [(3550,-1750),(3420,-1560),(3280,-1380),(3100,-1180),(2880,-1000)], R[2], .40),
+            # through the jungle basin into its river
+            ("jungle_brook", [(3550,1450),(3380,1620),(3150,1780),(2900,1900),(2600,2000)], R[2], .45),
+        ]
+    else:
+        courses = [
+            ("western_run", [(-3100,-780),(-2900,-620),(-2610,-470),(-2250,-350),(-1710,-220),(-1120,-120)],
+             LAYOUT["rivers"][2], .55),
+            ("red_hills_brook", [(2800,760),(2480,660),(2110,500),(1700,370),(1290,255),(620,140)],
+             LAYOUT["rivers"][0], .40),
+            ("coastal_brook", [(-3250,610),(-3080,780),(-2920,1050),(-2680,1240),(-2250,1400)],
+             LAYOUT["rivers"][0], .25),
+        ]
     mask = np.zeros_like(h)
     streams = []
     for name, course, parent, width in courses:
@@ -223,6 +283,13 @@ def bake_streams(h, axis):
     (OUT / "streams.json").write_text(json.dumps({"streams":streams}, separators=(",", ":")))
     channels = np.zeros((COARSE,COARSE,4), np.uint8)
     channels[...,0] = (mask[::2,::2]*255).astype(np.uint8)
+    # G gullies (the ground lies below its surroundings), B ridges and spurs (above): the slope's form for the shader
+    # (darker, scree- and snow-filled gullies; pale, wind-scoured crests), from the eroded relief ~25 m around
+    coarse = h[::2, ::2].astype(np.float32)
+    around = concept_relief.soft_blur(coarse, 9)
+    lap = concept_relief.soft_blur(around - concept_relief.soft_blur(coarse, 2), 2)
+    channels[...,1] = (np.clip(lap / 16.0, 0, 1) * 255).astype(np.uint8)
+    channels[...,2] = (np.clip(-lap / 16.0, 0, 1) * 255).astype(np.uint8)
     channels[...,3] = 255
     write_png(OUT / "masks.png", channels)
 
@@ -327,7 +394,11 @@ def main():
                                                separators=(",", ":")))
     axis = np.linspace(-HALF, HALF, COARSE, dtype=np.float32)
     x, z = np.meshgrid(axis, axis)
-    h = gen_terrain.upsample2(relief(x, z).astype(np.float32))
+    coarse = relief(x, z).astype(np.float32)
+    cell0 = float(axis[1] - axis[0])
+    mountains = smoothstep(40.0, 120.0, coarse)                # gullies on the ranges, not on the plains
+    coarse = coarse + (erode(coarse, cell0) - coarse) * mountains
+    h = gen_terrain.upsample2(coarse)
     size = h.shape[0]
     axis = np.linspace(-HALF, HALF, size, dtype=np.float32)
     cell = float(axis[1]-axis[0])

@@ -17,14 +17,15 @@ const END_FADE := 140.0
 const IMPOSTOR_PX := 512
 const CACHE_DIR := "res://assets/textures/impostors"
 const PLACEMENT_CACHE := "user://world_layout_far_forest.bin"
-const VERSION := 5  # bump when the placement rules change
+const VERSION := 10  # bump when the placement rules change
 const SPAWN_CLEAR := 135.0
 const SPECIES := [&"spruce", &"pine", &"alder", &"jungle", &"palm"]
 ## region -> [species, trees per m²] (as Vegetation._chunk)
 const REGION_TREES := {
 	&"tavren": [&"spruce", 0.011], &"meyra": [&"alder", 0.0052], &"kharum": [&"spruce", 0.0042],
-	&"varkai": [&"pine", 0.0034], &"ossara": [&"pine", 0.0011], &"tundra": [&"pine", 0.00065], &"aruun": [&"alder", 0.0042],
-	&"sakhal": [&"spruce", 0.009], &"ilmar": [&"spruce", 0.0018],
+	&"varkai": [&"pine", 0.0060], &"ossara": [&"pine", 0.0011], &"tundra": [&"pine", 0.00065], &"aruun": [&"alder", 0.0012],
+	&"sakhal": [&"spruce", 0.004], &"ilmar": [&"pine", 0.0006], &"steppe": [&"alder", 0.0007],
+	&"canyon": [&"pine", 0.0012], &"swamp": [&"alder", 0.006],
 }
 
 var world: ForestWorld
@@ -154,13 +155,15 @@ func _compute_band(band: int, mask: Image) -> void:
 			var tn := ForestWorld.tundra_at(px, pz)
 			var dens := lerpf(float(row[1]), 0.009, jg) * (1.0 - 0.85 * tn)
 			var p := dens * STEP * STEP * (0.3 + maxf(forest, jg)) * (0.12 + 7.0 * g * g)
+			var hm := world.height_at(px, pz)
+			p = maxf(p, 0.0045 * STEP * STEP * 2.2 * ForestWorld.montane_at(px, pz, hm))   # forest up the mountain flanks
 			if rng.randf() > p:
 				continue
 			if Vector2(px, pz).distance_to(ForestWorld.SPAWN) < SPAWN_CLEAR or world.water_distance(px, pz) < 20.0 \
 					or world.in_cave_cut(px, pz, 6.0) or world.in_settlement(px, pz):
 				continue
 			var h := world.height_at(px, pz)
-			if ForestWorld.on_volcanic_rock(px, pz) or h < 1.5 or h > 135.0 or world.normal_at(px, pz).y < 0.72:
+			if ForestWorld.on_volcanic_rock(px, pz) or h < 1.5 or h > ForestWorld.treeline(px, pz) or world.normal_at(px, pz).y < (0.58 if h > 35.0 else 0.72):
 				continue
 			var sp: StringName = row[0]
 			var climate := 1.0

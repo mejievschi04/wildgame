@@ -160,8 +160,7 @@ func test_hungry_predator_comes_to_a_carcass() -> void:
 func test_climate_habitats_and_temperature() -> void:
 	var s: GameSession = await _boot()
 	var w := s.world
-	var south := Vector2(2250.0, 3200.0)
-	var north: Vector2 = ForestWorld.REGIONS[&"tundra"]
+	var plateau: Vector2 = ForestWorld.REGIONS[&"sakhal"]   # the snowy alpine plateau (Frosttusk)
 	var lion_at: Array = Wildlife.range_table()["lion"][0]["at"]
 	var bison_at: Array = Wildlife.range_table()["bison"][0]["at"]
 	var lion := Vector2(float(lion_at[0]), float(lion_at[1]))
@@ -170,12 +169,13 @@ func test_climate_habitats_and_temperature() -> void:
 	check(w.wildlife.habitat_ok(&"lion", lion.x, lion.y), "cave lions live on their jungle ground")
 	check(not w.wildlife.habitat_ok(&"mammoth", lion.x, lion.y), "no mammoths in the jungle")
 	check(not w.wildlife.habitat_ok(&"bison", lion.x, lion.y), "no bison in the jungle")
-	check(ForestWorld.cold_at(bison.x, bison.y) > 0.5, "the bison ground is cold country")
-	check(w.wildlife.habitat_ok(&"bison", bison.x, bison.y), "bison keep to their cold steppe")
-	check(not w.wildlife.habitat_ok(&"lion", bison.x, bison.y), "no cave lions on the cold steppe")
-	var mid := w.ambient_temperature_at(w.ground_point(0, 0))
-	check(w.ambient_temperature_at(w.ground_point(south.x, south.y)) > mid + 6.0, "the jungle is warm")
-	check(w.ambient_temperature_at(w.ground_point(north.x, north.y)) < mid - 9.0, "the tundra is cold")
+	check(ForestWorld.steppe_at(bison.x, bison.y) > 0.5, "the bison ground is the eastern steppe")
+	check(w.wildlife.habitat_ok(&"bison", bison.x, bison.y), "bison keep to their steppe")
+	check(not w.wildlife.habitat_ok(&"lion", bison.x, bison.y), "no cave lions out on the steppe")
+	check(ForestWorld.cold_at(plateau.x, plateau.y) > 0.5, "the snowy plateau is cold country")
+	var mid := w.ambient_temperature_at(w.ground_point(ForestWorld.SPAWN.x, ForestWorld.SPAWN.y))
+	check(w.ambient_temperature_at(w.ground_point(lion.x, lion.y)) > mid + 6.0, "the jungle is warm")
+	check(w.ambient_temperature_at(w.ground_point(plateau.x, plateau.y)) < mid - 9.0, "the snowy plateau is cold")
 	await _teardown(s)
 
 

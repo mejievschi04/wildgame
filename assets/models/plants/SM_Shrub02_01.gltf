@@ -1,0 +1,161 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "SM_Shrub02_01"
+  }
+ ],
+ "materials": [
+  {
+   "alphaMode": "MASK",
+   "doubleSided": true,
+   "name": "shrub_02",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Plane.024",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/jpeg",
+   "name": "shrub_02_nor_gl_1k",
+   "uri": "textures/shrub_02_nor_gl_1k.jpg"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "shrub_02_diff_1k",
+   "uri": "textures/shrub_02_diff_1k.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "shrub_02_arm_1k",
+   "uri": "textures/shrub_02_arm_1k.png"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2984,
+   "max": [
+    0.6560027003288269,
+    1.6887917518615723,
+    0.8185514211654663
+   ],
+   "min": [
+    -0.6560026407241821,
+    0,
+    -0.8185514211654663
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2984,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2984,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 8997,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 35808,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 35808,
+   "byteOffset": 35808,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 23872,
+   "byteOffset": 71616,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 17994,
+   "byteOffset": 95488,
+   "target": 34963
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 113484,
+   "uri": "SM_Shrub02_01.bin"
+  }
+ ]
+}

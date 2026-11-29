@@ -149,8 +149,16 @@ func test_buck_clear_regrow_and_save() -> void:
 func test_player_swing_resolves_at_impact() -> void:
 	var s: GameSession = await _boot()
 	var p := s.player
-	var t: TreeNode = s.world.get_node_by_save_id("tree_pine_012")
-	p.global_position = t.global_position + Vector3(1.2, 0.2, 0)
+	# a tree with a straight trunk on level ground near the start (the swing aims at the node's axis)
+	var t: TreeNode = null
+	var best := INF
+	for n: TreeNode in tree.get_nodes_in_group("resource_node").filter(func(x: Node) -> bool: return x is TreeNode):
+		var tr := n._trunk_at(1.0)
+		var d := n.global_position.distance_to(p.global_position)
+		if Vector2(tr.x, tr.y).length() < 0.05 and s.world.normal_at(n.global_position.x, n.global_position.z).y > 0.97 and d < best:
+			best = d
+			t = n
+	p.global_position = t.global_position + Vector3(t._trunk_at(1.2).z + 0.9, 0.2, 0)   # an arm's length from the bark
 	p.look_at(Vector3(t.global_position.x, p.global_position.y, t.global_position.z))
 	p.head.rotation.x = -0.35
 	_axe(p)

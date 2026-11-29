@@ -73,8 +73,9 @@ static func _ground_cover(w: ForestWorld) -> PackedFloat32Array:
 					var p := Vector2(-ForestWorld.HALF + ix * cell, -ForestWorld.HALF + iz * cell)
 					var d := p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b))
 					dry[iz * row + ix] = minf(dry[iz * row + ix], smoothstep(3.0, 8.0, d))
-	for id: String in Camps.REGIONAL_BASES:
-		var center := Camps.site(Camps.REGIONAL_BASES[id])
+	var towns := Camps.settlements()
+	for id: String in towns:
+		var center := Camps.site(towns[id])
 		var radius := Camps.Layout.radius(id)
 		var lo := (center + Vector2.ONE * (ForestWorld.HALF - radius)) / cell
 		var hi := (center + Vector2.ONE * (ForestWorld.HALF + radius)) / cell

@@ -76,13 +76,13 @@ func _ready() -> void:
 	# Film-like grade (as in Far Cry Primal / The Forest): warm sunlit highlights, cool teal shadows, lush greens.
 	environment.adjustment_enabled = true
 	environment.adjustment_contrast = 1.1
-	environment.adjustment_saturation = 1.04  # 1.16 turned the meadows a toxic yellow-green
+	environment.adjustment_saturation = 1.08  # 1.16 turned the meadows a toxic yellow-green
 	environment.adjustment_color_correction = _grade_lut()
 	environment.volumetric_fog_enabled = true
 	environment.volumetric_fog_density = 0.006
 	environment.volumetric_fog_length = 140.0
-	environment.volumetric_fog_anisotropy = 0.72  # forward scatter: shafts of light through the canopy toward the sun
-	environment.volumetric_fog_ambient_inject = 0.12
+	environment.volumetric_fog_anisotropy = 0.82  # forward scatter: shafts of light through the canopy toward the sun
+	environment.volumetric_fog_ambient_inject = 0.25
 	environment.volumetric_fog_sky_affect = 0.0
 	environment.glow_enabled = true
 	environment.glow_intensity = 0.6
@@ -91,8 +91,8 @@ func _ready() -> void:
 	environment.fog_enabled = true
 	environment.fog_density = 0.006
 	environment.fog_sky_affect = 0.35
-	environment.fog_sun_scatter = 0.25  # the haze glows warm toward the sun
-	environment.fog_aerial_perspective = 0.8  # distant hills dissolve into the sky colour: layers of depth
+	environment.fog_sun_scatter = 0.55  # the haze glows warm toward the sun
+	environment.fog_aerial_perspective = 1.0  # distant hills dissolve into the sky colour: layers of depth
 	environment.fog_height = ForestWorld.WATER_LEVEL + 2.0
 	environment.fog_height_density = 0.0
 	var we := WorldEnvironment.new()
@@ -101,7 +101,7 @@ func _ready() -> void:
 
 	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
-	sun.shadow_blur = 1.2
+	sun.shadow_blur = 1.8   # soft, dappled canopy shade, not cut-out black
 	sun.directional_shadow_blend_splits = true
 	sun.light_angular_distance = 0.6
 	add_child(sun)
@@ -128,7 +128,8 @@ static func _grade_lut(n := 32) -> ImageTexture3D:
 				var lum := c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722
 				var shadow := clampf(1.0 - lum * 2.2, 0.0, 1.0)
 				var high := clampf((lum - 0.45) * 1.8, 0.0, 1.0)
-				c = Color(c.r - 0.025 * shadow + 0.035 * high, c.g + 0.008 * shadow + 0.012 * high, c.b + 0.03 * shadow - 0.045 * high)
+				# cool blue-teal shade, warm golden light: the split that makes RDR2's and Primal's light read as air
+				c = Color(c.r - 0.04 * shadow + 0.05 * high, c.g + 0.012 * shadow + 0.02 * high, c.b + 0.055 * shadow - 0.06 * high)
 				var greenness := clampf((c.g - maxf(c.r, c.b)) * 6.0, 0.0, 1.0)
 				if greenness > 0.0:
 					var h := c.h
@@ -292,16 +293,18 @@ func update_visuals() -> void:
 	sky_material.set_shader_parameter("cloud_shade", Color(0.52, 0.58, 0.68).lerp(Color(0.42, 0.45, 0.5), cloud))
 	# Overcast days lose the sun but gain sky light.
 	# (0.62 by day: under a dense spruce canopy the shade otherwise went near black)
-	environment.ambient_light_energy = lerpf(0.35, 0.8, day_k) * (1.0 + 0.4 * cloud)  # the blue sky lights the shade
+	environment.ambient_light_energy = lerpf(0.35, 1.0, day_k) * (1.0 + 0.4 * cloud)  # the blue sky lights the shade
 	# Distance takes the sky's blue (aerial perspective), warmer toward evening.
 	environment.fog_light_color = hor.lerp(day_top, 0.25 * day_k).darkened(0.05)
 	# day: a light haze that layers the distance (near trees crisp, far ridges paling into blue), still kilometres
-	environment.fog_density = lerpf(0.006, 0.00045, day_k) + fog_extra + cloud * 0.0015
-	environment.volumetric_fog_albedo = Color(1.0, 0.96, 0.9).lerp(hor, 0.4)
+	# denser than before: the second range is already paler than the first, the far one almost sky (depth layers)
+	environment.fog_density = lerpf(0.006, 0.0011, day_k) + 0.0012 * dusk_k * day_k + fog_extra + cloud * 0.0015
+	environment.volumetric_fog_albedo = Color(1.0, 0.93, 0.82).lerp(hor, 0.3)
 	# Shafts only while the sun is high. At a low angle the same pass walks every tree and is what stalls the evening.
-	var want_shafts := bool(Settings.quality().volfog) and elev > 0.4
+	var want_shafts := bool(Settings.quality().volfog) and elev > 0.3
 	environment.volumetric_fog_enabled = want_shafts
-	environment.volumetric_fog_density = 0.0035
+	# a visible haze in the air under the canopy: the sun cuts shafts through it (forward scattering)
+	environment.volumetric_fog_density = 0.009 + 0.006 * dusk_k
 	# Valley mist: thick in the early morning and at dusk, burnt off by midday.
 	var morning := clampf(1.0 - absf(time_hours - 6.5) / 3.0, 0.0, 1.0)
 	var evening := clampf(1.0 - absf(time_hours - 20.0) / 2.5, 0.0, 1.0)

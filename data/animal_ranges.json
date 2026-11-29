@@ -1,25 +1,25 @@
 {
 	"wolf": [
-		{"id": "ossara_woods", "at": [-2089, 946], "radius": 70, "name": "Lupi — pădurea de coastă"},
-		{"id": "aruun_pack", "at": [225, -520], "radius": 50, "name": "Lupi — lângă ruinele Arun"},
-		{"id": "tavren_pack", "at": [-785, -815], "radius": 70, "name": "Lupi — valea Tavren"}
+		{"id": "ossara_woods", "at": [-2600, -1700], "radius": 70, "name": "Lupi — marginea pădurii vechi"},
+		{"id": "aruun_pack", "at": [-2300, 2000], "radius": 50, "name": "Lupi — lângă ruinele Arun"},
+		{"id": "tavren_pack", "at": [-2200, -2900], "radius": 70, "name": "Lupi — pădurea veche"}
 	],
 	"bear": [
-		{"id": "kharum_cave", "at": [-1840, -2160], "radius": 40, "name": "Urs — peștera din Kharum"}
+		{"id": "kharum_cave", "at": [-2560, -760], "radius": 40, "name": "Urs — peștera din Stone Spine"}
 	],
 	"lion": [
-		{"id": "south_jungle", "at": [1600, 3500], "radius": 80, "name": "Lei — jungla de sud"}
+		{"id": "south_jungle", "at": [2700, 2900], "radius": 80, "name": "Lei — jungla de sud-est"}
 	],
 	"smilodon": [
-		{"id": "varkai_grotto", "at": [2503, 1414], "radius": 35, "name": "Smilodon — grota din Varkai"}
+		{"id": "varkai_grotto", "at": [1710, 1267], "radius": 35, "name": "Smilodon — grota de la marginea junglei"}
 	],
 	"rhino": [
-		{"id": "east_steppe", "at": [1937, -1585], "radius": 70, "name": "Rinoceri — stepa de est"}
+		{"id": "east_steppe", "at": [2300, -500], "radius": 70, "name": "Rinoceri — stepa de est"}
 	],
 	"bison": [
-		{"id": "cold_steppe", "at": [2540, -1920], "radius": 80, "name": "Bizoni — stepa rece"}
+		{"id": "cold_steppe", "at": [2700, -1100], "radius": 80, "name": "Bizoni — stepa de est"}
 	],
 	"mammoth": [
-		{"id": "mammoth_plain", "at": [2380, -2000], "radius": 90, "name": "Mamuți — câmpia de nord"}
+		{"id": "mammoth_plain", "at": [1850, -1600], "radius": 90, "name": "Mamuți — câmpia de sub platou"}
 	]
 }

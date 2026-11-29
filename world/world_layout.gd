@@ -3,7 +3,7 @@ extends RefCounted
 
 const PATH := "res://data/world_layout.json"
 const TERRAIN_DIR := "res://assets/terrain/world_layout/"
-const VERSION := 2
+const VERSION := 3
 
 static var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(PATH))
 

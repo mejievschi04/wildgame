@@ -10,8 +10,8 @@
 		"count": 3,
 		"armed": true,
 		"camp": [
-			-2418,
-			1632
+			-3220,
+			-560
 		],
 		"territory": 0,
 		"wants": {
@@ -39,8 +39,8 @@
 		"count": 4,
 		"armed": true,
 		"camp": [
-			-2592,
-			1498
+			-3353,
+			-742
 		],
 		"territory": 34,
 		"wants": {
@@ -90,8 +90,8 @@
 		"count": 3,
 		"armed": false,
 		"camp": [
-			-2545,
-			1648
+			-3306,
+			-592
 		],
 		"territory": 0,
 		"wants": {

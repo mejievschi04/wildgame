@@ -1,0 +1,160 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "SM_DeadTrunk_02"
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "dead_tree_trunk_02",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  }
+ ],
+ "meshes": [
+  {
+   "name": "fallen_log_5m_PROXY.002",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/jpeg",
+   "name": "dead_tree_trunk_02_nor_gl_1k",
+   "uri": "textures/dead_tree_trunk_02_nor_gl_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "dead_tree_trunk_02_diff_1k",
+   "uri": "textures/dead_tree_trunk_02_diff_1k.jpg"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "dead_tree_trunk_02_arm_1k",
+   "uri": "textures/dead_tree_trunk_02_arm_1k.png"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 3811,
+   "max": [
+    2.0277626514434814,
+    1.055264949798584,
+    0.5275424718856812
+   ],
+   "min": [
+    -2.0277626514434814,
+    0,
+    -0.5275424718856812
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 3811,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 3811,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 15000,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 45732,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 45732,
+   "byteOffset": 45732,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 30488,
+   "byteOffset": 91464,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 30000,
+   "byteOffset": 121952,
+   "target": 34963
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 151952,
+   "uri": "SM_DeadTrunk_02.bin"
+  }
+ ]
+}

@@ -197,22 +197,37 @@ func _chunk(key: Vector2i, origin: Vector2, ferns: Array[Mesh], mask: Image, roo
 		&"kharum":
 			species = &"spruce"
 			tree_density = 0.0042
-		&"varkai":
-			tree_density = 0.0034
+		&"varkai":  # the jungle (climate_tree turns most of them into jungle trees and palms)
+			tree_density = 0.0060
 		&"ossara":
 			tree_density = 0.0011
 		&"tundra":
 			tree_density = 0.00065
-		&"sakhal":  # the snowy taiga: dense spruce with pine on the dry moraine
+		&"sakhal":  # the snowy plateau: spruce in its sheltered hollows
 			species = &"spruce"
-			tree_density = 0.009
-		&"ilmar":   # the glacier mountains: stunted spruce in the valleys
-			species = &"spruce"
-			tree_density = 0.0018
-		&"aruun":
+			tree_density = 0.004
+		&"ilmar":   # the dry badlands: a pine here and there
+			tree_density = 0.0006
+		&"aruun":   # the ruins' sandy basin: a few alders by the river
 			species = &"alder"
-			tree_density = 0.0042
-	var tree_count := int(CHUNK * CHUNK * tree_density * (0.3 + _mask_at(mask, origin.x + CHUNK * 0.5, origin.y + CHUNK * 0.5)))
+			tree_density = 0.0012
+		&"steppe":  # open grassland, a lone broadleaf
+			species = &"alder"
+			tree_density = 0.0007
+		&"canyon":
+			tree_density = 0.0012
+		&"swamp":   # alder carr round the pools
+			species = &"alder"
+			tree_density = 0.006
+	var cx := origin.x + CHUNK * 0.5
+	var cz := origin.y + CHUNK * 0.5
+	var tree_count := int(CHUNK * CHUNK * tree_density * (0.3 + _mask_at(mask, cx, cz)))
+	# the mountains' wooded flanks (FarForest places the same montane forest far off)
+	var mont := ForestWorld.montane_at(cx, cz, world.height_at(cx, cz))
+	if mont > 0.0:
+		tree_count = maxi(tree_count, int(CHUNK * CHUNK * 0.0045 * 2.2 * mont))
+		if species not in [&"spruce", &"pine"]:
+			species = &"spruce"
 	var occupied: Array[Vector2] = []
 	for start in range(0, tree_count, TREE_BATCH_SIZE):
 		var end := mini(start + TREE_BATCH_SIZE, tree_count)
@@ -222,6 +237,7 @@ func _chunk(key: Vector2i, origin: Vector2, ferns: Array[Mesh], mask: Image, roo
 	_build_steps.append(_place_outcrops.bind(key, origin, root, occupied))
 	_build_steps.append(_place_understory.bind(key, origin, species, root, occupied))
 	_build_steps.append(_place_deadwood.bind(key, origin, region, root, occupied))
+	_build_steps.append(_place_forest_floor.bind(key, origin, root, occupied))
 
 
 func _place_tree_batch(key: Vector2i, origin: Vector2, root: Node3D, occupied: Array[Vector2],
@@ -236,7 +252,10 @@ func _place_tree_batch(key: Vector2i, origin: Vector2, root: Node3D, occupied: A
 		if not world.is_scatter_site_free(x, z, 1.0) or _within_clearance(x, z, occupied):
 			continue
 		var id := "region_%d_%d_tree_%d" % [key.x, key.y, i]
-		var size := _rng.randf_range(0.78, 1.22) * tree_scale(tree_density)
+		# old giants, mature trees and young ones side by side (a forest is never one even-aged plantation);
+		# the same single draw from the RNG as before, so the chunk's later ids don't shift
+		var r := _rng.randf()
+		var size := lerpf(0.55, 1.5, pow(r, 1.15)) * tree_scale(tree_density)
 		var yaw := _rng.randf() * TAU
 		var climate := climate_tree(id, x, z, species)
 		if climate.is_empty():
@@ -791,7 +810,7 @@ func _place_wild_grass(key: Vector2i, origin: Vector2, mask: Image, root: Node3D
 
 
 ## Flint outcrops beyond the start valley (which has its own hand-placed flint): river banks everywhere, and the
-## Kharum mountains are rich in it. Uses its own RNG so the chunk's tree/pile/grass sequence (and save ids) don't
+## Stone Spine (region kharum) is rich in it. Uses its own RNG so the chunk's tree/pile/grass sequence (and save ids) don't
 ## shift. Returns the positions so grass and props keep clear of them.
 const FLINT_RIVER_CHANCE := 0.5
 const FLINT_KHARUM_CHANCES := [0.65, 0.3]
@@ -843,7 +862,10 @@ const PLANTS_BY_REGION := {
 	&"varkai": {&"wild_grain": 0.3, &"herbs": 0.2},
 	&"tundra": {&"herbs": 0.15},
 	&"sakhal": {&"herbs": 0.1},
-	&"ilmar": {},
+	&"steppe": {&"wild_grain": 0.55, &"wild_carrot": 0.2, &"flax": 0.25},
+	&"swamp": {&"herbs": 0.5, &"flax": 0.3},
+	&"canyon": {&"herbs": 0.15},
+	&"ilmar": {&"herbs": 0.1},
 }
 
 
@@ -892,8 +914,72 @@ func _within_clearance(x: float, z: float, positions: Array[Vector2]) -> bool:
 
 func _ok_tree_ground(x: float, z: float) -> bool:
 	var h := world.height_at(x, z)
-	return not ForestWorld.on_volcanic_rock(x, z) and h > 1.5 and h < 135.0 and world.normal_at(x, z).y > 0.72 and ForestWorld.glacier_at(x, z) < 0.05 \
+	# conifers cling to steep mountainsides (up to ~54°); in the valleys trees want gentler ground
+	return not ForestWorld.on_volcanic_rock(x, z) and h > 1.5 and h < ForestWorld.treeline(x, z) \
+		and world.normal_at(x, z).y > (0.58 if h > 35.0 else 0.72) and ForestWorld.glacier_at(x, z) < 0.05 \
 		and absf(x) < ForestWorld.PLAYABLE and absf(z) < ForestWorld.PLAYABLE and world.creek_distance(x, z) > 5.5 and not world.in_cave_cut(x, z, 4.0)
+
+
+## The forest's lower storey, as in The Forest, Far Cry Primal and RDR2, where the eye never sees far between the
+## trunks: bushes, nettles and weeds, patches of flowering ground cover, saplings and roots, thickest at the forest's
+## edge and in its clearings, sparser in the deep shade. Decorative MultiMeshes (CC0 Poly Haven models, AssetLib.PLANTS);
+## own RNG, so the chunk's resources and save ids stay where they were.
+const FLOOR_TRIES := 420
+static var _floor_meshes: Dictionary = {}   # kind -> Array[Mesh]
+
+
+func _place_forest_floor(key: Vector2i, origin: Vector2, root: Node3D, occupied: Array[Vector2]) -> void:
+	if _floor_meshes.is_empty():
+		for kind: StringName in [&"bush", &"nettle", &"flowers", &"weed", &"sapling"]:
+			var list: Array[Mesh] = []
+			for path: String in AssetLib.PLANTS[kind]:
+				if ResourceLoader.exists(path):
+					list.append(AssetLib.mesh(path))
+			_floor_meshes[kind] = list
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(hash(Vector3i(key.x, key.y, ForestWorld.SEED + 7717)))
+	var xfs: Dictionary = {}   # Mesh -> Array[Transform3D]
+	for i in FLOOR_TRIES:
+		var x := origin.x + rng.randf() * CHUNK
+		var z := origin.y + rng.randf() * CHUNK
+		var f := maxf(_mask_at(world.forest_mask, x, z), smoothstep(0.35, 0.8, FarForest.grove_at(x, z)))
+		var edge := smoothstep(0.05, 0.3, f) * (1.0 - 0.45 * smoothstep(0.6, 0.95, f))
+		if rng.randf() > edge or not _ok_ground(x, z) or world.water_distance(x, z) < 6.0 \
+				or Vector2(x, z).distance_to(ForestWorld.SPAWN) < 30.0 or ForestWorld.taiga_at(x, z) > 0.4 \
+				or ForestWorld.redrock_at(x, z) > 0.5 or ForestWorld.sand_at(x, z) > 0.5 or ForestWorld.steppe_at(x, z) > 0.3 \
+				or _within_clearance(x, z, occupied) or world.in_settlement(x, z):
+			continue
+		var roll := rng.randf()
+		var kind: StringName
+		var sc: float
+		if roll < 0.38:
+			kind = &"bush"; sc = rng.randf_range(1.2, 2.2)          # waist- to head-high thickets
+		elif roll < 0.58:
+			kind = &"nettle"; sc = rng.randf_range(6.5, 9.5)       # the scans are a few cm: grown to knee height
+		elif roll < 0.72:
+			kind = &"weed"; sc = rng.randf_range(4.5, 7.0)
+		elif roll < 0.88:
+			kind = &"flowers"; sc = rng.randf_range(2.2, 3.4)
+		else:
+			kind = &"sapling"; sc = rng.randf_range(0.35, 0.7)     # 2–6 m young firs and pines
+		var list: Array = _floor_meshes[kind]
+		if list.is_empty():
+			continue
+		# a clump: flowers and weeds grow in patches, bushes and saplings alone
+		var count := rng.randi_range(4, 9) if kind in [&"flowers", &"weed", &"nettle"] else (rng.randi_range(1, 3) if kind == &"bush" else 1)
+		var mesh: Mesh = list[rng.randi() % list.size()]
+		for c in count:
+			var spread := 2.2 if kind == &"bush" else 1.6
+			var px := x + (rng.randf_range(-spread, spread) if count > 1 else 0.0)
+			var pz := z + (rng.randf_range(-spread, spread) if count > 1 else 0.0)
+			var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * sc * rng.randf_range(0.8, 1.2)),
+				world.ground_point(px, pz) - Vector3(0, 0.04, 0))
+			if not xfs.has(mesh):
+				xfs[mesh] = []
+			xfs[mesh].append(xf)
+	var center := Vector3(origin.x + CHUNK * 0.5, 0, origin.y + CHUNK * 0.5)
+	for mesh: Mesh in xfs:
+		_multimesh(mesh, xfs[mesh], center, FERN_RANGE, root)
 
 
 func _multimesh(mesh: Mesh, xfs: Array, center: Vector3, vis_range: float, root: Node3D) -> void:

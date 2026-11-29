@@ -65,6 +65,8 @@ func _climate_kind(kind: StringName, p: Vector2, rng: RandomNumberGenerator) -> 
 	var j := ForestWorld.jungle_at(p.x, p.y)
 	if t > 0.4 and rng.randf() < 0.6:
 		return &"mammoth"
+	if ForestWorld.steppe_at(p.x, p.y) > 0.4 and rng.randf() < 0.45:
+		return &"mammoth"   # bones bleaching in the steppe's grass
 	if j > 0.5 and kind in [&"mammoth", &"stones"]:
 		return &"totem"
 	if world.height_at(p.x, p.y) > 60.0 and rng.randf() < 0.5:

@@ -50,46 +50,8 @@ func build(w: ForestWorld) -> void:
 	_material.set_shader_parameter("map_half", INNER)
 	if world._terrain_mat:
 		_material.set_shader_parameter("rock_tex", world._terrain_mat.get_shader_parameter("albedo_tex"))
-	var vent := ForestWorld.VOLCANO
-	_smoke = ShaderMaterial.new()
-	_smoke.shader = preload("res://world/shaders/volcano_smoke.gdshader")
-	_smoke.set_shader_parameter("noise_tex", noise)
-	_column = CPUParticles3D.new()
-	_column.name = "VolcanoSmoke"
-	_column.amount = 54
-	_column.lifetime = 18.0
-	_column.preprocess = 18.0
-	_column.position = world.ground_point(vent.x, vent.y)
-	_column.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	_column.emission_sphere_radius = 7.0
-	_column.direction = Vector3.UP
-	_column.spread = 9.0
-	_column.initial_velocity_min = 13.0
-	_column.initial_velocity_max = 18.0
-	_column.gravity = Vector3(0.4, 0.12, 0.2)
-	_column.angle_min = -180.0
-	_column.angle_max = 180.0
-	_column.angular_velocity_min = -6.0
-	_column.angular_velocity_max = 6.0
-	var growth := Curve.new()
-	growth.add_point(Vector2(0.0, 0.22))
-	growth.add_point(Vector2(0.5, 0.63))
-	growth.add_point(Vector2(1.0, 1.0))
-	_column.scale_amount_curve = growth
-	_column.scale_amount_min = 72.0
-	_column.scale_amount_max = 115.0
-	var ash := Gradient.new()
-	ash.set_color(0, Color(0.24, 0.20, 0.18, 0.6))
-	ash.add_point(0.3, Color(0.30, 0.29, 0.28, 0.76))
-	ash.add_point(0.75, Color(0.48, 0.47, 0.46, 0.42))
-	ash.set_color(ash.get_point_count() - 1, Color(0.58, 0.58, 0.59, 0.0))
-	_column.color_ramp = ash
-	var quad := QuadMesh.new()
-	quad.material = _smoke
-	_column.mesh = quad
-	_column.draw_order = CPUParticles3D.DRAW_ORDER_VIEW_DEPTH
-	_column.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_column)
+	if absf(ForestWorld.VOLCANO.x) < ForestWorld.SIZE and absf(ForestWorld.VOLCANO.y) < ForestWorld.SIZE:
+		_build_smoke(noise)   # none on the C3 world (no volcano)
 	var img := hm.get_image()
 	if img.is_compressed():
 		img.decompress()
@@ -281,9 +243,10 @@ func _process_work(_delta: float) -> void:
 	_material.set_shader_parameter("mist", 0.18 + 0.35 * morning)
 	var light := (dn.sun.light_color * clampf(dn.sun.light_energy * 0.5, 0.0, 1.0)).lerp(Color(0.12, 0.14, 0.2), 1.0 - day)
 	var wd := world.weather.wind_dir.normalized() if world.weather else Vector2(0.8, 0.6)
-	_smoke.set_shader_parameter("ash_light", light)
-	var wind := wd * (0.25 + world.weather.wind if world.weather else 0.45)
-	_column.gravity = Vector3(wind.x, 0.12, wind.y)
+	if _smoke:
+		_smoke.set_shader_parameter("ash_light", light)
+		var wind := wd * (0.25 + world.weather.wind if world.weather else 0.45)
+		_column.gravity = Vector3(wind.x, 0.12, wind.y)
 
 
 func _exit_tree() -> void:
@@ -291,3 +254,46 @@ func _exit_tree() -> void:
 	if _task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
+
+
+func _build_smoke(noise: Texture2D) -> void:
+	var vent := ForestWorld.VOLCANO
+	_smoke = ShaderMaterial.new()
+	_smoke.shader = preload("res://world/shaders/volcano_smoke.gdshader")
+	_smoke.set_shader_parameter("noise_tex", noise)
+	_column = CPUParticles3D.new()
+	_column.name = "VolcanoSmoke"
+	_column.amount = 54
+	_column.lifetime = 18.0
+	_column.preprocess = 18.0
+	_column.position = world.ground_point(vent.x, vent.y)
+	_column.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	_column.emission_sphere_radius = 7.0
+	_column.direction = Vector3.UP
+	_column.spread = 9.0
+	_column.initial_velocity_min = 13.0
+	_column.initial_velocity_max = 18.0
+	_column.gravity = Vector3(0.4, 0.12, 0.2)
+	_column.angle_min = -180.0
+	_column.angle_max = 180.0
+	_column.angular_velocity_min = -6.0
+	_column.angular_velocity_max = 6.0
+	var growth := Curve.new()
+	growth.add_point(Vector2(0.0, 0.22))
+	growth.add_point(Vector2(0.5, 0.63))
+	growth.add_point(Vector2(1.0, 1.0))
+	_column.scale_amount_curve = growth
+	_column.scale_amount_min = 72.0
+	_column.scale_amount_max = 115.0
+	var ash := Gradient.new()
+	ash.set_color(0, Color(0.24, 0.20, 0.18, 0.6))
+	ash.add_point(0.3, Color(0.30, 0.29, 0.28, 0.76))
+	ash.add_point(0.75, Color(0.48, 0.47, 0.46, 0.42))
+	ash.set_color(ash.get_point_count() - 1, Color(0.58, 0.58, 0.59, 0.0))
+	_column.color_ramp = ash
+	var quad := QuadMesh.new()
+	quad.material = _smoke
+	_column.mesh = quad
+	_column.draw_order = CPUParticles3D.DRAW_ORDER_VIEW_DEPTH
+	_column.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_column)

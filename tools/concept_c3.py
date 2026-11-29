@@ -131,6 +131,9 @@ def load(debug_png=None):
     low = filled["forest"] + filled["meadow"] + filled["steppe"] + filled["sand"] + filled["water"]
     grids["lowland"] = soft_blur(low, 14)
     grids["lowland_wide"] = soft_blur(low, 30)
+    # very wide versions: the massifs' broad foot slopes (a few hundred metres of rise instead of a step)
+    grids["range_xl"] = soft_blur(mass, 55)
+    grids["lowland_xl"] = soft_blur(low, 55)
     # the Swamp Basin north of the lake: low wet ground (by place: on the painting it is forest and meadow)
     sx0, sy0, sx1, sy1 = SWAMP_BOX
     swamp = np.zeros((H, W), np.float32)

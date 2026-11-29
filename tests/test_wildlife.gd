@@ -593,7 +593,7 @@ func test_arrows_stick_in_carcasses_and_dead_wood() -> void:
 			break
 	check(log_body != null, "a fallen trunk, stump or log to shoot at")
 	var lp := log_body.global_position + Vector3.UP * 0.25
-	var a2 := _shoot_arrow(s, lp + Vector3(0, 3.0, 5), lp)
+	var a2 := _shoot_arrow(s, lp + Vector3(0, 3.5, 1.5), lp)   # from close above: nothing in between on any slope
 	a2.break_chance = 0.0
 	await _run(0.8)
 	check(is_instance_valid(a1) and a1.freeze and a1._host != null, "the arrow is stuck in the carcass")

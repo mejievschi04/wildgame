@@ -1,6 +1,7 @@
-// Terrain splat shader: 6 scanned PBR layers (Texture2DArray) blended procedurally by
-// forest mask, height, slope and macro noise. Layers:
-// 0 forest floor · 1 grass · 2 mud bank · 3 rock · 4 river pebbles · 5 snow
+// Terrain splat shader: 10 scanned PBR layers (Texture2DArray, CC0 Poly Haven; tools/blender/terrain_arrays.py)
+// blended procedurally by forest mask, height, slope, macro noise and the concept's biomes. Layers:
+// 0 forest floor · 1 grass · 2 mud bank · 3 mountain rock · 4 river pebbles · 5 snow · 6 red rock strata
+// 7 dry dusty ground · 8 scree · 9 steppe soil
 shader_type spatial;
 #include "res://world/shaders/cloud_shadow.gdshaderinc"
 #include "res://world/shaders/biome.gdshaderinc"
@@ -42,21 +43,40 @@ void fragment() {
 	float h = wpos.y - water_level;
 	float slope = 1.0 - wnrm.y;
 
-	float w[6];
+	float w[10];
+	for (int i = 0; i < 10; i++) { w[i] = 0.0; }
 	float grass = clamp(1.0 - forest * 1.45 + (n1 - 0.5) * 0.42, 0.0, 1.0);
 	w[0] = 1.0 - grass;
 	w[1] = grass;
+	// the concept's ground cover (biome.gdshaderinc)
+	float st = steppe_at(wpos.xz);
+	float rr = redrock_at(wpos.xz);
+	float sd = sand_at(wpos.xz);
+	float sw = swamp_at(wpos.xz);
+	// steppe soil instead of the meadow's
+	w[9] = w[1] * smoothstep(0.15, 0.7, st + (n1 - 0.5) * 0.2);
+	w[1] -= w[9];
+	// dry, dusty ground: the Arun basin, the badlands' and the canyon's mesa tops
+	float dust = clamp(max(smoothstep(0.2, 0.7, sd), smoothstep(0.3, 0.8, rr) * 0.8) + (n2 - 0.5) * 0.25, 0.0, 1.0);
+	w[7] = (w[0] + w[1] + w[9]) * dust;
+	w[0] *= 1.0 - dust; w[1] *= 1.0 - dust; w[9] *= 1.0 - dust;
 	vec4 tm = texture(terrain_masks, wpos.xz / map_size + 0.5);
 	float creek = tm.r + (n2 - 0.5) * 0.25;
 	float mud = max(1.0 - smoothstep(0.25, 1.3, h + (n2 - 0.5) * 0.7), smoothstep(0.15, 0.45, creek));
 	float pebbles = max(1.0 - smoothstep(-0.75, -0.2, h + (n2 - 0.5) * 0.3), smoothstep(0.55, 0.85, creek));
 	// steep ground and the scree of eroded gullies are bare rock; the highest summits too
-	float gully = smoothstep(0.45, 0.85, tm.g) * smoothstep(0.12, 0.3, slope) * smoothstep(25.0, 60.0, h);
-	float rock = max(max(smoothstep(0.22, 0.42, slope + (n2 - 0.5) * 0.06), gully),
-		smoothstep(128.0, 160.0, h + n1 * 6.0));
+	// the slope's form, baked from the eroded relief: G gullies (hollows), B ridges and spurs
+	float hollow = smoothstep(0.1, 0.7, tm.g);
+	float crest = smoothstep(0.1, 0.7, tm.b);
+	float gully = smoothstep(0.35, 0.8, tm.g) * smoothstep(0.12, 0.3, slope) * smoothstep(25.0, 60.0, h);
+	// bare rock: steep ground and the crests; gentle mountain slopes keep a skin of alpine turf up to ~260 m
+	float rock = max(smoothstep(0.24, 0.44, slope + (n2 - 0.5) * 0.08 + crest * 0.12 - hollow * 0.06),
+		smoothstep(260.0, 320.0, h + n1 * 20.0) * smoothstep(0.12, 0.25, slope));
 	float northern_range = smoothstep(0.1, 0.6, taiga_at(wpos.xz) + tundra_at(wpos.xz) * 0.5);   // the snowy plateau
 	float snow_line = mix(278.0, 165.0, northern_range);
-	float snow = smoothstep(snow_line, snow_line + 30.0, h + n1 * 6.0) * (1.0 - smoothstep(0.4, 0.58, slope));
+	// snow lies longest in the gullies and the shaded hollows, and the wind strips it from the crests
+	float snow = smoothstep(snow_line, snow_line + 30.0, h + n1 * 6.0 + hollow * 45.0 - crest * 25.0)
+		* (1.0 - smoothstep(0.4, 0.58, slope - hollow * 0.12));
 	// the cold north lies under snow: everywhere but the steepest rock, thinner under the densest canopy, with
 	// wind-scoured patches where the ground shows; the glacier is ice
 	float tg = taiga_at(wpos.xz);
@@ -64,27 +84,33 @@ void fragment() {
 	float cover = tg * (1.0 - smoothstep(0.5, 0.75, slope)) * (1.0 - 0.4 * smoothstep(0.6, 0.95, forest)) * (1.0 - 0.75 * scour);
 	float glacier = glacier_at(wpos.xz);
 	snow = max(snow, max(cover, glacier));
+	// scree: loose stones on the mountains' middling slopes and in their gullies, below the bare rock
+	float scree = max(smoothstep(0.1, 0.22, slope + (n2 - 0.5) * 0.1) * smoothstep(25.0, 70.0, h), gully * 0.8)
+		* (1.0 - smoothstep(0.55, 0.9, forest)) * (1.0 - 0.8 * rr);
 	// Apply in priority order (each layer covers the ones below it).
-	for (int i = 0; i < 2; i++) { w[i] *= (1.0 - mud); }
+	w[0] *= (1.0 - mud); w[1] *= (1.0 - mud); w[7] *= (1.0 - mud); w[9] *= (1.0 - mud);
 	w[2] = mud * (1.0 - pebbles);
 	w[4] = pebbles;
-	for (int i = 0; i < 5; i++) { if (i != 3) w[i] *= (1.0 - rock); }
-	w[3] = rock;
-	for (int i = 0; i < 5; i++) { w[i] *= (1.0 - snow); }
+	for (int i = 0; i < 10; i++) { w[i] *= (1.0 - scree); }
+	w[8] = scree;
+	for (int i = 0; i < 10; i++) { w[i] *= (1.0 - rock); }
+	w[3] = rock * (1.0 - rr);
+	w[6] = rock * rr;
+	for (int i = 0; i < 10; i++) { w[i] *= (1.0 - snow); }
 	w[5] = snow;
 
 	vec2 uv = wpos.xz * tile;
 	// Steep rock: project on the dominant vertical plane to avoid stretching.
 	vec2 uv_rock = abs(wnrm.x) > abs(wnrm.z) ? wpos.zy * tile : wpos.xy * tile;
-	vec2 uv_rock_final = mix(uv, uv_rock, smoothstep(0.35, 0.6, slope));
+	vec2 uv_rock_final = mix(uv, uv_rock, smoothstep(0.35, 0.6, slope)) * 0.45;   // big rock faces, not tiles
 
 	vec3 alb = vec3(0.0);
 	vec3 nrm = vec3(0.0);
 	vec3 arm = vec3(0.0);
 	float total = 0.0;
-	for (int i = 0; i < 6; i++) {
+	for (int i = 0; i < 10; i++) {
 		if (w[i] < 0.01) continue;
-		vec2 u = (i == 3) ? uv_rock_final : uv;
+		vec2 u = (i == 3 || i == 6) ? uv_rock_final : uv;
 		// Anti-tiling: second, rotated & scaled sample blended by noise.
 		vec2 u2 = mat2(vec2(0.8, -0.6), vec2(0.6, 0.8)) * u * 0.43 + 0.5;
 		float mixv = smoothstep(0.35, 0.65, n2);
@@ -96,6 +122,9 @@ void fragment() {
 			float dry = smoothstep(0.5, 0.85, texture(macro_noise, wpos.xz * 0.004).r + (n1 - 0.5) * 0.3);
 			vec3 meadow = mix(vec3(0.17, 0.26, 0.09), vec3(0.34, 0.32, 0.15), dry * 0.55);
 			a = mix(a, meadow * clamp(lum / 0.34, 0.65, 1.2), 0.75);
+			// alpine turf: higher up the sward is shorter, olive and straw-coloured, patched with lichen
+			float alp = smoothstep(70.0, 220.0, h);
+			a = mix(a, a * vec3(1.08, 0.98, 0.72) * mix(1.0, 1.15, n2), alp * 0.65);
 		}
 		if (i == 5) {
 			// fresh snow: bright, faintly cool white (the scan read grey-violet under the blue sky light)
@@ -105,8 +134,15 @@ void fragment() {
 		if (i == 3) {
 			// Rock: the lichen scan is near black-brown and read as bare earth on the hillsides; lift it toward the
 			// weathered sandstone of the 3D outcrops (Vegetation._place_outcrops), keeping all its lichen contrast.
+			// the scan is a warm tan rock face: a little greyer for the ranges, more so up high
 			float lr = dot(a, vec3(0.299, 0.587, 0.114));
-			a = mix(a, vec3(lr) * vec3(1.08, 1.0, 0.88), 0.4) * 1.7;
+			a = mix(a, vec3(lr) * vec3(1.02, 1.0, 0.96), 0.3 + 0.3 * smoothstep(150.0, 350.0, h));
+			// big patches of different stone (warm ochre, cool grey, dark), as a real range is never one colour;
+			// dark, damp gullies and pale, weathered crests: the form reads from kilometres away
+			float m = texture(macro_noise, wpos.xz * 0.0025 + vec2(0.61, 0.23)).r;
+			vec3 tone = mix(vec3(1.08, 0.98, 0.84), vec3(0.86, 0.9, 0.96), smoothstep(0.35, 0.65, m));
+			tone = mix(tone, vec3(0.7, 0.68, 0.66), smoothstep(0.62, 0.8, n1) * 0.6);
+			a *= tone * mix(1.0, 0.62, hollow) * mix(1.0, 1.28, crest);
 		}
 		if (i == 0) {
 			// Forest floor: dark, damp litter with mossy patches (no bright bare dirt under the trees).
@@ -131,7 +167,7 @@ void fragment() {
 	// ---- climate bands
 	float tn = tundra_at(wpos.xz);
 	float jg = jungle_at(wpos.xz);
-	float ground = 1.0 - w[2] - w[3] - w[4] - w[5];   // the soil layers (meadow + forest floor)
+	float ground = w[0] + w[1] + w[7] + w[9];   // the soil layers (meadow, forest floor, dust, steppe)
 	if (tn > 0.0) {
 		// tundra: lichen-grey and moss-olive mottling with rusty dwarf-shrub patches, snow lying in hollows
 		float l = dot(alb, vec3(0.299, 0.587, 0.114));
@@ -149,30 +185,13 @@ void fragment() {
 		vec3 soil = mix(vec3(0.20, 0.10, 0.05), vec3(0.11, 0.13, 0.05), smoothstep(0.4, 0.7, n2));
 		alb = mix(alb, soil * (0.8 + 0.4 * n1), jg * w[0] * 0.7);
 	}
-	// ---- ground cover painted on the concept: steppe, red rock, sand, swamp (biome.gdshaderinc)
-	float st = steppe_at(wpos.xz);
-	float rr = redrock_at(wpos.xz);
-	float sd = sand_at(wpos.xz);
-	float sw = swamp_at(wpos.xz);
+	// ---- ground cover painted on the concept (biome.gdshaderinc): the layers above carry steppe, red rock and sand;
+	// the steppe's soil is warmed toward dry gold, the swamp darkened to peat
 	float lum_g = dot(alb, vec3(0.299, 0.587, 0.114));
 	if (st > 0.0) {
-		// steppe: dry golden grass, olive patches where it is greener, bare dusty spots
 		float m = texture(macro_noise, wpos.xz * 0.012 + vec2(0.31, 0.77)).r;
-		vec3 gold = mix(vec3(0.52, 0.44, 0.20), vec3(0.36, 0.36, 0.16), smoothstep(0.38, 0.72, m));
-		gold = mix(gold, vec3(0.55, 0.47, 0.33), smoothstep(0.75, 0.9, n2) * 0.6);
-		alb = mix(alb, gold * clamp(lum_g / 0.3, 0.7, 1.3), st * ground * 0.85);
-	}
-	if (rr > 0.0) {
-		// badlands and canyon: rust and ochre rock in horizontal bands (the strata of the mesas)
-		float band = sin(h * 0.32 + n1 * 2.2) * 0.5 + 0.5;
-		vec3 redc = mix(vec3(0.50, 0.24, 0.12), vec3(0.70, 0.45, 0.26), band);
-		redc = mix(redc, vec3(0.62, 0.52, 0.40), smoothstep(0.7, 0.95, n2) * 0.4);
-		alb = mix(alb, redc * clamp(lum_g / 0.35, 0.6, 1.4), rr * (w[3] + ground * 0.7) * 0.85);
-	}
-	if (sd > 0.0) {
-		// the Arun basin: pale sand and packed dust between the ruins
-		vec3 sandc = mix(vec3(0.72, 0.62, 0.44), vec3(0.62, 0.53, 0.37), smoothstep(0.4, 0.7, n2));
-		alb = mix(alb, sandc * clamp(lum_g / 0.32, 0.75, 1.25), sd * ground * 0.85);
+		vec3 gold = mix(vec3(0.52, 0.44, 0.20), vec3(0.38, 0.37, 0.17), smoothstep(0.38, 0.72, m));
+		alb = mix(alb, gold * clamp(lum_g / 0.3, 0.7, 1.3), st * w[9] * 0.55);
 	}
 	if (sw > 0.0) {
 		// the swamp: dark peat and wet moss, standing water in the hollows
@@ -189,14 +208,15 @@ void fragment() {
 	// (wherever MeadowGrass grows: open, dry ground up to fairly steep slopes, including the rock layer's edge)
 	float grassy = (1.0 - smoothstep(0.42, 0.62, slope)) * (1.0 - w[2] - w[4] - w[5]) * (1.0 - smoothstep(0.62, 0.9, forest));
 	float sward = clamp(grassy, 0.0, 1.0) * (1.0 - smoothstep(20.0, 34.0, cam_d)) * (1.0 - wet);
-	alb = mix(alb, vec3(0.04, 0.055, 0.02) * (0.8 + 0.4 * n2), sward);
+	alb = mix(alb, vec3(0.075, 0.095, 0.04) * (0.8 + 0.4 * n2), sward * 0.85);
 	// under the trees: dark, damp humus between the forest-floor plants
 	float humus = smoothstep(0.35, 0.75, forest) * (1.0 - smoothstep(0.45, 0.65, slope)) * (1.0 - w[2] - w[4] - w[5])
 		* (1.0 - smoothstep(18.0, 30.0, cam_d)) * (1.0 - wet);
 	// ... broken by low moss and sward in broad patches: in an open grove a sunlit slope was one sheet of bare earth
 	float mossy = smoothstep(0.35, 0.65, n2 + (n1 - 0.5) * 0.5 + (texture(macro_noise, wpos.xz * 0.11).r - 0.5) * 0.35);
-	vec3 humus_col = mix(vec3(0.055, 0.045, 0.03), vec3(0.035, 0.055, 0.02), mossy * 0.85);
-	alb = mix(alb, humus_col * (0.75 + 0.5 * n2), clamp(humus, 0.0, 1.0) * 0.8);
+	// brown needles and moss (lighter than before: the canopy's shade already darkens it, as in The Forest's woods)
+	vec3 humus_col = mix(vec3(0.14, 0.105, 0.065), vec3(0.085, 0.115, 0.045), mossy * 0.85);
+	alb = mix(alb, humus_col * (0.8 + 0.4 * n2), clamp(humus, 0.0, 1.0) * 0.6);
 	alb = mix(alb, alb * vec3(0.82, 0.95, 0.72), far * w[1] * (1.0 - wet));
 	// beyond the impostors: the ground under a canopy is in its shade and reads as a dark green mass of crowns
 	float canopy = smoothstep(0.25, 0.8, forest);

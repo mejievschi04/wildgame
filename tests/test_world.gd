@@ -60,7 +60,7 @@ func test_session_boots_and_player_stands() -> void:
 func test_wilderness_resources_survive_streaming() -> void:
 	var s: GameSession = await _boot()
 	var v := s.world.get_node("Vegetation") as Vegetation
-	var region := Vector2(1050, 580)
+	var region := Vector2(-2600, -2400)   # the Ancient Dense Forest
 	s.player.global_position = s.world.ground_point(region.x, region.y) + Vector3.UP
 	v._stream_near(region)
 	await tree.physics_frame
@@ -166,7 +166,7 @@ func test_terrain_and_tree_textures() -> void:
 	for suffix in ["albedo", "normal", "arm"]:
 		var atlas := load("res://assets/textures/terrain/T_Terrain_%s.jpg" % suffix) as TextureLayered
 		check(atlas != null and atlas.get_layered_type() == TextureLayered.LAYERED_TYPE_2D_ARRAY
-			and atlas.get_layers() == 6, "six terrain layers in %s" % suffix)
+			and atlas.get_layers() == 10, "ten terrain layers in %s" % suffix)
 	for species: StringName in [&"spruce", &"pine", &"alder"]:
 		for path: String in AssetLib.TREES[species]:
 			var mesh := AssetLib.mesh(path)
@@ -336,8 +336,8 @@ func test_flint_beyond_the_start_valley() -> void:
 	v._stream_near(kharum)
 	await tree.physics_frame
 	var mountain := _region_flint().size()
-	check(mountain >= 3, "Kharum mountains have flint outcrops (%d)" % mountain)
-	var z := -900.0
+	check(mountain >= 3, "the Stone Spine has flint outcrops (%d)" % mountain)
+	var z := -1800.0   # the main river in the North Pass valley (it runs through the lake further south)
 	var bank := Vector2(s.world.river_x(z) - 12.0, z)
 	s.player.global_position = s.world.ground_point(bank.x, bank.y) + Vector3.UP
 	v._stream_near(bank)
@@ -379,16 +379,19 @@ func test_flint_regrows_and_boulders_can_yield_flint() -> void:
 func test_relief_creeks_and_fords() -> void:
 	var s: GameSession = await _boot()
 	var w := s.world
-	var callout := Vector2(-3200.0, ForestWorld.Layout.coast_z(-3200.0))
-	check(w.height_at(callout.x, callout.y + 130.0) < ForestWorld.WATER_LEVEL, "southwest shoreline opens onto real sea")
-	check(w.height_at(callout.x, callout.y - 130.0) > ForestWorld.WATER_LEVEL, "coast has dry land on the inland side")
-	check(w.has_node("SouthwestSea"), "ocean surface is present in the playable scene")
-	var north := Camps.site(Camps.REGIONAL_BASES["north"])
-	var stone := Camps.site(Camps.REGIONAL_BASES["kharum"])
-	var red := Camps.site(Camps.REGIONAL_BASES["varkai"])
-	check(stone.x < 0.0 and stone.y < 0.0, "Stone tribe is north-west")
-	check(north.x > 0.0 and north.y < 0.0 and ForestWorld.taiga_at(north.x, north.y) > 0.6, "North tribe is in snowy north-east")
-	check(red.x > 0.0 and red.y > 0.0, "Red tribe is south-east")
+	# the C3 world: no sea, a ring of mountains closes it; the three clans and the ruins in their own lands
+	check(not w.has_node("SouthwestSea"), "no sea on the C3 world")
+	for edge: Vector2 in [Vector2(0, -3950), Vector2(3950, 0), Vector2(0, 3950), Vector2(-3950, 0)]:
+		check(w.height_at(edge.x, edge.y) > 80.0, "mountains close the world at %s (%.0f m)" % [edge, w.height_at(edge.x, edge.y)])
+	var frosttusk := Camps.site(Camps.REGIONAL_BASES["north"])
+	var skyrang := Camps.site(Camps.REGIONAL_BASES["kharum"])
+	var bloodleaf := Camps.site(Camps.REGIONAL_BASES["varkai"])
+	var arun := Camps.site(Camps.RUINS["aruun"])
+	check(frosttusk.y < -2000.0 and ForestWorld.taiga_at(frosttusk.x, frosttusk.y) > 0.6, "Frosttusk on the snowy plateau in the north")
+	check(skyrang.x > 2000.0 and ForestWorld.steppe_at(skyrang.x, skyrang.y) > 0.5, "Skyrang in the eastern steppe")
+	check(bloodleaf.x > 0.0 and bloodleaf.y > 0.0 and ForestWorld.jungle_at(bloodleaf.x, bloodleaf.y) > 0.5, "Bloodleaf in the south-eastern jungle")
+	check(arun.x < 0.0 and arun.y > 0.0 and ForestWorld.sand_at(arun.x, arun.y) > 0.5, "the Ruins of Arun in their sandy south-western basin")
+	check(ForestWorld.SPAWN.x < -2500.0, "the player starts in the western valley")
 	# creeks
 	check(w.creeks.size() >= 3, "creeks traced (%d)" % w.creeks.size())
 	var dry := 0
@@ -421,17 +424,15 @@ func test_relief_creeks_and_fords() -> void:
 				narrow += 1
 	check(narrow >= probes * 9 / 10, "creeks are narrow: dry ground 9 m from the centre (%d of %d)" % [narrow, probes])
 	check(absf(w.creek_level_at(mid.x, mid.z) - mid.y) < 0.5, "creek level query")
-	# fords and channels
-	for id: StringName in ForestWorld.FORDS:
-		var z: float = ForestWorld.FORDS[id].x
-		var bed := w.height_at(w.river_x(z), z)
-		check(bed > -0.3 and bed < ForestWorld.WATER_LEVEL, "%s is wadeable (bed %.2f m)" % [id, bed])
-	check(w.height_at(w.river_x(-600.0), -600.0) < -1.0, "the river is deep away from the fords")
-	check(w.get_node_or_null("POI_StoneFord") != null and w.get_node("POI_StoneFord").get_child_count() >= 8,
-		"stepping stones across the stone ford")
-	for river: Dictionary in ForestWorld.Layout.data.rivers.slice(1):
-		var mouth: Array = river.points[-1]
-		near(w.river_x(float(mouth[0])), float(mouth[1]), 0.2, "tributary meets the main river")
+	# the rivers hold water along their whole course; the Great Freshwater Lake is water
+	for river: Dictionary in ForestWorld.Layout.data.rivers:
+		var pts: Array = river.points
+		for k in range(1, pts.size() - 1):
+			var z := lerpf(float(pts[k][0]), float(pts[k + 1][0]), 0.5)
+			check(w.height_at(ForestWorld.Layout.river_x(river, z), z) < ForestWorld.WATER_LEVEL,
+				"%s holds water at z %.0f" % [river.name, z])
+	var lake: Vector4 = ForestWorld.LAKES[0]
+	check(w.height_at(lake.x, lake.y) < -1.0, "the lake is deep in the middle")
 	await _teardown(s)
 
 
@@ -549,7 +550,7 @@ func test_world_map_fog_and_waypoint() -> void:
 	var w := s.world
 	check(MapData.explored(w.map_fog, ForestWorld.SPAWN.x, ForestWorld.SPAWN.y), "the start valley is on the map from the start")
 	var red := Camps.site(Camps.REGIONAL_BASES["varkai"])
-	check(not MapData.explored(w.map_fog, red.x, red.y), "Red tribe is still unexplored")
+	check(not MapData.explored(w.map_fog, red.x, red.y), "the Bloodleaf clan's jungle is still unexplored")
 	s.player.global_position = w.ground_point(600.0, 300.0) + Vector3.UP
 	for i in 40:
 		await tree.process_frame
@@ -561,7 +562,8 @@ func test_world_map_fog_and_waypoint() -> void:
 	var uv := MapData.to_uv(w.river_x(0.0), 0.0)
 	var map_size := img.get_width()
 	var river_px := img.get_pixel(int(uv.x * map_size), int(uv.y * map_size))
-	var land_px := img.get_pixel(int(map_size * 0.5) - 40, int(map_size * 0.5))
+	var land_uv := MapData.to_uv(ForestWorld.SPAWN.x + 60.0, ForestWorld.SPAWN.y)   # the valley's meadow
+	var land_px := img.get_pixel(int(land_uv.x * map_size), int(land_uv.y * map_size))
 	check(river_px.b > river_px.r and land_px.r > land_px.b, "river and land are visually distinct")
 	var data: Dictionary = JSON.parse_string(JSON.stringify(s.build_save()))
 	await _teardown(s)

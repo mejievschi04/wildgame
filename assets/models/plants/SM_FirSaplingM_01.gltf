@@ -1,0 +1,463 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "extensionsUsed": [
+  "KHR_materials_specular",
+  "KHR_materials_ior",
+  "KHR_texture_transform"
+ ],
+ "extensionsRequired": [
+  "KHR_texture_transform"
+ ],
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "SM_FirSaplingM_01"
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.04676615074276924
+    },
+    "KHR_materials_ior": {
+     "ior": 1.4500000476837158
+    }
+   },
+   "name": "fir_sapling_medium_branches",
+   "normalTexture": {
+    "extensions": {
+     "KHR_texture_transform": {
+      "offset": [
+       0,
+       0.9000000655651093
+      ],
+      "scale": [
+       1.2000000476837158,
+       0.09999993443489075
+      ]
+     }
+    },
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "extensions": {
+      "KHR_texture_transform": {
+       "offset": [
+        0,
+        0.9000000655651093
+       ],
+       "scale": [
+        1.2000000476837158,
+        0.09999993443489075
+       ]
+      }
+     },
+     "index": 1
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "extensions": {
+      "KHR_texture_transform": {
+       "offset": [
+        0,
+        0.9000000655651093
+       ],
+       "scale": [
+        1.2000000476837158,
+        0.09999993443489075
+       ]
+      }
+     },
+     "index": 2
+    }
+   }
+  },
+  {
+   "alphaMode": "MASK",
+   "doubleSided": true,
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.04477611929178238
+    },
+    "KHR_materials_ior": {
+     "ior": 1.4500000476837158
+    }
+   },
+   "name": "fir_sapling_medium_twigs",
+   "normalTexture": {
+    "index": 3
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 4
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "index": 5
+    }
+   },
+   "alphaCutoff": 0.5
+  },
+  {
+   "doubleSided": true,
+   "name": "fir_sapling_medium_branches_dead",
+   "normalTexture": {
+    "extensions": {
+     "KHR_texture_transform": {
+      "offset": [
+       0,
+       0.19999998807907104
+      ],
+      "scale": [
+       0.800000011920929,
+       0.800000011920929
+      ]
+     }
+    },
+    "index": 6
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "extensions": {
+      "KHR_texture_transform": {
+       "offset": [
+        0,
+        0.19999998807907104
+       ],
+       "scale": [
+        0.800000011920929,
+        0.800000011920929
+       ]
+      }
+     },
+     "index": 7
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "extensions": {
+      "KHR_texture_transform": {
+       "offset": [
+        0,
+        0.19999998807907104
+       ],
+       "scale": [
+        0.800000011920929,
+        0.800000011920929
+       ]
+      }
+     },
+     "index": 8
+    }
+   }
+  }
+ ],
+ "meshes": [
+  {
+   "name": "NurbsPath.007",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    },
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 2
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  },
+  {
+   "sampler": 0,
+   "source": 3
+  },
+  {
+   "sampler": 0,
+   "source": 4
+  },
+  {
+   "sampler": 0,
+   "source": 5
+  },
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/jpeg",
+   "name": "fir_sapling_medium_branches_nor_gl_1k",
+   "uri": "textures/fir_sapling_medium_branches_nor_gl_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "fir_sapling_medium_branches_diff_1k",
+   "uri": "textures/fir_sapling_medium_branches_diff_1k.jpg"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "fir_sapling_medium_branches_arm_1k",
+   "uri": "textures/fir_sapling_medium_branches_arm_1k.png"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "fir_sapling_medium_twigs_nor_gl_1k",
+   "uri": "textures/fir_sapling_medium_twigs_nor_gl_1k.jpg"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "fir_sapling_medium_twigs_diff_1k",
+   "uri": "textures/fir_sapling_medium_twigs_diff_1k.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "fir_sapling_medium_twigs_arm_1k",
+   "uri": "textures/fir_sapling_medium_twigs_arm_1k.png"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2597,
+   "max": [
+    2.011976718902588,
+    8.343914985656738,
+    1.8149205446243286
+   ],
+   "min": [
+    -1.6848126649856567,
+    0.084632009267807,
+    -2.040987491607666
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2597,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2597,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 4002,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 7368,
+   "max": [
+    2.433441162109375,
+    8.776387214660645,
+    2.5706353187561035
+   ],
+   "min": [
+    -2.4274778366088867,
+    0.6450080871582031,
+    -2.5683836936950684
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 7368,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 7368,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5123,
+   "count": 7833,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 154,
+   "max": [
+    0.847216784954071,
+    1.374075174331665,
+    0.5622241497039795
+   ],
+   "min": [
+    -0.5365011096000671,
+    0,
+    -0.5517181158065796
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 154,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 154,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5123,
+   "count": 162,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 31164,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 31164,
+   "byteOffset": 31164,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 20776,
+   "byteOffset": 62328,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 8004,
+   "byteOffset": 83104,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 88416,
+   "byteOffset": 91108,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 88416,
+   "byteOffset": 179524,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 58944,
+   "byteOffset": 267940,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 15666,
+   "byteOffset": 326884,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 1848,
+   "byteOffset": 342552,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 1848,
+   "byteOffset": 344400,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 1232,
+   "byteOffset": 346248,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 324,
+   "byteOffset": 347480,
+   "target": 34963
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 347804,
+   "uri": "SM_FirSaplingM_01.bin"
+  }
+ ]
+}

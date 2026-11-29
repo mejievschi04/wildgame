@@ -5,11 +5,12 @@ extends RefCounted
 const Detail := preload("res://world/settlement_detail.gd")
 
 const PLANS := {
-	"aruun": {"radius": 65.0, "style": "red", "districts": [
+	# the Ruins of Arun (C3): an empty old city in its sandy basin, nobody's banner over it
+	"aruun": {"radius": 65.0, "style": "player", "districts": [
 		["sacred_hearth", Vector2(-23, -13), "hearth"],
 		["homes", Vector2(-26, 27), "homes"],
 		["workshops", Vector2(17, 32), "workshops"],
-		["occupied_quarter", Vector2(31, -18), "garrison"],
+		["east_homes", Vector2(31, -18), "homes"],
 	]},
 	"varkai": {"radius": 62.0, "style": "red", "districts": [
 		["chiefs_hall", Vector2(-31, -16), "hall"],
@@ -64,26 +65,28 @@ static func build(world: ForestWorld, city: Node3D, id: String, center: Vector2,
 		_road(roads, world, hub - side * 5.5, hub + side * 5.5, 3.1)
 		var front := hub + outward * 8.5
 		var primary_style: String = plan.style
+		var ruin := id == "aruun"   # the Ruins of Arun: every building is a ruin (no hearth smoke, no roofs)
 		if id == "aruun" and role in ["homes", "workshops"]:
 			primary_style = "player"
 		match role:
 			"hearth":
 				_hearth(world, district, hub, outward)
-				place_shelter(world, district, front, hub, Vector2(8, 11), "player", "GatheringShelter")
+				place_shelter(world, district, front, hub, Vector2(8, 11), "player", "GatheringShelter", ruin)
 			"hall", "garrison":
-				place_shelter(world, district, front, hub, Vector2(8, 12), primary_style, "GatheringShelter")
+				place_shelter(world, district, front, hub, Vector2(8, 12), primary_style, "GatheringShelter", ruin)
 			"homes":
 				place_shelter(world, district, front - side * 4.4, hub, Vector2(5.3, 6.8),
 					primary_style, "LongShelter", id == "aruun")
 				place_shelter(world, district, front + side * 4.5, hub, Vector2(4.8, 6.0),
 					primary_style, "FamilyShelter", id == "aruun")
 			_:
-				place_shelter(world, district, front, hub, Vector2(6.5, 8.4), primary_style, "SupplyShelter")
-				Detail.canopy(world, district, hub + outward * 2.4 + side * 2.2, primary_style,
-					atan2(-outward.x, -outward.y))
+				place_shelter(world, district, front, hub, Vector2(6.5, 8.4), primary_style, "SupplyShelter", ruin)
+				if not ruin:
+					Detail.canopy(world, district, hub + outward * 2.4 + side * 2.2, primary_style,
+						atan2(-outward.x, -outward.y))
 		for i: float in [-1.0, 1.0]:
 			var lot := hub + side * (9.4 if role == "homes" else 10.4) * i
-			place_shelter(world, district, lot, hub, Vector2(4.7, 6.4), primary_style, "SideShelter")
+			place_shelter(world, district, lot, hub, Vector2(4.7, 6.4), primary_style, "SideShelter", ruin)
 		if role in ["garrison", "hall"] or id != "aruun":
 			banner(world, district, hub + side * 3.0, plan.style, outward.angle())
 	if id in ["aruun", "varkai"]:
@@ -111,7 +114,8 @@ static func build(world: ForestWorld, city: Node3D, id: String, center: Vector2,
 		"aruun": Vector2(10, -23), "varkai": Vector2(21, 7),
 		"kharum": Vector2(15, -15), "north": Vector2(9, -19),
 	}[id]
-	Detail.tower(world, city, center + tower_offset, plan.style, center)
+	if id != "aruun":   # the ruins keep no lookout
+		Detail.tower(world, city, center + tower_offset, plan.style, center)
 	if id in ["kharum", "north"]:
 		Detail.gate(world, city, center + Vector2(keep_radius + 1.3, 0.0),
 			plan.style, PI * 0.5, 4.5)
