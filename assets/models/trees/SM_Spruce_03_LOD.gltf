@@ -151,35 +151,35 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 3306,
+   "count": 2826,
    "max": [
-    3.858541488647461,
+    3.8132941722869873,
     16.511566162109375,
-    4.101344585418701
+    3.761590003967285
    ],
    "min": [
-    -3.933539628982544,
-    1.0775222778320312,
-    -4.114366054534912
+    -3.5079569816589355,
+    3.4881012439727783,
+    -3.961686611175537
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 3306,
+   "count": 2826,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 3306,
+   "count": 2826,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 6612,
+   "count": 5652,
    "type": "SCALAR"
   }
  ],
@@ -210,26 +210,26 @@
   },
   {
    "buffer": 0,
-   "byteLength": 39672,
+   "byteLength": 33912,
    "byteOffset": 5696,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 39672,
-   "byteOffset": 45368,
+   "byteLength": 33912,
+   "byteOffset": 39608,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 26448,
-   "byteOffset": 85040,
+   "byteLength": 22608,
+   "byteOffset": 73520,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 13224,
-   "byteOffset": 111488,
+   "byteLength": 11304,
+   "byteOffset": 96128,
    "target": 34963
   }
  ],
@@ -241,7 +241,7 @@
  ],
  "buffers": [
   {
-   "byteLength": 124712,
+   "byteLength": 107432,
    "uri": "SM_Spruce_03_LOD.bin"
   }
  ]

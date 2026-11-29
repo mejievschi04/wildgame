@@ -1,23 +1,22 @@
-// Climate bands (ForestWorld.jungle_at / tundra_at / taiga_at): north (−z) snowy taiga and glacier beyond the
-// northern range, then the tundra; south (+z) jungle.
-float jungle_at(vec2 p) {
-	return smoothstep(1300.0, 2800.0, p.y + 120.0 * sin(p.x * 0.004)) * smoothstep(-1000.0, 1100.0, p.x);
+// Climate and ground cover read from the world concept (ForestWorld.*_at): two maps over the baked square
+// (x, z -4200..4200), written by tools/bake_reference_world.py bake_biomes:
+//   biome_a  R snowy taiga (alpine plateau)  G jungle  B steppe  A red rock (badlands, canyon)
+//   biome_b  R tundra (the cold fringe round the plateau)  G sand (Arun basin)  B swamp  A painted forest
+global uniform sampler2D biome_a : filter_linear, repeat_disable;
+global uniform sampler2D biome_b : filter_linear, repeat_disable;
+
+vec2 biome_uv(vec2 p) {
+	return (p + 4200.0) / 8400.0;
 }
 
-// The cold north beyond the northern range (ForestWorld.taiga_at): snowy taiga, frozen water, the glacier.
-float taiga_at(vec2 p) {
-	return (1.0 - smoothstep(-2560.0, -2020.0, p.y + 90.0 * sin(p.x * 0.0037 + 0.7))) * smoothstep(450.0, 1500.0, p.x);
-}
+float jungle_at(vec2 p) { return textureLod(biome_a, biome_uv(p), 0.0).g; }
+float taiga_at(vec2 p) { return textureLod(biome_a, biome_uv(p), 0.0).r; }
+float steppe_at(vec2 p) { return textureLod(biome_a, biome_uv(p), 0.0).b; }
+float redrock_at(vec2 p) { return textureLod(biome_a, biome_uv(p), 0.0).a; }
+float tundra_at(vec2 p) { return textureLod(biome_b, biome_uv(p), 0.0).r; }
+float sand_at(vec2 p) { return textureLod(biome_b, biome_uv(p), 0.0).g; }
+float swamp_at(vec2 p) { return textureLod(biome_b, biome_uv(p), 0.0).b; }
+float painted_forest_at(vec2 p) { return textureLod(biome_b, biome_uv(p), 0.0).a; }
 
-float tundra_at(vec2 p) {
-	return (1.0 - smoothstep(-1770.0, -1320.0, p.y + 85.0 * sin(p.x * 0.005 + 2.0))) * smoothstep(0.0, 900.0, p.x)
-		* (1.0 - taiga_at(p));
-}
-
-// 0..1 on the glacier's ice (ForestWorld.glacier_at; gen_terrain.py glacier_at): down the river's head valley.
-float glacier_at(vec2 p) {
-	float rx = 3050.0 + 110.0 * sin(p.y * 0.002);
-	float d = abs(p.x - rx);
-	float hw = 170.0 * (0.75 + 0.7 * smoothstep(-3330.0, -4150.0, p.y)) + 28.0 * sin(p.y * 0.011 + 1.7) + 12.0 * sin(p.y * 0.047);
-	return (1.0 - smoothstep(hw - 40.0, hw + 25.0, d)) * smoothstep(-3320.0, -3400.0, p.y);
-}
+// No glacier on the C3 world (kept for the shaders that read it).
+float glacier_at(vec2 p) { return 0.0; }

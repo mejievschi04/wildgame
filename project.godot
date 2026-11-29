@@ -63,6 +63,14 @@ anti_aliasing/quality/use_taa=true
 
 [shader_globals]
 
+biome_a={
+"type": "sampler2D",
+"value": "res://assets/terrain/world_layout/biome_a.png"
+}
+biome_b={
+"type": "sampler2D",
+"value": "res://assets/terrain/world_layout/biome_b.png"
+}
 wind_strength={
 "type": "float",
 "value": 0.3

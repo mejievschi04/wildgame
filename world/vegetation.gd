@@ -25,6 +25,9 @@ static func climate_tree(id: String, x: float, z: float, species: StringName) ->
 		if h < t * 0.85:
 			return []
 		return [&"spruce", lerpf(1.0, 0.5, t)]  # a few stunted spruce out on the tundra
+	# the steppe's lone broadleaves; the swamp's alder carr
+	if ForestWorld.steppe_at(x, z) > 0.4 or ForestWorld.swamp_at(x, z) > 0.4:
+		return [&"alder", 0.9]
 	if ForestWorld.taiga_at(x, z) > 0.5:
 		if ForestWorld.glacier_at(x, z) > 0.1:
 			return []  # nothing grows on the ice

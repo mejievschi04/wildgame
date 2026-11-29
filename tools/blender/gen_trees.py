@@ -383,14 +383,19 @@ def trunk_at(path, H, z):
     return path[i].lerp(path[i + 1], max(0.0, min(f, 1.0)))
 
 
+CROWN_BASE_MIN, CROWN_BASE_MAX = 3.8, 4.4   # spruce: where the live (green) crown starts, metres
+
+
 def spruce2(seed):
     rng = random.Random(seed)
     b = Builder()
     H = rng.uniform(14.0, 17.0)
     r0 = rng.uniform(0.27, 0.34)
     path, radii = trunk_with_flare(b, H, r0, Vector((rng.uniform(-0.25, 0.25), rng.uniform(-0.25, 0.25), 0)), rng, 16)
-    crown_base = rng.uniform(1.2, 2.2)
-    center = Vector((0, 0, H * 0.45))
+    # the live crown starts well above a walker's head: the lowest boughs sag, so their needles still clear ~2.7 m
+    # (the smallest trees are placed at about this size); below it only bare dead twigs, as on forest spruces
+    crown_base = rng.uniform(CROWN_BASE_MIN, CROWN_BASE_MAX)
+    center = Vector((0, 0, H * 0.5))
     # dead lower branches: bare grey twigs on the shaded lower trunk
     z = 0.6
     while z < crown_base + 1.2:
@@ -414,6 +419,8 @@ def spruce2(seed):
             Lk = L * rng.uniform(0.8, 1.12)
             out = horiz(ang)
             droop = rng.uniform(0.18, 0.42) * (1 - rel * 0.5)
+            if rel < 0.12:
+                droop *= 0.55   # the lowest whorls held out flatter: they would hang down to head height
             # the bough: out and down, the tip curving up again (spruce boughs sag in a gentle S)
             def at(t, out=out, Lk=Lk, droop=droop, base=base):
                 return base + out * Lk * t + Vector((0, 0, -droop * Lk * math.sin(t * math.pi * 0.85) + 0.18 * Lk * t * t))

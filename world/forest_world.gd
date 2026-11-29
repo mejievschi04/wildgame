@@ -13,11 +13,10 @@ const Layout := preload("res://world/world_layout.gd")
 static var SPAWN := Layout.point("player_camp")
 static var VOLCANO := Layout.point("volcano")
 static var OLD_CAMP := SPAWN + Vector2(55.0, -58.0)
-const LAKE_CENTER := Vector2(1200.0, -670.0)
-const LAKE_RADIUS_X := 160.0
-const LAKE_RADIUS_Z := 112.0
-## Lake bounds are shared with the terrain bake in data/world_layout.json.
-const LAKES := [Vector4(1200.0, -670.0, 160.0, 112.0)]
+## Standing water outside the rivers (x, z, radius x, radius z): the Great Freshwater Lake and the swamp's pools,
+## written by the terrain bake (tools/bake_reference_world.py bake_lakes) round the water painted on the concept.
+## Each is a water surface at WATER_LEVEL (the terrain hides it where the ground stands above) and a swim volume.
+static var LAKES: Array = _load_lakes()
 const GLACIER_SNOUT := -3330.0
 const GLACIER_HALF_W := 170.0
 ## Relief baked offline (tools/bake_reference_world.py): the final float32 heights on a BAKE_N² grid
@@ -566,20 +565,19 @@ func _terrain_height(x: float, z: float) -> float:
 	return bake_height(x, z)
 
 
-## Climate bands, north (−z) to south (+z): tundra · taiga · temperate · jungle. 0..1, with wavy borders.
-## Keep in sync with biome.gdshaderinc.
+## Climate read from the concept (biome maps, see _biome): keep in sync with biome.gdshaderinc.
 static func jungle_at(x: float, z: float) -> float:
-	return smoothstep(1300.0, 2800.0, z + 120.0 * sin(x * 0.004)) * smoothstep(-1000.0, 1100.0, x)
+	return _biome(_biome_a, x, z).g
 
 
+## The cold open fringe round the snowy plateau: lichen, dwarf shrubs, stunted spruce (0..1).
 static func tundra_at(x: float, z: float) -> float:
-	return (1.0 - smoothstep(-1770.0, -1320.0, z + 85.0 * sin(x * 0.005 + 2.0))) \
-		* smoothstep(0.0, 900.0, x) * (1.0 - taiga_at(x, z))
+	return _biome(_biome_b, x, z).r
 
 
-## The cold north beyond the northern range: snowy taiga, frozen water, the glacier mountains (0..1).
+## The snowy alpine plateau in the north (0..1): snow cover, frozen pools, conifers only.
 static func taiga_at(x: float, z: float) -> float:
-	return (1.0 - smoothstep(-2560.0, -2020.0, z + 90.0 * sin(x * 0.0037 + 0.7))) * smoothstep(450.0, 1500.0, x)
+	return _biome(_biome_a, x, z).r
 
 
 ## Any cold climate (tundra or taiga): cold-hardy animals, frost, snow.
@@ -587,18 +585,9 @@ static func cold_at(x: float, z: float) -> float:
 	return maxf(tundra_at(x, z), taiga_at(x, z))
 
 
-## 0..1 on the glacier's ice (keep in sync with gen_terrain.py glacier_at and biome.gdshaderinc).
-static func glacier_at(x: float, z: float) -> float:
-	var rx := 3050.0 + 110.0 * sin(z * 0.002)
-	var d := absf(x - rx)
-	var hw := glacier_half_w(z)
-	return (1.0 - smoothstep(hw - 40.0, hw + 25.0, d)) * smoothstep(GLACIER_SNOUT + 10.0, GLACIER_SNOUT - 70.0, z)
-
-
-## Half-width of the glacier's ice at z (gen_terrain.py glacier_half_w): broad cirque, narrower tongue.
-static func glacier_half_w(z: float) -> float:
-	var up := smoothstep(GLACIER_SNOUT, -4150.0, z)
-	return GLACIER_HALF_W * (0.75 + 0.7 * up) + 28.0 * sin(z * 0.011 + 1.7) + 12.0 * sin(z * 0.047)
+## No glacier on the C3 world (kept for the callers: always 0).
+static func glacier_at(_x: float, _z: float) -> float:
+	return 0.0
 
 
 ## Dry, walkable ground well inside the map (hunting grounds, forage spots).
@@ -1702,3 +1691,69 @@ func get_node_by_save_id(id: String) -> Node:
 
 static func _vec(a: Array) -> Vector3:
 	return Vector3(float(a[0]), float(a[1]), float(a[2]))
+
+
+static func _load_lakes() -> Array:
+	var out: Array = []
+	var path := Layout.TERRAIN_DIR + "lakes.json"
+	if FileAccess.file_exists(path):
+		for lk: Array in JSON.parse_string(FileAccess.get_file_as_string(path)).lakes:
+			out.append(Vector4(float(lk[0]), float(lk[1]), float(lk[2]), float(lk[3])))
+	return out
+
+
+## Climate and ground cover read from the concept (tools/bake_reference_world.py bake_biomes): two 512² maps over
+## the whole baked square, shared with the shaders (global uniforms biome_a / biome_b, biome.gdshaderinc).
+const BIOME_A := Layout.TERRAIN_DIR + "biome_a.png"
+const BIOME_B := Layout.TERRAIN_DIR + "biome_b.png"
+static var _biome_a: Image = _load_biome(BIOME_A)
+static var _biome_b: Image = _load_biome(BIOME_B)
+
+
+static func _load_biome(path: String) -> Image:
+	var tex := load(path) as Texture2D if ResourceLoader.exists(path) else null
+	var img := tex.get_image() if tex else null
+	if img and img.is_compressed():
+		img.decompress()
+	return img
+
+
+## Bilinear sample of a biome map at world (x, z).
+static func _biome(img: Image, x: float, z: float) -> Color:
+	if img == null:
+		return Color(0, 0, 0, 0)
+	var n := img.get_width()
+	var fx := clampf((x + HALF) / SIZE * (n - 1), 0.0, n - 1.001)
+	var fz := clampf((z + HALF) / SIZE * (n - 1), 0.0, n - 1.001)
+	var ix := int(fx)
+	var iz := int(fz)
+	var tx := fx - ix
+	var tz := fz - iz
+	var a := img.get_pixel(ix, iz).lerp(img.get_pixel(ix + 1, iz), tx)
+	var b := img.get_pixel(ix, iz + 1).lerp(img.get_pixel(ix + 1, iz + 1), tx)
+	return a.lerp(b, tz)
+
+
+## The open grassland of the eastern steppe basin (0..1): few trees, tall dry grass, the herds.
+static func steppe_at(x: float, z: float) -> float:
+	return _biome(_biome_a, x, z).b
+
+
+## The red rock of the dry badlands and the canyon corridor (0..1): stepped mesas, sparse scrub.
+static func redrock_at(x: float, z: float) -> float:
+	return _biome(_biome_a, x, z).a
+
+
+## The sandy floor of the Arun basin (0..1).
+static func sand_at(x: float, z: float) -> float:
+	return _biome(_biome_b, x, z).g
+
+
+## The swamp basin north of the lake (0..1): wet lowland, pools, reeds.
+static func swamp_at(x: float, z: float) -> float:
+	return _biome(_biome_b, x, z).b
+
+
+## How wooded the concept paints the ground (0..1).
+static func painted_forest_at(x: float, z: float) -> float:
+	return _biome(_biome_b, x, z).a

@@ -79,6 +79,8 @@ void vertex() {
 			* (1.0 - smoothstep(0.25, 0.55, texture(terrain_masks, wrapped / map_size + 0.5).r));  // not in creek beds
 		tg = taiga_at(wrapped);
 		want *= (1.0 - 0.88 * tg) * (1.0 - glacier_at(wrapped));
+		// bare red rock of the badlands and the canyon, the sand of the Arun basin: only a few tufts
+		want *= (1.0 - 0.85 * redrock_at(wrapped)) * (1.0 - 0.9 * sand_at(wrapped));
 		tn = tundra_at(wrapped);
 		visible_card = hash(inst.xz) <= want && hash(inst.xz + 53.0) <= 1.0 - 0.45 * tn;
 	}
@@ -120,7 +122,12 @@ void vertex() {
 			col = floor(hash(inst.xz + 91.0) * 3.99);
 			hmul = col == 2.0 ? 2.6 : (col == 0.0 ? 2.0 : 1.6);
 		}
+		float st = steppe_at(wrapped);
+		float swp = swamp_at(wrapped);
 		if (!forest_floor) {
+			// the steppe: tall, dry golden grass, few flowers; the swamp: tall lush sedge
+			if (r2 < st * 0.85) col = 2.0;
+			if (swp > 0.4 && r2 < swp * 0.7) col = 1.0;
 			if (col == 2.0) col = mix(col, 0.0, step(0.5, jg));          // no dry clumps in the jungle
 			if (col == 3.0 && tn > 0.5 && r2 > 0.15) col = 2.0;          // few flowers on the tundra
 			if (tn > 0.3 && r2 < tn * 0.6) col = 2.0;
@@ -128,12 +135,13 @@ void vertex() {
 		}
 		v_tundra = max(tn, tg);
 		v_col = col;
-		v_dry = dryness;
+		v_dry = max(dryness, st);
 		v_tint = 0.85 + 0.3 * hash(inst.xz + 5.0);
 		if (tg > 0.5) { col = 2.0; hmul *= 0.8; }
 		vec3 local = VERTEX - inst;
 		float hscale = (forest_floor || col == 4.0 ? hmul : (col == 1.0 ? 1.5 : 1.0) * mix(1.0, 1.35, jg)) * mix(0.75, 1.25, hash(inst.xz + 9.0));
 		hscale *= mix(1.0, 0.55, tn);                    // tundra: everything hugs the ground
+		hscale *= mix(1.0, 1.55, st) * mix(1.0, 1.4, swp);   // the steppe's and the swamp's tall grass
 		local.y *= fade * hscale;
 		local.xz *= fade;
 		float top = clamp(1.0 - UV.y, 0.0, 1.0);  // atlas: roots at the bottom (UV.y = 1)

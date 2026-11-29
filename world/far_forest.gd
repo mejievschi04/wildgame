@@ -308,7 +308,13 @@ static func grove_at(x: float, z: float) -> float:
 	# none in the start valley (no trees grow within SPAWN_CLEAR of the spawn)
 	var open_valley := smoothstep(SPAWN_CLEAR, SPAWN_CLEAR + 45.0, Vector2(x, z).distance_to(ForestWorld.SPAWN))
 	var g := smoothstep(-0.05, 0.35, _groves.get_noise_2d(x, z))
+	# the concept paints where the woods are: groves follow it, the noise breaks them into stands and clearings
+	var pf := ForestWorld.painted_forest_at(x, z)
+	g = maxf(g * (0.3 + 0.7 * pf), pf * 0.8)
 	g = maxf(g, ForestWorld.jungle_at(x, z) * 0.9)          # the jungle closes into one canopy
+	g *= 1.0 - 0.97 * smoothstep(0.0, 0.6, ForestWorld.steppe_at(x, z))   # the steppe is open grassland, a tree here and there
+	g *= 1.0 - 0.92 * ForestWorld.redrock_at(x, z)          # bare red rock in the badlands and the canyon
+	g *= 1.0 - ForestWorld.sand_at(x, z)                    # the sandy Arun basin
 	g *= 1.0 - 0.85 * ForestWorld.tundra_at(x, z)           # the tundra is open
 	g = maxf(g, ForestWorld.taiga_at(x, z) * 0.75)           # the snowy taiga is one forest, broken by clearings
 	g *= 1.0 - ForestWorld.glacier_at(x, z)

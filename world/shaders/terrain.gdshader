@@ -54,7 +54,7 @@ void fragment() {
 	float gully = smoothstep(0.45, 0.85, tm.g) * smoothstep(0.12, 0.3, slope) * smoothstep(25.0, 60.0, h);
 	float rock = max(max(smoothstep(0.22, 0.42, slope + (n2 - 0.5) * 0.06), gully),
 		smoothstep(128.0, 160.0, h + n1 * 6.0));
-	float northern_range = smoothstep(800.0, 1800.0, wpos.x) * (1.0 - smoothstep(-2200.0, -1620.0, wpos.z));
+	float northern_range = smoothstep(0.1, 0.6, taiga_at(wpos.xz) + tundra_at(wpos.xz) * 0.5);   // the snowy plateau
 	float snow_line = mix(278.0, 165.0, northern_range);
 	float snow = smoothstep(snow_line, snow_line + 30.0, h + n1 * 6.0) * (1.0 - smoothstep(0.4, 0.58, slope));
 	// the cold north lies under snow: everywhere but the steepest rock, thinner under the densest canopy, with
@@ -148,6 +148,37 @@ void fragment() {
 		alb = mix(alb, alb * vec3(0.7, 0.95, 0.55), jg * w[1] * 0.7);
 		vec3 soil = mix(vec3(0.20, 0.10, 0.05), vec3(0.11, 0.13, 0.05), smoothstep(0.4, 0.7, n2));
 		alb = mix(alb, soil * (0.8 + 0.4 * n1), jg * w[0] * 0.7);
+	}
+	// ---- ground cover painted on the concept: steppe, red rock, sand, swamp (biome.gdshaderinc)
+	float st = steppe_at(wpos.xz);
+	float rr = redrock_at(wpos.xz);
+	float sd = sand_at(wpos.xz);
+	float sw = swamp_at(wpos.xz);
+	float lum_g = dot(alb, vec3(0.299, 0.587, 0.114));
+	if (st > 0.0) {
+		// steppe: dry golden grass, olive patches where it is greener, bare dusty spots
+		float m = texture(macro_noise, wpos.xz * 0.012 + vec2(0.31, 0.77)).r;
+		vec3 gold = mix(vec3(0.52, 0.44, 0.20), vec3(0.36, 0.36, 0.16), smoothstep(0.38, 0.72, m));
+		gold = mix(gold, vec3(0.55, 0.47, 0.33), smoothstep(0.75, 0.9, n2) * 0.6);
+		alb = mix(alb, gold * clamp(lum_g / 0.3, 0.7, 1.3), st * ground * 0.85);
+	}
+	if (rr > 0.0) {
+		// badlands and canyon: rust and ochre rock in horizontal bands (the strata of the mesas)
+		float band = sin(h * 0.32 + n1 * 2.2) * 0.5 + 0.5;
+		vec3 redc = mix(vec3(0.50, 0.24, 0.12), vec3(0.70, 0.45, 0.26), band);
+		redc = mix(redc, vec3(0.62, 0.52, 0.40), smoothstep(0.7, 0.95, n2) * 0.4);
+		alb = mix(alb, redc * clamp(lum_g / 0.35, 0.6, 1.4), rr * (w[3] + ground * 0.7) * 0.85);
+	}
+	if (sd > 0.0) {
+		// the Arun basin: pale sand and packed dust between the ruins
+		vec3 sandc = mix(vec3(0.72, 0.62, 0.44), vec3(0.62, 0.53, 0.37), smoothstep(0.4, 0.7, n2));
+		alb = mix(alb, sandc * clamp(lum_g / 0.32, 0.75, 1.25), sd * ground * 0.85);
+	}
+	if (sw > 0.0) {
+		// the swamp: dark peat and wet moss, standing water in the hollows
+		vec3 muck = mix(vec3(0.08, 0.09, 0.05), vec3(0.15, 0.19, 0.08), smoothstep(0.35, 0.7, n2));
+		alb = mix(alb, muck, sw * ground * 0.65);
+		wet = max(wet, sw * 0.55 * (1.0 - smoothstep(1.0, 3.5, h)));
 	}
 	alb *= mix(1.0, 0.62, wet);
 	alb = mix(alb, vec3(dot(alb, vec3(0.299, 0.587, 0.114))), w[2] * 0.35);  // muddy banks: earthy, not orange

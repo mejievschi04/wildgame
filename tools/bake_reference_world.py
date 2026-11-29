@@ -8,7 +8,7 @@ import numpy as np
 
 from gen_backdrop import Noise, fbm, ridged, smoothstep, write_png
 import gen_terrain
-import concept_relief
+import concept_c3 as concept_relief   # the C3 world concept (tools/reference/harta_c3.png)
 
 ROOT = Path(__file__).resolve().parent.parent
 LAYOUT = json.loads((ROOT / "data/world_layout.json").read_text())
@@ -94,10 +94,11 @@ _CONCEPT = None
 
 
 def relief(x, z):
-    """The landforms painted on the user's concept map (tools/reference/harta_joc.png, read by concept_relief.py):
-    wherever the map shows bare rock, scree or snow there are mountains, as high as the painted mass is broad
-    (the snowy north-east range the highest); forest and meadow stay low, rolling ground. Ridged noise gives the
-    crests their shape inside the painted outlines; near rivers and towns the crests drop to foothills."""
+    """The landforms painted on the world concept C3 (tools/reference/harta_c3.png, read by concept_c3.py): mountains
+    wherever it shows bare rock or snow, as high as the painted mass is broad; the snowy plateau in the north lifted
+    as a whole; the badlands and the canyon corridor stepped mesas, not peaks; the Arun basin a level floor inside
+    its cliffs; the swamp basin low, wet ground; forest and meadow low rolling ground; and a ring of mountains
+    closing the world at its edge. Ridged noise shapes the crests; near rivers and towns they drop to foothills."""
     global _CONCEPT
     if _CONCEPT is None:
         _CONCEPT = concept_relief.load()
@@ -109,21 +110,39 @@ def relief(x, z):
     rolling = fbm(Noise(207), x/340, z/340, 3)
     ridge = ridged(Noise(206), wx/520, wz/520, 6, gain=.52)
     crest = np.clip((ridge - .2)/.7, 0, 1)
-    snowy = np.clip(c["snow"]*2.5, 0, 1)
-    # Painted rock fraction: ~0.11 over the plains' forest and meadow, 0.25-0.6 in the ranges.
-    mountain = smoothstep(.15, .36, c["range"])                # the painted mountain zones
-    core = smoothstep(.2, .62, c["core"])                      # their bare rocky cores
-    uplift = smoothstep(.14, .36, c["wide"]) * (35 + 110*snowy)
     fine = np.clip((ridged(Noise(210), wx/190, wz/190, 4) - .25)/.7, 0, 1)   # spurs and gullies on the slopes
-    peaks = (mountain*.55 + core*.45) * (240 + 300*snowy) * (.12 + .9*crest + .35*fine)
+    snowy = smoothstep(.12, .45, c["snow_wide"])
+    redw = smoothstep(.22, .55, c["red_wide"])
+    sandw = smoothstep(.25, .6, c["sand_wide"])
+    # the world's rim: mountains close it beyond the painting's edge
+    edge = np.maximum(np.abs(x), np.abs(z))
+    rim = smoothstep(3550.0, 4150.0, edge)
+    # where the painting is mostly forest, meadow, steppe, sand or water the land stays low
+    lowland = smoothstep(.45, .72, c["lowland"]) * (1 - snowy)
+    lowland_wide = smoothstep(.4, .7, c["lowland_wide"]) * (1 - snowy)
+    mountain = np.maximum(smoothstep(.3, .58, c["range"]) * (1 - .85*redw) * (1 - lowland), rim)
+    core = smoothstep(.4, .8, c["core"]) * (1 - .85*redw) * (1 - lowland)
+    uplift = np.maximum(smoothstep(.28, .55, c["wide"]) * (1 - lowland_wide), rim) * (45 + 110*snowy)
+    plateau = snowy * 150.0                                    # the snowy alpine plateau stands high
+    peaks = (mountain*.55 + core*.45) * (250 + 230*snowy) * (.12 + .9*crest + .35*fine)
+    # mesas: flat tops in steps, cut by gullies (badlands, canyon corridor)
+    t4 = (fbm(Noise(212), x/420, z/420, 3) + .5) * 4.0 + fbm(Noise(213), x/90, z/90, 2) * .35
+    step = (np.floor(t4) + smoothstep(.62, 1.0, t4 - np.floor(t4))) / 4.0   # terraces with sloping risers
+    mesa = redw * (30 + 70*np.clip(step, 0, 1)) * (.75 + .25*smoothstep(.2, .6, c["core"]))
     hills = (uplift + 25) * (.25*rolling + .1*detail) + c["painted"] * core * 22
-    valleys = smoothstep(50.0, 260.0, river_distance(x, z))   # the map's rivers wind through narrow valleys
+    valleys = smoothstep(50.0, 260.0, river_distance(x, z))   # the rivers wind through valleys
     open_ground = site_clearance(x, z)
     keep = .3 + .7 * valleys * open_ground
-    # On the map the plains' forests stand on low ridges and the meadows lie in the hollows between them.
-    woods = smoothstep(.07, .19, c["core"]) * (1 - mountain)
-    plain = 17 + broad*7 + rolling*3.5 + detail*1.6 + woods * (14 + 10*rolling) * open_ground
-    return plain + uplift + hills + peaks * keep
+    woods = smoothstep(.06, .2, c["forest"]) * (1 - mountain)
+    plain = 18 + broad*8 + rolling*4 + detail*1.5 + woods * (10 + 8*rolling) * open_ground
+    h = plain + uplift + plateau + hills + (peaks + mesa) * keep
+    # the Arun basin: a level sandy floor ringed by its cliffs
+    floor = 24 + detail*1.2 + rolling*1.5
+    h = h + sandw * (floor - h)
+    # the swamp: wet lowland just above the water, pools where it dips under
+    swamp = smoothstep(.3, .7, c["swamp"]) * (1 - mountain)
+    h = h + swamp * ((1.2 + 2.2*rolling + 1.2*detail) - h)
+    return h
 
 
 def river_band(x, z, river):
@@ -145,9 +164,10 @@ def cut_features(h, x, z):
         # (a 380 m valley all the way up left flat round plates at the river heads).
         z0 = river["points"][0][0]
         opening = smoothstep(z0 - 60.0, z0 + 900.0, z)
-        slope = .11 + .5*(1 - opening) + .5*np.clip((h - 60.0)/300.0, 0, 1)  # steep sides in the mountains
-        # The valley is as wide as its sides need to climb back to the land around (no walls in high ground).
-        reach = np.clip((h - 4.0)/slope, width*1.5, 1200.0)
+        slope = .11 + .5*(1 - opening) + 1.1*np.clip((h - 50.0)/220.0, 0, 1)  # steep sides in the mountains
+        # The valley is as wide as its sides need to climb back to the land around, at most a few hundred metres:
+        # through the ranges the rivers run in gorges (C3: the canyon corridor, the passes)
+        reach = np.clip((h - 4.0)/slope, width*1.5, 420.0)
         valley = (1 - smoothstep(reach*.8, reach*1.15, d)) * .9
         # Valley sides keep a natural, uneven surface instead of a smooth cone.
         rough = fbm(Noise(208), x/160, z/160, 3)
@@ -157,18 +177,16 @@ def cut_features(h, x, z):
         bed = -1.65 + np.maximum(d + wobble - width*.44, 0) * .25 \
             + smoothstep(reach*.8, reach*1.25, d) * 2000  # inside the valley only, not a cone over the whole map
         h = np.minimum(h, bed)
-    main = LAYOUT["rivers"][0]
-    for fz, length in [(-200.0, 9.0), (1510.0, 15.0)]:
-        across = np.abs(x - river_x(main, z))
-        crossing = (1 - smoothstep(length*.75, length*1.45, np.abs(z-fz))) \
-            * (1 - smoothstep(15.0, 28.0, across))
-        h += crossing * (np.maximum(h, -.10) - h)
-    lx, lz, rx, rz = LAYOUT["lake"]
-    basin = np.hypot((x-lx)/rx, (z-lz)/rz)
-    h = np.minimum(h, -5 + np.maximum(basin-.72, 0)*23 + smoothstep(2.5, 4.0, basin)*2000)  # local only
-    distance = coast_z(x) - z
-    beach = np.clip(distance*.063, -37.0, 1000.0) + smoothstep(350.0, 750.0, distance)*2000  # the shore only
-    return np.minimum(h, beach)
+    # the Great Freshwater Lake (and the other big painted water): its shore follows the painting
+    c = _CONCEPT(x, z)
+    # big bodies only (the painted rivers are thin; the game's rivers cut their own beds); not on the plateau
+    big = smoothstep(.22, .4, c["water_wide"]) * (1 - smoothstep(.3, .6, c["snow_wide"]))
+    lake = smoothstep(.3, .6, c["water"]) * big
+    if np.any(big > 0):
+        depth = -1.2 - 5.5 * smoothstep(.45, .85, c["water_wide"])   # a clear, shallow-looking lake
+        shore = 0.8 + smoothstep(.5, .0, c["water"]) * 28.0   # the shore rises gently away from the water
+        h = np.where(big > 0, np.minimum(h, np.where(lake > .5, depth, h * (1 - big) + shore * big)), h)
+    return h
 
 
 def flatten_sites(h, x, z, sample):
@@ -182,7 +200,7 @@ def flatten_sites(h, x, z, sample):
 
 
 def bake_streams(h, axis):
-    courses = [
+    courses = [] if LAYOUT.get("version", 2) >= 3 else [
         ("western_run", [(-3100,-780),(-2900,-620),(-2610,-470),(-2250,-350),(-1710,-220),(-1120,-120)],
          LAYOUT["rivers"][2], .55),
         ("red_hills_brook", [(2800,760),(2480,660),(2110,500),(1700,370),(1290,255),(620,140)],
@@ -224,6 +242,8 @@ def add_volcano(h, axis):
 
 
 def bake_map(h, file):
+    """The in-game map: the concept's biomes (snow, rock, forest, meadow, steppe, red rock, sand, water) shaded by
+    the baked relief."""
     n = 1600
     px = 2 * PLAYABLE / n
     coords = -PLAYABLE + (np.arange(n) + .5) * px
@@ -234,35 +254,75 @@ def bake_map(h, file):
     normal = np.sqrt(1.0 + (gx*2.2)**2 + (gz*2.2)**2)
     light = np.clip((.68 + gx*.94 + gz*.7) / normal, -.1, 1.2)
     grain = fbm(Noise(211), x/245, z/245, 4)
-    forest = smoothstep(.25, .6, grain*.9 + .38) * (1-smoothstep(.52,.88,np.hypot(gx,gz)))
-    forest *= (1-smoothstep(205.0,320.0,terrain))
-    low = np.array([.37,.42,.20])
-    dark = np.array([.10,.24,.15])
-    rock = np.array([.58,.49,.37])
-    dry = smoothstep(78.0, 230.0, terrain) * (1-.55*forest)
-    tint = low + forest[...,None]*(dark-low)
-    tint += dry[...,None]*(rock-tint)
-    white = np.array([.89,.92,.94])
-    snow = smoothstep(170.0,320.0,terrain) * smoothstep(250.,1600.,x) * (1-smoothstep(-2100.,-1350.,z))
-    tint += snow[...,None]*(white-tint)
-    tint *= (.52 + .69*light + .13*grain)[...,None]
-    depth = smoothstep(-1.5,-32.,terrain)
-    aqua = np.array([.12,.43,.43])
-    deep = np.array([.027,.13,.20])
-    water = aqua + depth[...,None]*(deep-aqua)
-    tint = np.where((terrain<.12)[...,None],water,tint)
-    coast = (np.abs(coast_z(x)-z)<22) & (terrain>0) & (terrain<2)
-    tint[coast] = tint[coast]*.50 + np.array([.38,.32,.22])*.50
-    img = np.empty((n,n,4), np.uint8)
-    img[...,:3] = np.clip(tint*255,0,255)
-    img[...,3] = 255
+    c = _CONCEPT(x, z)
+    cols = {"meadow": (.42, .50, .24), "forest": (.11, .25, .14), "rock": (.52, .47, .40), "snow": (.90, .93, .95),
+            "steppe": (.72, .62, .30), "red": (.62, .33, .18), "sand": (.78, .68, .47)}
+    total = sum(np.clip(c[k], 0, 1) for k in cols) + 1e-3
+    tint = sum(np.clip(c[k], 0, 1)[..., None] * np.array(v) for k, v in cols.items()) / total[..., None]
+    snow_h = smoothstep(150.0, 300.0, terrain) * smoothstep(.05, .3, c["snow_wide"])
+    tint += snow_h[..., None] * (np.array(cols["snow"]) - tint)
+    tint *= (.52 + .69*light + .13*grain)[..., None]
+    depth = smoothstep(-1.5, -16., terrain)
+    aqua = np.array([.12, .43, .43])
+    deep = np.array([.027, .13, .20])
+    water = aqua + depth[..., None]*(deep-aqua)
+    tint = np.where((terrain < .12)[..., None], water, tint)
+    img = np.empty((n, n, 4), np.uint8)
+    img[..., :3] = np.clip(tint*255, 0, 255)
+    img[..., 3] = 255
     write_png(file, img)
+
+
+def bake_biomes(h, axis):
+    """Climate and ground cover for the game and its shaders, read from the concept (ForestWorld.*_at,
+    biome.gdshaderinc), over the whole baked square (x, z -HALF..HALF), 512 px:
+      biome_a.png  R snowy taiga (the alpine plateau)  G jungle  B steppe  A red rock (badlands, canyon)
+      biome_b.png  R tundra (the cold open fringe round the plateau)  G sand (the Arun basin)  B swamp
+                   A forest (how wooded the concept paints the ground)"""
+    n = 512
+    coords = np.linspace(-HALF, HALF, n)
+    x, z = np.meshgrid(coords, coords)
+    c = _CONCEPT(x, z)
+    taiga = smoothstep(.1, .32, c["snow_wide"])
+    tundra = smoothstep(.02, .1, c["snow_wide"]) * (1 - taiga)
+    jungle = smoothstep(.25, .55, c["jungle"])
+    steppe = smoothstep(.15, .42, c["steppe_wide"]) * (1 - jungle)
+    red = smoothstep(.15, .42, c["red_wide"])
+    sand = smoothstep(.2, .5, c["sand_wide"])
+    swamp = smoothstep(.3, .7, c["swamp"])
+    forest = np.clip(c["forest"] * 1.6, 0, 1)
+    for name, chans in (("biome_a.png", (taiga, jungle, steppe, red)), ("biome_b.png", (tundra, sand, swamp, forest))):
+        img = np.dstack([np.clip(ch * 255, 0, 255).astype(np.uint8) for ch in chans])
+        write_png(OUT / name, img)
+
+
+def bake_lakes():
+    """Standing water outside the rivers: ellipses round the Great Freshwater Lake (the painted big water) and the
+    swamp's pools, for the game's water surfaces and swimming volumes (lakes.json, ForestWorld.LAKES). The surface
+    lies at the water level; the terrain hides it wherever the ground stands above."""
+    n = 800
+    coords = np.linspace(-PLAYABLE, PLAYABLE, n)
+    x, z = np.meshgrid(coords, coords)
+    c = _CONCEPT(x, z)
+    lakes = []
+    big = (c["water_wide"] > .22) & (c["snow_wide"] < .3) & (c["water"] > .3)
+    if big.any():
+        xs, zs = x[big], z[big]
+        lakes.append([float((xs.min() + xs.max()) / 2), float((zs.min() + zs.max()) / 2),
+                      float((xs.max() - xs.min()) / 2 * 1.45 + 60), float((zs.max() - zs.min()) / 2 * 1.45 + 60)])
+    swamp = c["swamp"] > .5
+    if swamp.any():
+        xs, zs = x[swamp], z[swamp]
+        lakes.append([float((xs.min() + xs.max()) / 2), float((zs.min() + zs.max()) / 2),
+                      float((xs.max() - xs.min()) / 2 * 1.42), float((zs.max() - zs.min()) / 2 * 1.42)])
+    (OUT / "lakes.json").write_text(json.dumps({"lakes": [[round(v, 1) for v in lk] for lk in lakes]}))
+    return lakes
 
 
 def main():
     global COAST_POINTS
     OUT.mkdir(parents=True, exist_ok=True)
-    COAST_POINTS = painted_coast()
+    COAST_POINTS = [(-6000.0, 99999.0), (6000.0, 99999.0)]   # no sea on C3
     (OUT / "coast.json").write_text(json.dumps({"points": [[round(a, 1), round(b, 1)] for a, b in COAST_POINTS]},
                                                separators=(",", ":")))
     axis = np.linspace(-HALF, HALF, COARSE, dtype=np.float32)
@@ -289,12 +349,10 @@ def main():
         part = cut_features(h[start:end], x, z)
         h[start:end] = flatten_sites(part, x, z, lambda px,pz: height_by_point[px,pz])
     bake_streams(h, axis)
-    cave_specs = [
-        {"id":"kharum_cave", "entry":(-1840.,-2160.), "dir":260., "length":68.,
-         "hw":3., "height":4.2, "chamber":9., "chamber_height":7.5},
-        {"id":"varkai_grotto", "entry":(2503.,1414.), "dir":66., "length":28.,
-         "hw":2.6, "height":3.6, "chamber":5.5, "chamber_height":4.8},
-    ]
+    cave_specs = [{"id": c["id"], "entry": tuple(float(v) for v in c["at"]), "dir": float(c["dir"]),
+                   "length": 68. if i == 0 else 28., "hw": 3. if i == 0 else 2.6, "height": 4.2 if i == 0 else 3.6,
+                   "chamber": 9. if i == 0 else 5.5, "chamber_height": 7.5 if i == 0 else 4.8}
+                  for i, c in enumerate(LAYOUT["caves"])]
     caves = []
     for cave in cave_specs:
         cx, cz = cave["entry"]
@@ -318,10 +376,13 @@ def main():
         caves.append(result)
         h[np.ix_(iz[:count], ix[:count])] = patch
     (OUT / "caves.json").write_text(json.dumps({"caves":caves}, separators=(",", ":")))
-    add_volcano(h, axis)
+    if LAYOUT.get("version", 2) < 3:
+        add_volcano(h, axis)
     h = (np.round(h*100)/100).astype("<f4")
     (OUT / "height.bin").write_bytes(zlib.compress(h.tobytes(), 6))
     bake_map(h, OUT / "relief.png")
+    bake_biomes(h, axis)
+    print("lakes", bake_lakes())
     for name, center in height_by_point.items():
         print(name, round(center,1))
     print(f"Baked {size}² terrain and 1600² map from the same geography.")

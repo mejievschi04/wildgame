@@ -4,7 +4,7 @@ extends Node
 ## Usage: godot --path . -- --autoshot=/abs/out.png [--shot-frames=120] [--shot-hour=21.5] [--shot-scenario=inventory]
 ## Scenarios: none, inventory, journal, pause, camp (lit fire + bed in view), kit (starter items), prompt (aim at sticks),
 ## tribe (Neanderthal clan + two sapiens in a row), tribelife (a camp at work / asleep; SHOT_CAMP=hunters|clan|gatherers),
-## flow (menu → new game through the loading screen; run on main_menu.tscn), keyart (menu art, SHOT_HERD / SHOT_FIRE), build (hut + lean-to + blueprint + active ghost), buildmenu (radial menu), fauna (all species, live), spear / club / bow / axe / knife (weapon in hand; bow mid-draw unless SHOT_REST, SHOT_AIM, SHOT_HOLD), arrows (arrows shot into a deer from the side), river (main river valley from the bank), house (3/4 view of the build demo), farm (garden beds + wild plants).
+## flow (menu → new game through the loading screen; run on main_menu.tscn), keyart (menu art, SHOT_HERD / SHOT_FIRE), build (hut + lean-to + blueprint + active ghost), buildmenu (radial menu), fauna (all species, live), spear / club / bow / axe / knife (weapon in hand; bow mid-draw unless SHOT_REST, SHOT_AIM, SHOT_HOLD), arrows (arrows shot into a deer from the side), river (main river valley from the bank), house (3/4 view of the build demo), farm (garden beds + wild plants), tree (a standing tree at eye level, SHOT_TREE, SHOT_DIST).
 
 var out_path := ""
 var frames := 120
@@ -333,6 +333,21 @@ func _ready() -> void:
 		p.look_at(Vector3(stump.x - 4.0, p.global_position.y, stump.z))
 		p.rotation = Vector3(0, p.rotation.y, 0)
 		p.head.rotation.x = -0.35
+	if scenario == "tree":  # a standing tree from a walker's eye, SHOT_DIST m away (SHOT_TREE=spruce / pine / alder)
+		session.world.wildlife.enabled = false
+		var tkind := _env("tree")
+		var near: TreeNode = null
+		for n in session.get_tree().get_nodes_in_group("resource_node"):
+			if n is TreeNode and (tkind == "" or String((n as TreeNode).species) == tkind) \
+					and (near == null or n.global_position.distance_to(p.global_position) < near.global_position.distance_to(p.global_position)):
+				near = n
+		if near:
+			var td := float(_env("dist")) if _env("dist") != "" else 3.5
+			var at := near.global_position + Vector3(td, 0, td * 0.4)
+			p.global_position = session.world.ground_point(at.x, at.z) + Vector3.UP * 0.3
+			p.look_at(Vector3(near.global_position.x, p.global_position.y, near.global_position.z))
+			p.rotation = Vector3(0, p.rotation.y, 0)
+			p.head.rotation.x = float(_env("pitch")) if _env("pitch") != "" else 0.25
 	if scenario == "fell":  # chop a tree from one side, then watch the fall and the bucking from 16 m to the side
 		session.world.wildlife.enabled = false
 		var kind := _env("tree")  # e.g. SHOT_TREE=spruce / alder / jungle
