@@ -5,10 +5,10 @@
 [resource]
 script = ExtResource("1_roolj")
 item_id = &"fishing_spear"
-grip_position = Vector3(-0.129, 0.136, 0.377)
-handle_direction = Vector3(-0.30851856, 0.3019783, -0.9020119)
-forearm_direction = Vector3(0.044543028, -0.94264346, -0.33081624)
-handle_roll = -140.0
+grip_position = Vector3(0.12, 0.0, 0.15)
+handle_direction = Vector3(-0.350, 0.180, -0.919)
+forearm_direction = Vector3(0.190, -0.947, -0.258)
+handle_roll = 90
 item_scale = 0.9
 light_move = &"thrust"
 heavy_move = &"thrust"
@@ -17,4 +17,9 @@ bob = 0.75
 sprint = 1.1
 breath = 0.7
 length = 1.25
-wrist_bend = 40.0
+wrist_bend = 0.0
+aim_grip_position = Vector3(0.1, 0.45, 0.35)
+grip_point = Vector3(0, -0.4, 0)
+left_hand = true
+left_grip_offset = -0.08
+left_forearm = Vector3(-0.3, -0.8, 0.5)

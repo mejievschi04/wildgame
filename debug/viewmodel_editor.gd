@@ -138,7 +138,7 @@ func _build_ui() -> void:
 		_row(r)
 	_title("Fingers")
 	_finger_pick = OptionButton.new()
-	for f in ["Grip", "Open", "Fist"]:
+	for f in ["Grip", "Partial", "Open", "Fist"]:
 		_finger_pick.add_item(f)
 	_finger_pick.item_selected.connect(func(i: int) -> void:
 		var p := _prof()
@@ -289,7 +289,7 @@ func _sync_from_profile() -> void:
 	fc.resize(5)
 	for k in 5:
 		vals["f%d" % k] = fc[k]
-	_finger_pick.select(maxi(["Grip", "Open", "Fist"].find(String(p.finger_pose)), 0))
+	_finger_pick.select(maxi(["Grip", "Partial", "Open", "Fist"].find(String(p.finger_pose)), 0))
 	for k: String in vals:
 		var s: HSlider = _rows[k][0]
 		s.value = vals[k]

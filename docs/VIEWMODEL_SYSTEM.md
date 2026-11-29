@@ -58,6 +58,95 @@ Problems found, with their causes:
 * Already in the project before this work (kept): `player/viewmodel_motion.gd` (critically damped look lag scaled by
   mass, speed-driven bob, breathing, sprint lowering, landing dip, airborne offset, water damping, wall tuck).
 
+## Hands and holds after the holding guide (2026-11-29)
+
+Checked against a first-person holding guide (stone axe, spear, torch, bow; hand anatomy; do / don't): fingers wrapped
+round the handle with no gap and the thumb over them, wrist straight (0–15°), the tool leaning 20–30° to the right,
+fist low and right of centre, centre of the view clear, a strong weathered forearm with a fur sleeve.
+
+What was wrong and why:
+
+* **Loose grip.** `gen_fp_hand.py` placed the handle under the base of the fingers (1.2 cm behind the knuckle line),
+  so the fingers' first segments hit it at once and the collision closing stopped them at ~120° of total curl: the
+  handle lay in front of half-open fingers. Then `wrist_bend` turned the rigid hand round the handle, which pushed the
+  handle through the fingers on one side and opened a gap on the other.
+* **Fix in the generator.** The fingers now take the joint angles of a power grip (`GRIP_CURL` × `--curl` 0.75, the
+  little finger curled most) and the handle is fitted into the hole they leave: a circle through the knuckle, middle,
+  end joints and tip of the middle and ring fingers gives the handle's axis (`fit_handle`). The handle crosses the palm
+  diagonally (`GRIP_DIAG` 0.45 = 24°), so the tool leans away from the forearm with the wrist straight. `--collide 1`
+  restores the old collision closing. Body: MPFB muscle 1.0, weight 0.8, age 0.6 (thicker hand and forearm).
+* **Skin.** Darker (`--tone` 0.86), uneven sun patches, larger dirt patches, denser dark forearm hair (also on the back
+  of the hand), raised veins on the forearm, mid-scale skin folds, stronger bump.
+* **Fur sleeve** instead of the leather wrist wrap (`make_sleeve`): a lumpy pelt shell from 5.5 cm behind the wrist and
+  1600 hair cards (the player's mantle strands, `M_FP_Sleeve_Fur` → alpha-scissor, two-sided via
+  `Animal._fix_materials`), lying back along the arm, the cuff's hanging forward over the wrist.
+
+Holds (`data/viewmodel`): axe, club, digging stick, torch, knives, sickle and stone are re-posed with the wrist straight
+(`wrist_bend` 0): the palm side toward the eye, so the curled fingers and the thumb over them are what is seen, the
+forearm across to the lower-right corner, the tool leaning right.
+
+**Combat hold.** Player.MOVES were tuned from the old holds; with the new rest holds the blows swung the tool away from
+the target. Each of these profiles now has `has_combat` and `combat_*` (the old hold, copied from commit 2e63638) and
+`swing_forearm` (the old forearm): as a blow, a wind-up or the guard starts the item eases into the combat hold in
+`combat_time` (0.1 s) and back out after (Player `_combat_w`, `HandModels.apply_hold(id, root, aim_w, combat_w)`); the
+swing pivot is taken from the combat hold. The lab poses blows from it (`--lab-debug=1` prints where the item is).
+Checked in the lab: axe, club, digging stick, sickle and knives land on the target post again; the torch flame
+follows the hold (`TORCH_HEAD`).
+
+## Whole arm, elbow IK, palm bones, Partial (2026-11-29)
+
+After studying a 2015 open-source "FPS ARMS RIG" (Blender; MakeHuman arms from the shoulder, IK on the forearm to a
+hand control, metacarpal bones, fingers curled from one bone by Copy Rotation; its mesh and 1k diffuse texture are
+below ours, nothing of it was copied):
+
+* `gen_fp_hand.py` keeps the **upper arm** (`upperarm_r` is the root; `UPPER_KEEP` 0.2 m above the elbow) instead of
+  carrying the forearm on straight (`--short-arm` restores that). The skin under the fur sleeve is cut away before the
+  UVs (the texture goes to the hand); the sleeve keeps the arm's weights and bends at the elbow, its 2600 hair cards
+  follow the shell vertex they grow from.
+* **Palm bones** `palm_{index,middle,ring,pinky}_r` (the base skeleton has none): from near the wrist to each knuckle,
+  the finger hung from it, weights shared out of `hand_r` by distance along and across the metacarpals. In the grip
+  the palm cups (`PALM_CUP`: ring 8°, little finger 14°), which leaves the handle more room in the fist.
+* **Partial** pose (ready, fingers half closed, `PARTIAL_K` 0.6) beside Grip / Open / Fist; empty hands rest in it.
+* `player/arm_ik.gd` — **ArmIK** (SkeletonModifier3D on every first-person hand, mirrored for the left): the hand
+  bone stays at its rest (the fist on the handle), the shoulder is fixed in camera space (`SHOULDER`, behind and
+  below on its side), the elbow is solved between them pointing `POLE` (down and out). Lab: `--lab-ik=0`,
+  `--lab-shoulder=x,y,z`, `--lab-pole=x,y,z`. The arm bones' poses are written as local poses each frame from the
+  rest (the pose clips key their rotations but not their positions).
+* Spear and fishing spear aim hold moved up beside the head (`aim_grip_position` 0.1, 0.45, 0.35): the old one held
+  the hand far in front, so the raised arm crossed the whole view.
+
+## Rule: tools are always held tight (2026-11-29)
+
+* The generator closes the fingers (all joints in `GRIP_CURL`'s proportions) by bisection until their inner skin lies
+  on a `HANDLE_R` haft (`close_to_handle`, `finger_hole`): 16 mm in the hand's own units, which is 19 mm on the items
+  (the game draws the hand `HAND_SCALE` 1.18 larger). It prints `grip curl` and `finger hole`.
+* In the game every hold is fitted to its own handle: `HandModels.handle_radius(id, point)` cuts the item mesh across
+  its handle at the fist and takes the outline's median radius; `grip_curl(id)` turns the difference from
+  `HAND_HOLE_R` (17.5 mm) into extra curl for every finger (FingerAdjust, `CURL_PER_M`: 0.85 mm per degree).
+  Lab: `--lab-handles` prints each item's handle radius along its length and the curl it gets.
+* Two bugs that made the fist look open were fixed: MPFB's non-bone "body" group (weight 1 on every skin vertex) was
+  folded into the forearm, so every hand vertex followed the forearm by half and the fist bent open with the elbow;
+  and the pose clips keyed the arm bones' rotations (they fought ArmIK). Arm bones are no longer keyed.
+* Godot's headless `--import` can keep a stale import of the hand: after regenerating it, delete
+  `.godot/imported/SM_FP_Hand_R.gltf-*` and `T_FP_Hand_*` before importing.
+
+## Two-handed spear (2026-11-29)
+
+* `ViewmodelProfile.left_hand`, `left_grip_offset` (model units along the haft), `left_forearm`, `left_roll`: a second
+  hand, the right one mirrored (`HandL` under the Model), its forearm pointed toward `left_forearm`, ArmIK on the
+  left side, its fingers closed onto the haft's own thickness there (`HandModels.grip_curl_at`). It lets go while
+  aiming (a throw is one-handed). The body's left arm is hidden for such items (`HandModels.shows_left_hand`).
+* Spear and fishing spear: right fist near the butt (`grip_point` y −0.4), left hand 32 cm further up, the shaft
+  running forward and left to the target post, both hands low in the view.
+* ArmIK shoulder lowered to (±0.22, −0.6, 0.0), pole (0.6, −1, 0.3): with the old shoulder (−0.36 high, 0.14 behind)
+  the left upper arm and its sleeve covered the lower half of the view.
+* Lab variants take a left hand: `...,gpx,gpy,gpz,scale,left_offset,lfx,lfy,lfz[,left_roll]`.
+* Not in the Viewmodel Editor (F8) yet: the left-hand fields are set in the .tres.
+
+Fur sleeve (same day): the hair cards use the bear's fine strands (`T_Bear_fur.png`) instead of the mantle's coarse
+ones; the pelt under them is its own texture `T_FP_Sleeve_pelt.png` (the dense strand rows, brightened), since glTF
+does not carry a node mix. Nails darker with grime under the free edge.
+
 ## Calibration still needed (manual or next step)
 
 * **Stone**: the fist is the handle grip closed round a small rock; a dedicated finger pose for a rock (Blender) would look better.

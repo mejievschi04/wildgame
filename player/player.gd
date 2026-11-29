@@ -39,6 +39,9 @@ var _clip_ray: RayCast3D
 var _planar_speed := 0.0
 var _sprinting := false
 var _aim_w := 0.0
+## 0..1: how far the held item has gone from its rest hold into its combat hold (ViewmodelProfile.has_combat).
+var _combat_w := 0.0
+var _combat_applied := false
 var _aim_applied := false
 var body: PlayerBody
 ## Rest position of the held item / hand in camera space: low on the right, the fist in view.
@@ -758,9 +761,14 @@ func _process(delta: float) -> void:
 	# aiming pose of the held item's model
 	var prof := HandModels.profile(_hand_item_id)
 	_aim_w = move_toward(_aim_w, 1.0 if aiming and not drawing else 0.0, delta / prof.aim_time)
-	if _hand_visual and is_instance_valid(_hand_visual) and prof.has_aim and (_aim_w > 0.0 or _aim_applied):
+	# blows and the guard are tuned from the item's combat hold: eased into as they start, out after
+	var fighting := _swinging or _charging or blocking
+	_combat_w = move_toward(_combat_w, 1.0 if fighting else 0.0, delta / prof.combat_time)
+	var shifting := (prof.has_aim and (_aim_w > 0.0 or _aim_applied)) or (prof.has_combat and (_combat_w > 0.0 or _combat_applied))
+	if _hand_visual and is_instance_valid(_hand_visual) and shifting:
 		_aim_applied = _aim_w > 0.0
-		HandModels.apply_hold(_hand_item_id, _hand_visual, _aim_w)
+		_combat_applied = _combat_w > 0.0
+		HandModels.apply_hold(_hand_item_id, _hand_visual, _aim_w, _combat_w)
 
 
 ## The bow in the view: raised before the eye while aiming or drawing, lowered on the left otherwise. The hands
@@ -1073,7 +1081,7 @@ func _clench(on: bool) -> void:
 		return
 	var right := _hand_visual.get_node_or_null("Model/Hand")
 	if right:
-		HandModels.set_fingers(right, &"Fist" if on else &"Open", 0.07 if on else 0.2)
+		HandModels.set_fingers(right, &"Fist" if on else &"Partial", 0.07 if on else 0.2)
 
 
 ## Impact: a camera nudge as the blow lands.
@@ -1338,24 +1346,27 @@ func _refresh_hand() -> void:
 	# the held item draws its own hand: the body's arm makes way (the bow is held in the left hand)
 	# (empty hands draw both forearms)
 	if body:
-		body.set_hidden_arms(HandModels.shows_hand(id) or id == &"bow", id == &"" or id == &"bow")
+		body.set_hidden_arms(HandModels.shows_hand(id) or id == &"bow", HandModels.shows_left_hand(id))
 	_hand_visual = _hand_models.get(id)
 	if _hand_visual == null:
 		_hand_visual = _prepare_hand_model(id)
 	_hand_visual.process_mode = Node.PROCESS_MODE_INHERIT
 	_hand_visual.show()
 	_aim_applied = HandModels.profile(id).has_aim
+	_combat_applied = HandModels.profile(id).has_combat
+	_combat_w = 0.0
 	_draw_hand_in(id)
 	_apply_swing_pose()
 
 
-## A newly taken item comes up from below into the view while the fingers close round it (empty hands open).
+## A newly taken item comes up from below into the view while the fingers close round it (empty hands half close,
+## ready: the "Partial" pose).
 const DRAW_IN := 0.28
 
 
 func _draw_hand_in(id: StringName) -> void:
 	HandModels.set_fingers(_hand_visual, &"Open", 0.0)
-	HandModels.set_fingers(_hand_visual, &"Open" if id == &"" else &"Grip", DRAW_IN * 0.8)
+	HandModels.set_fingers(_hand_visual, &"Partial" if id == &"" else &"Grip", DRAW_IN * 0.8)
 	if _swinging or _charging or id == &"bow" or bool(Settings.get_value("accessibility", "reduce_motion")):
 		return
 	swing_rot = Vector3(-28, 0, 6)

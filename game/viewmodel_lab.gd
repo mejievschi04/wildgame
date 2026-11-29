@@ -53,6 +53,13 @@ func _ready() -> void:
 		for s in list.split(","):
 			_items.append(StringName(s))
 	_poses = str(args.get("lab-poses", "rest")).split(",")
+	ArmIK.enabled = str(args.get("lab-ik", "1")) != "0"
+	if args.has("lab-shoulder"):  # x,y,z: try where the IK's shoulder sits (camera space)
+		var v := str(args["lab-shoulder"]).split_floats(",")
+		ArmIK.SHOULDER = Vector3(v[0], v[1], v[2])
+	if args.has("lab-pole"):  # x,y,z: try where the elbow points
+		var v := str(args["lab-pole"]).split_floats(",")
+		ArmIK.POLE = Vector3(v[0], v[1], v[2])
 	# --lab-variants="a=px,py,pz,hx,hy,hz,fx,fy,fz,roll[,bend];b=..." with a single --lab-items: one shot per variant
 	# of the item's hold (grip position, handle and forearm directions, roll, wrist bend), for trying holds side by side
 	if args.has("lab-variants") and _items.size() == 1:
@@ -60,6 +67,10 @@ func _ready() -> void:
 		_poses = PackedStringArray()
 		for v in _variants:
 			_poses.append(v.split("=")[0])
+	if args.has("lab-handles"):  # each held item's handle: radius along it, and where and how tight the fist sits
+		_handles()
+		get_tree().quit.call_deferred()
+		return
 	if args.has("lab-measure"):
 		_measure()
 		get_tree().quit()
@@ -113,6 +124,24 @@ func _measure() -> void:
 		print("MEASURE %-14s y %.3f..%.3f  x %.3f..%.3f  z %.3f..%.3f  | handle at y=0: centre (%.3f, %.3f) radius %.3f (%d verts)" % [
 			id, lo.y, hi.y, lo.x, hi.x, lo.z, hi.z, c.x, c.z, r, band.size()])
 		m.free()
+
+
+func _handles() -> void:
+	for id: StringName in _items:
+		if id == &"" or id == &"bow" or not HandModels.shows_hand(id):
+			continue
+		var p := HandModels.profile(id)
+		var hp := p.hand_point()
+		var prof := PackedStringArray()
+		for k in range(-24, 25, 2):
+			var y := k * 0.01
+			var r := HandModels.handle_radius(id, Vector3(hp.x, y, hp.z))
+			if r > 0.0:
+				prof.append("%+.2f:%.1f" % [y, r * 1000.0])
+		var r0 := HandModels.handle_radius(id, hp)
+		print("HANDLE %-13s grip y %+.3f r %.1f mm (hand %.1f mm, hole %.1f) curl %+.0f°  | %s" % [id, hp.y, r0 * 1000.0,
+			r0 * p.item_scale / HandModels.HAND_SCALE * 1000.0, HandModels.HAND_HOLE_R * 1000.0, HandModels.grip_curl(id),
+			" ".join(prof)])
 
 
 func _stage() -> void:
@@ -213,13 +242,66 @@ func _show() -> void:
 			prof.grip_point = Vector3(g[11], g[12], g[13])
 		if g.size() > 14:
 			prof.item_scale = g[14]
+		if g.size() > 18:  # ,left offset,lfx,lfy,lfz: a second (left) hand on the haft
+			prof.left_hand = true
+			prof.left_grip_offset = g[15]
+			prof.left_forearm = Vector3(g[16], g[17], g[18])
+		if g.size() > 19:
+			prof.left_roll = g[19]
 		if _built.has(id):
 			(_built[id] as Node3D).free()
 			_built.erase(id)
 		pose = str(args.get("lab-variant-pose", "rest"))
 	var v := _visual(id)
 	v.visible = true
+	if args.has("lab-skin"):  # try the hand's skin material: sss=0..1, spec=0..1, rough=+x (debug)
+		var opts := {}
+		for kv in str(args["lab-skin"]).split(";"):
+			var pr := kv.split("=")
+			opts[pr[0]] = float(pr[1])
+		for mi: MeshInstance3D in v.find_children("*", "MeshInstance3D", true, false):
+			for sidx in mi.mesh.get_surface_count():
+				var mat := mi.get_active_material(sidx) as BaseMaterial3D
+				if mat == null or not String(mat.resource_name).ends_with("_Skin"):
+					continue
+				var d := mat.duplicate() as BaseMaterial3D
+				if opts.has("sss"):
+					d.subsurf_scatter_enabled = opts["sss"] > 0.0
+					d.subsurf_scatter_strength = opts["sss"]
+				if opts.has("spec"):
+					d.metallic_specular = opts["spec"]
+				if opts.has("metal"):
+					d.metallic = opts["metal"]
+				print("LABSKIN ", mi.name, " albedo ", d.albedo_color, " tex ", d.albedo_texture != null, " metallic ", d.metallic, " mtex ", d.metallic_texture != null, " rough ", d.roughness, " sss ", d.subsurf_scatter_enabled, " spec ", d.metallic_specular)
+				mi.set_surface_override_material(sidx, d)
+	if args.has("lab-hide-item"):  # the hand alone: every mesh of the item model hidden, the hand's kept
+		var mdl := v.get_node_or_null("Model")
+		if mdl:
+			for mi: MeshInstance3D in mdl.find_children("*", "MeshInstance3D", true, false):
+				var is_hand := false
+				var n: Node = mi
+				while n != null and n != mdl:
+					if n.name == &"Hand":
+						is_hand = true
+					n = n.get_parent()
+				mi.visible = is_hand
 	_apply_pose(id, v, pose)
+	if args.has("lab-debug") and not v.has_meta(&"dbg_att"):  # a marker on a finger bone: where it really is
+		var sks := v.find_children("*", "Skeleton3D", true, false)
+		if not sks.is_empty():
+			var att := BoneAttachment3D.new()
+			att.bone_name = "index_02_r"
+			(sks[0] as Node).add_child(att)
+			v.set_meta(&"dbg_att", att)
+			var att2 := BoneAttachment3D.new()
+			att2.bone_name = "hand_r"
+			(sks[0] as Node).add_child(att2)
+			v.set_meta(&"dbg_att2", att2)
+	if args.has("lab-debug"):  # where the item, its model and the hand ended up (an item that cannot be seen)
+		var mm := v.get_node_or_null("Model") as Node3D
+		var hh := v.get_node_or_null("Model/Hand") as Node3D
+		print("LAB %s %s: root %s model %s scale %s hand %s" % [id, pose, v.global_position, mm.global_position if mm else null,
+			mm.scale if mm else null, hh.global_position if hh else null])
 	_label.text = "%s   ·   %s   ·   FOV %d   (%d/%d)" % [String(id) if id != &"" else "empty hands", (_poses[_p] + " (" + pose + ")") if not _variants.is_empty() else pose, int(cam.fov), _i + 1, _items.size()]
 	_frame = 0
 
@@ -227,7 +309,9 @@ func _show() -> void:
 ## The item root turned round the elbow by a [rot, pos, twist] pose, exactly as Player._apply_swing_pose does.
 func _apply_pose(id: StringName, v: Node3D, pose: String) -> void:
 	var m := v.get_node_or_null("Model") as Node3D
-	HandModels.apply_hold(id, v, 1.0 if pose == "aim" else 0.0)
+	# blows and the guard are posed from the combat hold, as the player eases into it when a blow starts
+	var fight := pose != "rest" and pose != "aim"
+	HandModels.apply_hold(id, v, 1.0 if pose == "aim" else 0.0, 1.0 if fight else 0.0)
 	var p: Array = PlayerScript.REST_POSE
 	match pose:
 		"windup", "strike":
@@ -248,13 +332,30 @@ func _apply_pose(id: StringName, v: Node3D, pose: String) -> void:
 		b = b * Basis(HandModels.forearm_toward(id).normalized(), deg_to_rad(float(p[2])))
 	v.transform = Transform3D(b, pivot - b * pivot + (p[1] as Vector3))
 	if id == &"":
-		HandModels.set_fingers(v.get_node("Model/Hand"), &"Fist" if pose != "rest" else &"Open", 0.0)
+		HandModels.set_fingers(v.get_node("Model/Hand"), &"Fist" if pose != "rest" else &"Partial", 0.0)
 
 
 func _process(_delta: float) -> void:
 	if _items.is_empty() or _built.is_empty():
 		return
 	_frame += 1
+	if args.has("lab-debug") and _frame == 7:
+		for id: StringName in _built:
+			var v: Node3D = _built[id]
+			if v.visible and v.has_meta(&"dbg_att"):
+				var sk := v.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+				var names := PackedStringArray()
+				for b in sk.get_bone_count():
+					names.append(sk.get_bone_name(b))
+				print("LABDBG bones ", names)
+				for mi: MeshInstance3D in v.find_children("*", "MeshInstance3D", true, false):
+					if mi.skin:
+						var binds := PackedStringArray()
+						for k in mi.skin.get_bind_count():
+							binds.append("%s/%d" % [mi.skin.get_bind_name(k), mi.skin.get_bind_bone(k)])
+						print("LABDBG skin ", mi.name, " ", binds)
+				print("LABDBG index_02 att ", (v.get_meta(&"dbg_att") as Node3D).global_position, " hand att ", (v.get_meta(&"dbg_att2") as Node3D).global_position,
+					" skel ", sk.global_position, " via pose ", sk.global_transform * sk.get_bone_global_pose(sk.find_bone("index_02_r")).origin)
 	if _out == "" or _frame != 8:
 		return
 	var id := _items[_i]

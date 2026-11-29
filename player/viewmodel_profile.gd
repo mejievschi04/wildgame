@@ -35,10 +35,21 @@ extends Resource
 @export_range(0.3, 2.0, 0.01) var item_scale := 1.0
 ## Draw the right hand round the grip.
 @export var show_hand := true
-## Finger pose at rest: Grip (round a handle), Open, Fist.
+## Finger pose at rest: Grip (round a handle), Partial (half closed, ready), Open, Fist.
 @export var finger_pose: StringName = &"Grip"
 ## Extra curl per finger on top of finger_pose (degrees, + closes, - opens): thumb, index, middle, ring, pinky.
 @export var finger_curl := PackedFloat32Array([0, 0, 0, 0, 0])
+
+@export_group("Left hand (two-handed hold)")
+## A second hand on the haft, the left (the right hand stays the main one, at the grip): a spear carried in both
+## hands as in Far Cry Primal. It lets go while aiming (a throw is one-handed).
+@export var left_hand := false
+## Where the left fist closes, along the handle from the model's origin (model units; + toward the head / point).
+@export var left_grip_offset := 0.3
+## Where the left forearm goes from its fist (hand anchor space): toward the lower left.
+@export var left_forearm := Vector3(-0.35, -0.6, 1.0)
+## Turn of the left hand round the haft on top of pointing its forearm (degrees): which side its knuckles face.
+@export_range(-180.0, 180.0, 0.5) var left_roll := 0.0
 
 @export_group("Aim (right mouse button)")
 @export var has_aim := false
@@ -50,10 +61,28 @@ extends Resource
 ## Seconds to raise into the aim and lower out of it.
 @export_range(0.05, 1.0, 0.01) var aim_time := 0.18
 
+@export_group("Combat hold (blows and guard)")
+## The hold the blows (Player.MOVES) and the guard are tuned from: the item blends into it as a blow or the guard
+## starts and back out after, so the rest hold can show the hand as it really grips (fingers round the handle,
+## wrist straight) while every blow still lands on the crosshair.
+@export var has_combat := false
+@export var combat_grip_position := Vector3.ZERO
+@export var combat_handle_direction := Vector3.UP
+@export var combat_forearm_direction := Vector3(0.0, -0.2, 1.0)
+@export_range(-180.0, 180.0, 0.5) var combat_handle_roll := 0.0
+@export_range(-80.0, 80.0, 0.5) var combat_wrist_bend := 0.0
+@export var combat_grip_point := Vector3.ZERO
+## Seconds to go into the combat hold and back.
+@export_range(0.03, 0.6, 0.01) var combat_time := 0.1
+
 @export_group("Moves")
 ## Player.MOVES used by a click and by a held (heavy) blow; "slash" alternates slash_r / slash_l.
 @export var light_move: StringName = &"punch"
 @export var heavy_move: StringName = &"punch"
+## Direction from the fist to the elbow the blows turn round (hand anchor space); zero = the hold's own forearm.
+## A hold that shows the curled fingers has its forearm across the view; its blows still swing from an elbow low
+## behind the fist, as they were tuned.
+@export var swing_forearm := Vector3.ZERO
 
 @export_group("Feel")
 ## 0.3 (a pebble) .. 1.3 (a club): how far a turn throws the item and how slowly it settles.
@@ -84,16 +113,24 @@ static func frame(handle: Vector3, forearm: Vector3) -> Basis:
 
 
 ## Rotation of the item model (unscaled) in the hand anchor's space.
-func item_basis(aim := false) -> Basis:
+func item_basis(aim := false, combat := false) -> Basis:
+	if combat and has_combat:
+		return frame(combat_handle_direction, combat_forearm_direction) * Basis(Vector3.UP, deg_to_rad(-combat_handle_roll))
 	if aim and has_aim:
 		return frame(aim_handle_direction, aim_forearm_direction) * Basis(Vector3.UP, deg_to_rad(-aim_handle_roll))
 	return frame(handle_direction, forearm_direction) * Basis(Vector3.UP, deg_to_rad(-handle_roll))
 
 
 ## Rotation of the hand model in the item model's space (round the handle, then the wrist bend).
-func hand_basis(aim := false) -> Basis:
-	var roll := aim_handle_roll if aim and has_aim else handle_roll
-	var bend := aim_wrist_bend if aim and has_aim else wrist_bend
+func hand_basis(aim := false, combat := false) -> Basis:
+	var roll := handle_roll
+	var bend := wrist_bend
+	if combat and has_combat:
+		roll = combat_handle_roll
+		bend = combat_wrist_bend
+	elif aim and has_aim:
+		roll = aim_handle_roll
+		bend = aim_wrist_bend
 	return Basis(Vector3.UP, deg_to_rad(roll)) * Basis(Vector3.RIGHT, deg_to_rad(bend))
 
 
@@ -103,11 +140,13 @@ func forearm(aim := false) -> Vector3:
 
 
 ## The point of the item model the fist closes on (model space).
-func hand_point() -> Vector3:
-	return Vector3(0.0, grip_offset, 0.0) + grip_point
+func hand_point(combat := false) -> Vector3:
+	return Vector3(0.0, grip_offset, 0.0) + (combat_grip_point if combat and has_combat else grip_point)
 
 
-func position(aim := false) -> Vector3:
+func position(aim := false, combat := false) -> Vector3:
+	if combat and has_combat:
+		return combat_grip_position
 	return aim_grip_position if aim and has_aim else grip_position
 
 

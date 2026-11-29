@@ -67,27 +67,43 @@ const FINGER_BLEND := 0.14
 ## Held in the left hand (its own hand model, its forearm coming from the lower left).
 const LEFT_HAND := [&"bow"]
 ## Whether the right hand is drawn round the item (the bow is held in the left hand).
+static func shows_left_hand(id: StringName) -> bool:
+	return id == &"" or id == &"bow" or (id != &"" and profile(id).left_hand)
+
+
 static func shows_hand(id: StringName) -> bool:
 	return id != &"bow" and (id == &"" or profile(id).show_hand)
 
 
 ## Places a built item's Model (and the hand round it) at its hold, eased by `aim_w` (0..1) toward its aiming hold:
 ## rotations turned the shortest way so a shaft never loops round on the way.
-static func apply_hold(id: StringName, root: Node3D, aim_w := 0.0) -> void:
+## `combat_w` (0..1) eases it on toward the combat hold the blows and guard are tuned from (ViewmodelProfile).
+static func apply_hold(id: StringName, root: Node3D, aim_w := 0.0, combat_w := 0.0) -> void:
 	var m := root.get_node_or_null("Model") as Node3D
 	if m == null or id == &"bow" or id == &"":
 		return
 	var p := profile(id)
 	var e := aim_w * aim_w * (3.0 - 2.0 * aim_w) if p.has_aim else 0.0
+	var c := combat_w * combat_w * (3.0 - 2.0 * combat_w) if p.has_combat else 0.0
 	var sc := p.item_scale * VIEW_SCALE
-	var mb := Basis(p.item_basis().get_rotation_quaternion().slerp(p.item_basis(true).get_rotation_quaternion(), e))
+	var mq := p.item_basis().get_rotation_quaternion().slerp(p.item_basis(true).get_rotation_quaternion(), e)
+	mq = mq.slerp(p.item_basis(false, true).get_rotation_quaternion(), c)
+	var mb := Basis(mq)
+	var hp := p.hand_point().lerp(p.hand_point(true), c)
 	m.basis = mb.scaled(Vector3.ONE * sc)
-	m.position = p.grip_position.lerp(p.position(true), e) - mb * (p.hand_point() * sc)
+	m.position = p.grip_position.lerp(p.position(true), e).lerp(p.position(false, true), c) - mb * (hp * sc)
 	var hand := m.get_node_or_null("Hand") as Node3D
 	if hand:
-		var hb := Basis(p.hand_basis().get_rotation_quaternion().slerp(p.hand_basis(true).get_rotation_quaternion(), e))
-		hand.basis = hb.scaled(hand.scale)
-		hand.position = p.hand_point()
+		var hq := p.hand_basis().get_rotation_quaternion().slerp(p.hand_basis(true).get_rotation_quaternion(), e)
+		hq = hq.slerp(p.hand_basis(false, true).get_rotation_quaternion(), c)
+		hand.basis = Basis(hq).scaled(hand.scale)
+		hand.position = hp
+	var lh := m.get_node_or_null("HandL") as Node3D
+	if lh and p.left_hand:
+		lh.visible = e < 0.5   # a throw is one-handed: the left hand lets go as the spear is raised
+	var fire := root.get_node_or_null("TorchFire") as Node3D
+	if fire:
+		fire.position = m.transform * TORCH_HEAD
 
 
 ## Motion settings of an item (ViewmodelMotion): mass, sway, bob, sprint, breath, length.
@@ -106,11 +122,12 @@ static func forearm_toward(id: StringName) -> Vector3:
 		return FOREARM_TOWARD_L
 	if id == &"":
 		return FOREARM_TOWARD
-	return profile(id).forearm()
+	var p := profile(id)
+	return p.swing_forearm if p.swing_forearm != Vector3.ZERO else p.forearm()
 
 
 ## Yaw (degrees, about the handle = the item's +Y) that points the hand's forearm (its +Z) most toward `toward`.
-static func _forearm_yaw(item_basis: Basis, toward := FOREARM_TOWARD) -> float:
+static func _forearm_yaw(item_basis: Basis, toward := FOREARM_TOWARD, _mirrored := false) -> float:
 	var target := toward.normalized()
 	var best := 0.0
 	var best_dot := -INF
@@ -148,7 +165,7 @@ static func set_fingers(n: Node, pose: StringName, blend := FINGER_BLEND) -> voi
 		ap.play(pose, blend)
 
 
-## Empty hands, as The Forest shows them: both forearms low in the corners of the view, hands half open; the right
+## Empty hands, as The Forest shows them: both forearms low in the corners of the view, hands half closed (Partial); the right
 ## one clenches into a fist to punch. Built like an item's viewmodel (a "Model" the swing turns round the elbow).
 ## Static vars so AutoShot can tune them (SHOT_BARE). The right hand's place is HOLD[&""] (the swing pivots on it).
 static var BARE_R_ROT := Vector3(30, 0, 70)
@@ -170,6 +187,7 @@ static func build_bare() -> Node3D:
 	root.add_child(m)
 	var right := AssetLib.instance(HAND_PATH)
 	right.name = "Hand"
+	ArmIK.attach(right, 1.0)
 	right.scale = Vector3.ONE * HAND_SCALE
 	right.rotation_degrees = Vector3(0, _forearm_yaw(m.basis, FOREARM_TOWARD), 0)
 	m.add_child(right)
@@ -181,13 +199,14 @@ static func build_bare() -> Node3D:
 	root.add_child(lm)
 	var left := AssetLib.instance(HAND_PATH)
 	left.name = "HandL"
+	ArmIK.attach(left, -1.0)
 	left.rotation_degrees = Vector3(0, _forearm_yaw(lm.basis, FOREARM_TOWARD_L), 0)
 	left.scale = mirror_left(Vector3.ONE * VIEW_SCALE * HAND_SCALE)
 	lm.add_child(left)
 	HumanNPC._tune_skin(left)
 	_no_shadows(root)
 	_viewmodel_materials(root)
-	set_fingers(root, &"Open", 0.0)
+	set_fingers(root, &"Partial", 0.0)   # ready, half closed (the guide's "Partial")
 	return root
 
 
@@ -223,6 +242,7 @@ static func build(id: StringName) -> Node3D:
 			# The player's own hand around the grip: a child of the item, so it follows its hold pose and swings.
 			var hand := AssetLib.instance(HAND_PATH)
 			hand.name = "Hand"
+			ArmIK.attach(hand, 1.0)
 			hand.basis = prof.hand_basis()
 			hand.position = prof.hand_point()
 			hand.set_meta(&"hold_rotation", prof.hand_basis().get_rotation_quaternion())
@@ -233,18 +253,38 @@ static func build(id: StringName) -> Node3D:
 			HumanNPC._tune_skin(hand)
 			if prof.finger_pose != &"Grip":
 				set_fingers(hand, prof.finger_pose, 0.0)
-			FingerAdjust.attach(hand, prof.finger_curl)
+			# held tight: every finger closed onto this handle's own thickness, on top of the profile's own curls
+			var curls := prof.finger_curl.duplicate()
+			curls.resize(5)
+			var auto := grip_curl(id)
+			for f in range(1, 5):
+				curls[f] += auto
+			curls[0] += auto * 0.5
+			FingerAdjust.attach(hand, curls)
+		if prof.left_hand and id not in LEFT_HAND and ResourceLoader.exists(HAND_PATH):
+			# the second hand of a two-handed hold: the right hand mirrored, closed on the haft further forward
+			var lh := AssetLib.instance(HAND_PATH)
+			lh.name = "HandL"
+			lh.position = Vector3(0.0, prof.left_grip_offset, 0.0)
+			var yaw := _forearm_yaw(prof.item_basis(), prof.left_forearm, true) + prof.left_roll
+			lh.basis = Basis(Vector3.UP, deg_to_rad(yaw)).scaled(mirror_left(Vector3.ONE * HAND_SCALE / maxf(prof.item_scale, 0.01)))
+			m.add_child(lh)
+			HumanNPC._tune_skin(lh)
+			ArmIK.attach(lh, -1.0)
+			var lc := grip_curl_at(id, Vector3(0.0, prof.left_grip_offset, 0.0))
+			FingerAdjust.attach(lh, PackedFloat32Array([lc * 0.5, lc, lc, lc, lc]))
 		if id in LEFT_HAND and ResourceLoader.exists(HAND_PATH):
 			# the bow hand: round the grip at the model's origin, forearm toward the lower left
 			var left := AssetLib.instance(HAND_PATH)
 			left.name = "HandL"
+			ArmIK.attach(left, -1.0)
 			left.rotation_degrees = Vector3(0, _forearm_yaw(m.basis, FOREARM_TOWARD_L), 0)
 			left.scale = mirror_left(Vector3.ONE * HAND_SCALE * BOW_HAND_SCALE / BOW_VIEW_SCALE)
 			m.add_child(left)
 			HumanNPC._tune_skin(left)
 		if id == &"torch":
 			# the top of the burning head (model space), wherever the hold puts it
-			var head := m.transform * Vector3(0, 0.44, 0)
+			var head := m.transform * TORCH_HEAD
 			# the shared fire system (torch preset): tongues of flame, sparks and a thread of smoke; the player's own
 			# torch light stays on the player (Player._torch_light)
 			var flame := FireFX.new()
@@ -269,6 +309,79 @@ static func build(id: StringName) -> Node3D:
 	return root
 
 
+## The top of the torch's burning head (model space): where its flame sits, whatever the hold.
+const TORCH_HEAD := Vector3(0, 0.44, 0)
+
+
+## Tools are always held tight: the fist the hand model closes is made for a haft HAND_HOLE_R thick (hand units:
+## tools/blender/gen_fp_hand.py closes the fingers until their inner skin lies on a HANDLE_R haft, "finger hole"); a
+## thinner or thicker handle where the fist sits gets every finger closed further or opened (FingerAdjust) until
+## they lie on it. Measured on the generated hand (the curl bisection it prints): the hole narrows by 0.85 mm per
+## degree of FingerAdjust curl.
+const HAND_HOLE_R := 0.0175
+const CURL_PER_M := -1.0 / 0.00085
+## The fist presses into the handle a little (the skin gives): the hole is aimed this much under the handle.
+const GRIP_SQUEEZE := 0.0008
+static var _radii: Dictionary = {}
+
+
+## Radius of the item's handle round the fist's axis at the point the fist closes on (model units): the mesh is cut
+## by the plane across the handle at that height and the median distance of the cut outline from the axis (the
+## item's +Y through the grip point) is taken. Cached per item and point.
+static func handle_radius(id: StringName, at: Vector3) -> float:
+	var key := "%s@%.3f,%.3f,%.3f" % [id, at.x, at.y, at.z]
+	if _radii.has(key):
+		return _radii[key]
+	var d := PackedFloat32Array()
+	var path := AssetLib.item_model_path(id)
+	if path != "":
+		var m := AssetLib.instance(path)
+		for mi: MeshInstance3D in m.find_children("*", "MeshInstance3D", true, false):
+			var xf := Transform3D()
+			var n: Node = mi
+			while n != m and n != null:
+				xf = (n as Node3D).transform * xf
+				n = n.get_parent()
+			for sidx in mi.mesh.get_surface_count():
+				var arr := mi.mesh.surface_get_arrays(sidx)
+				var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+				var ix: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+				if ix.is_empty():
+					ix.resize(vs.size())
+					for k in vs.size():
+						ix[k] = k
+				for t in range(0, ix.size() - 2, 3):
+					var tri := [xf * vs[ix[t]], xf * vs[ix[t + 1]], xf * vs[ix[t + 2]]]
+					for e in 3:
+						var a: Vector3 = tri[e]
+						var b: Vector3 = tri[(e + 1) % 3]
+						if (a.y - at.y) * (b.y - at.y) < 0.0:
+							var q := a.lerp(b, (at.y - a.y) / (b.y - a.y))
+							d.append(Vector2(q.x - at.x, q.z - at.z).length())
+		m.free()
+	var r := 0.0
+	if not d.is_empty():
+		d.sort()
+		r = d[int(d.size() * 0.5)]
+	_radii[key] = r
+	return r
+
+
+## Extra curl (degrees, every finger) that closes the fist onto the item's handle where it is held.
+static func grip_curl(id: StringName) -> float:
+	return grip_curl_at(id, profile(id).hand_point())
+
+
+## The same at any point of the item (model space): the left hand of a two-handed hold.
+static func grip_curl_at(id: StringName, at: Vector3) -> float:
+	var p := profile(id)
+	var r_model := handle_radius(id, at)
+	if r_model <= 0.0:
+		return 0.0
+	var r_hand := r_model * p.item_scale / HAND_SCALE   # the hand is scaled HAND_SCALE / item_scale inside the model
+	return clampf((r_hand - GRIP_SQUEEZE - HAND_HOLE_R) * CURL_PER_M, -25.0, 35.0)
+
+
 ## Forearm length from the grip to the elbow (hand_root units).
 const FOREARM := 0.3
 ## Viewmodel depth squeezed toward the eye: the held item and hand draw over a trunk or wall right in front of
@@ -279,7 +392,7 @@ const VIEW_Z_CLIP := 0.2
 ## Where a swing turns the held item round (hand_root space): the elbow, one forearm back from the grip along
 ## the forearm's direction, so the forearm stays rooted in the corner of the view as the blow comes down.
 static func swing_pivot(id: StringName) -> Vector3:
-	var grip: Vector3 = HOLD[id][0] if HOLD.has(id) else profile(id).grip_position
+	var grip: Vector3 = HOLD[id][0] if HOLD.has(id) else profile(id).position(false, true)
 	return grip + forearm_toward(id).normalized() * FOREARM * VIEW_SCALE * HAND_SCALE
 
 
@@ -368,6 +481,7 @@ static func nock_arrow(bow_root: Node3D) -> Node3D:
 		# back toward the eye, a little behind the nock so the fingers hook the string
 		var hand := AssetLib.instance(HAND_PATH)
 		hand.name = "DrawHand"
+		ArmIK.attach(hand, 1.0)
 		hand.position = Vector3(0.012, 0.0, 0.035)
 		hand.rotation_degrees = Vector3(0, DRAW_HAND_YAW, 0)
 		hand.scale = Vector3.ONE * HAND_SCALE * BOW_HAND_SCALE / BOW_VIEW_SCALE
