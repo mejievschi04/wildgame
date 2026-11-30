@@ -28,6 +28,7 @@ Game="*res://autoload/game.gd"
 Sfx="*res://autoload/sfx.gd"
 PerfMonitor="*res://debug/perf_monitor.gd"
 ViewmodelEditor="*res://debug/viewmodel_editor.gd"
+BeastArena="*res://debug/beast_arena.gd"
 
 [display]
 

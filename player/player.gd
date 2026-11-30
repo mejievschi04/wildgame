@@ -95,6 +95,7 @@ const HEAVY_CHARGE := 0.4
 const PARRY_WINDOW := 0.25
 var _gesture_t := 0.0
 var _shake := 0.0
+var spectating := false  # watching from the beast arena (debug/beast_arena.gd): nothing sees or hunts the player
 var _knock_v := Vector3.ZERO  # shove from a hit (m/s, horizontal), see take_hit
 ## Footprint under the crosshair (read by the HUD): {species, age, yaw} or {}.
 var look_track: Dictionary = {}
@@ -442,7 +443,7 @@ func _begin_charge() -> void:
 	var tw := _new_swing_tween()
 	tw.tween_interval(HEAVY_SHOW)
 	_tween_pose(tw, [(wind[0] as Vector3) * 0.85, (wind[1] as Vector3) * 0.85, float(wind[2])], HEAVY_CHARGE - HEAVY_SHOW + 0.08,
-		Tween.TRANS_SINE, Tween.EASE_OUT)
+		Tween.TRANS_SINE, Tween.EASE_OUT, (_cams(MOVES[_swing_move(true)])[0] as Vector3) * 0.85)
 
 
 func _release_charge() -> void:
@@ -454,7 +455,7 @@ func _release_charge() -> void:
 
 ## True while the player is visibly preparing a blow (NPCs may raise their guard).
 func is_winding_up() -> bool:
-	return _charging or (_swinging and _swing_cd > 0.3)
+	return _charging or (_swinging and Time.get_ticks_msec() / 1000.0 < _contact_at)
 
 
 func _set_blocking(on: bool) -> void:
@@ -751,6 +752,9 @@ func _process(delta: float) -> void:
 		water_depth > 0.22, not is_on_floor(), velocity.y, _bob_t, hit_ratio)
 	view_root.position = _view.pos
 	view_root.rotation_degrees = _view.rot
+	# the body turning with a blow, and the jolt of a blade stopping in something (decays; frozen by a hit stop)
+	_cam_kick = _cam_kick.lerp(Vector3.ZERO, 1.0 - exp(-11.0 * delta))
+	camera.rotation_degrees = (swing_cam + _cam_kick) * calm
 	# empty hands hang out of view; they come up only to fight (punch, wind-up, guard)
 	var fight := _hand_item_id == &"" and (_swinging or _charging or blocking)
 	_bare_raise = move_toward(_bare_raise, 1.0 if fight else 0.0, delta / (BARE_RAISE_TIME if fight else BARE_LOWER_TIME))
@@ -918,13 +922,29 @@ func give_item(id: StringName, count: int, durability: int = -1) -> void:
 ## blade has to be seen biting into that same spot (otherwise you hit one place and the tree is cut in another).
 ## Axes and clubs as in The Forest: a click is a sideways swing (right to left, the edge leading), holding the button
 ## winds up over the shoulder for a heavy overhead blow straight down.
+##
+## A blow is a big arc, not a nudge (melee animation rules: Aztez "Anatomy of a successful attack", MoCap Online's
+## melee guide, the 12 principles in games): the wind-up draws the tool far back and holds a beat at the top, the
+## strike accelerates all the way to the contact (fastest at ~2/3 of the whole arc), and a miss carries on 30–40°
+## past the target ("through") before the arm is lifted back. Optional keys: "through" (follow-through pose on a
+## miss), "cam" ([wind-up, through] view offset, degrees pitch/yaw/roll: the body coils and uncoils with the arm; it
+## is zero at the contact so the hit ray is where the player aimed), "kick" (the view's jolt when the blade stops in
+## something), "hold" (seconds held at the top of the wind-up).
 const MOVES := {
-	# drawn back to the right at shoulder height, then swept left across the view, edge first
-	&"side": {"windup": [Vector3(14, -34, -6), Vector3(0.06, 0.04, 0.0), 0.0],
-		"strike": [Vector3(-14, 8, 0), Vector3(-0.02, -0.04, -0.08), 0.0], "t": [0.2, 0.1, 0.32]},
-	# raised high over the right shoulder, then brought down and in, the edge (to the left) leading
+	# drawn far back and up to the right (head beside the right edge, edge facing left), swept down-left across the
+	# view, edge first, and on a miss on down past the target to the lower left
+	&"side": {"windup": [Vector3(25, -55, -5), Vector3(0.12, 0.06, 0.04), 0.0],
+		"strike": [Vector3(-14, 8, 0), Vector3(-0.02, -0.04, -0.08), 0.0],
+		"through": [Vector3(-24, 38, 10), Vector3(-0.07, -0.11, -0.09), 0.0],
+		"cam": [Vector3(1.2, -2.5, -1.5), Vector3(-1.5, 2.5, 2.0)], "kick": Vector3(0.8, -1.4, -1.2),
+		"hold": 0.05, "t": [0.17, 0.1, 0.36]},
+	# raised high over the right shoulder, then brought down and in, the edge (to the left) leading, and on a miss
+	# on down to the ground
 	&"overhead": {"windup": [Vector3(30, -10, -20), Vector3(0.02, 0.1, 0.04), 0.0],
-		"strike": [Vector3(-28, 11, -10), Vector3(-0.03, -0.01, -0.1), 0.0], "t": [0.3, 0.11, 0.4]},
+		"strike": [Vector3(-28, 11, -10), Vector3(-0.03, -0.01, -0.1), 0.0],
+		"through": [Vector3(-46, 16, -6), Vector3(-0.04, -0.12, -0.12), 0.0],
+		"cam": [Vector3(3.0, -1.0, -1.0), Vector3(-3.5, 0.5, 1.0)], "kick": Vector3(1.8, -0.3, -0.4),
+		"hold": 0.07, "t": [0.3, 0.12, 0.44]},
 	# knives and torches: alternating slashes, forehand (right to left) then backhand
 	# (re-tuned in the ViewmodelTestLab for the knives' fist-forward hold: the blade crosses the crosshair at the strike)
 	&"slash_r": {"windup": [Vector3(6, -30, 8), Vector3(0.05, 0.03, 0.03), 0.0],
@@ -950,7 +970,13 @@ var _combo := 0  # alternates the light slashes
 var swing_rot := Vector3.ZERO
 var swing_pos := Vector3.ZERO
 var swing_twist := 0.0
+## The view turned with the blow (degrees pitch/yaw/roll, on the camera, so the head's own look is untouched): the
+## body's coil and uncoil, tweened with the pose. _cam_kick is the jolt of a blade stopping in wood or flesh.
+var swing_cam := Vector3.ZERO
+var _cam_kick := Vector3.ZERO
 var _swing_tw: Tween
+var _contact_at := 0.0  # Time (s) the blade of the blow under way reaches the target
+var _glanced := false  # the blow under way was caught on a raised guard (it bounces off instead of biting)
 
 
 ## The move a blow uses with the item in hand.
@@ -982,11 +1008,28 @@ func _new_swing_tween() -> Tween:
 	return _swing_tw
 
 
-## Tweens the swing pose to `pose` ([rot, pos, twist]) in `seconds`, after what `tw` already holds.
-func _tween_pose(tw: Tween, pose: Array, seconds: float, trans: Tween.TransitionType, easing: Tween.EaseType) -> void:
+## Tweens the swing pose to `pose` ([rot, pos, twist]) and the view to `cam` in `seconds`, after what `tw` already
+## holds. Every pose that names no view offset brings the view back to straight.
+func _tween_pose(tw: Tween, pose: Array, seconds: float, trans: Tween.TransitionType, easing: Tween.EaseType,
+		cam := Vector3.ZERO) -> void:
 	tw.tween_property(self, "swing_rot", pose[0], seconds).set_trans(trans).set_ease(easing)
 	tw.parallel().tween_property(self, "swing_pos", pose[1], seconds).set_trans(trans).set_ease(easing)
 	tw.parallel().tween_property(self, "swing_twist", pose[2], seconds).set_trans(trans).set_ease(easing)
+	tw.parallel().tween_property(self, "swing_cam", cam, seconds).set_trans(trans).set_ease(easing)
+
+
+## `a` carried on past `b` by `k` of the way from `b` to `a` (k < 0) or drawn back toward `b` (0..1): poses lerped.
+static func _pose_lerp(a: Array, b: Array, k: float) -> Array:
+	return [(a[0] as Vector3).lerp(b[0], k), (a[1] as Vector3).lerp(b[1], k), lerpf(a[2], b[2], k)]
+
+
+## The move's follow-through pose and its view offsets, with defaults for moves that do not name them.
+static func _through(mv: Dictionary) -> Array:
+	return mv.get("through", _pose_lerp(mv.strike, mv.windup, -0.22))
+
+
+static func _cams(mv: Dictionary) -> Array:
+	return mv.get("cam", [Vector3.ZERO, Vector3.ZERO])
 
 
 const REST_POSE := [Vector3.ZERO, Vector3.ZERO, 0.0]
@@ -1014,8 +1057,10 @@ const BARE_LOWER_TIME := 0.45
 var _bare_raise := 0.0
 
 
-## Phased swing: wind-up → fast strike → impact (hit resolved NOW, not on click) → the blade stops in what it hit
-## and rebounds a little, or follows through past it on a miss → recover.
+## Phased swing: wind-up (the tool drawn far back) → a beat held at the top → the strike, accelerating all the way to
+## the contact → impact (hit resolved NOW, not on click) → the blade bites and stops in what it hit, the view jolts,
+## and it is wrenched free; or on a miss the arm carries on past the target and is lifted back. The next blow can
+## start once the recovery is half done (it picks the arm up from wherever it is).
 func swing(heavy: bool = false) -> void:
 	if _swing_cd > 0.0 or dead or _swinging:
 		return
@@ -1030,18 +1075,28 @@ func swing(heavy: bool = false) -> void:
 	_combo += 1
 	_clench(true)
 	var mv: Dictionary = MOVES[_move]
+	var big := mv.has("through")  # a tool swung in a full arc (axe, club), not a jab or a slash
 	var t: Array = mv.t
 	# a heavy blow was already wound up while the button was held
 	var windup: float = float(t[0]) * (0.45 if heavy else 1.0)
+	var hold: float = float(mv.get("hold", 0.0)) * (1.3 if heavy else 1.0)
 	var strike: float = float(t[1]) * (1.1 if heavy else 1.0)
 	var recover: float = float(t[2]) * (1.25 if heavy else 1.0)
-	_swing_cd = windup + strike + recover + 0.1
+	_swing_cd = windup + hold + strike + 0.6  # until the blow lands; _after_impact sets the real end
 	_swinging = true
+	_contact_at = Time.get_ticks_msec() / 1000.0 + windup + hold + strike
 	_noise_burst = maxf(_noise_burst, 0.7)
+	var cams := _cams(mv)
 	var tw := _new_swing_tween()
-	_tween_pose(tw, mv.windup, windup, Tween.TRANS_SINE, Tween.EASE_OUT)
+	# drawn back: fast off the rest, slowing into the top of the arc
+	_tween_pose(tw, mv.windup, windup, Tween.TRANS_CUBIC if big else Tween.TRANS_SINE, Tween.EASE_OUT, cams[0])
+	if hold > 0.0:
+		# loaded: not a dead stop, the arm still creeps a little further back while the weight settles
+		_tween_pose(tw, _pose_lerp(mv.windup, mv.strike, -0.05), hold, Tween.TRANS_SINE, Tween.EASE_IN_OUT,
+			(cams[0] as Vector3) * 1.1)
 	tw.tween_callback(func() -> void: Sfx.play(&"whoosh", null, -8.0 if not heavy else -5.0, 0.1))
-	_tween_pose(tw, mv.strike, strike, Tween.TRANS_QUAD, Tween.EASE_IN)
+	# the strike speeds up all the way to the contact; the view comes back straight at that moment (the ray aims)
+	_tween_pose(tw, mv.strike, strike, Tween.TRANS_CUBIC if big else Tween.TRANS_QUAD, Tween.EASE_IN)
 	tw.tween_callback(func() -> void:
 		var hit := _resolve_swing()
 		if not hit:
@@ -1051,28 +1106,53 @@ func swing(heavy: bool = false) -> void:
 		_after_impact(hit, mv, recover))
 
 
-## After the blow: on a hit the tool stops dead in the wood or body, jolts back a touch, stays stuck for a moment and
-## is wrenched free; on a miss the arm carries on past the target before it comes back.
+## After the blow: on a hit the tool bites a little deeper, stops dead in the wood or body (the view jolts back
+## against the swing), stays stuck for a moment and is wrenched free; on a miss the arm carries on past the target
+## at full speed, slowing to a stop low on the other side, before it is lifted back.
 func _after_impact(hit: bool, mv: Dictionary, recover: float) -> void:
 	var wind: Array = mv.windup
 	var strike: Array = mv.strike
+	var big := mv.has("through")
 	var tw := _new_swing_tween()
-	if hit:
-		var back := [(strike[0] as Vector3).lerp(wind[0], 0.06), (strike[1] as Vector3).lerp(wind[1], 0.06), strike[2]]
-		_tween_pose(tw, back, 0.05, Tween.TRANS_SINE, Tween.EASE_OUT)
-		tw.tween_interval(0.12 if _heavy else 0.08)  # the blade stuck in the wood
-		# wrenched out: a short tug back toward the wind-up before the arm comes home
-		var tug := [(strike[0] as Vector3).lerp(wind[0], 0.2), (strike[1] as Vector3).lerp(wind[1], 0.3) + Vector3(0, 0, 0.03),
-			lerpf(strike[2], wind[2], 0.2)]
-		_tween_pose(tw, tug, 0.1, Tween.TRANS_BACK, Tween.EASE_OUT)
-		_kick()
+	var lead := 0.0  # seconds before the recovery starts
+	if hit and _glanced:
+		# caught on the shaft of a raised guard: the blow rebounds the way it came, the arm jars, the view jolts back
+		_glanced = false
+		var rebound := _pose_lerp(strike, wind, 0.35)
+		_tween_pose(tw, rebound, 0.09, Tween.TRANS_QUAD, Tween.EASE_OUT)
+		tw.tween_interval(0.08)
+		lead = 0.17
+		var k: Vector3 = mv.get("kick", Vector3(0.8, 0.0, 0.0))
+		_kick(Vector3(-absf(k.x) * 1.2, -k.y * 1.5, -k.z) * (1.4 if _heavy else 1.0))
+		recover *= 1.3  # thrown off: the next blow comes later
+	elif hit:
+		var bite := _pose_lerp(strike, wind, -0.04)
+		_tween_pose(tw, bite, 0.035, Tween.TRANS_SINE, Tween.EASE_OUT)
+		var stuck := 0.14 if _heavy else 0.09
+		tw.tween_interval(stuck)  # the blade stuck in the wood
+		# wrenched out: a short tug back toward the wind-up (and toward the body) before the arm comes home
+		var tug := _pose_lerp(strike, wind, 0.2)
+		tug[1] = (strike[1] as Vector3).lerp(wind[1], 0.3) + Vector3(0, 0, 0.04)
+		_tween_pose(tw, tug, 0.12, Tween.TRANS_BACK, Tween.EASE_OUT)
+		lead = 0.035 + stuck + 0.12
+		_kick(mv.get("kick", Vector3(0.8, 0.0, 0.0)) * (1.4 if _heavy else 1.0))
+	elif big:
+		var cams := _cams(mv)
+		var through := _through(mv)
+		var carry := 0.18 if _heavy else 0.16
+		# leaves the contact as fast as the strike reached it (expo out starts steep), then brakes hard
+		_tween_pose(tw, through, carry, Tween.TRANS_EXPO, Tween.EASE_OUT, cams[1])
+		tw.tween_interval(0.05)  # the weight of the tool at the end of the arc
+		lead = carry + 0.05
 	else:
-		var through := [(strike[0] as Vector3) + ((strike[0] as Vector3) - (wind[0] as Vector3)) * 0.22,
-			(strike[1] as Vector3) * 1.2, strike[2]]
-		_tween_pose(tw, through, 0.1, Tween.TRANS_SINE, Tween.EASE_OUT)
-	_tween_pose(tw, REST_POSE, recover, Tween.TRANS_SINE, Tween.EASE_IN_OUT)
+		_tween_pose(tw, _through(mv), 0.1, Tween.TRANS_SINE, Tween.EASE_OUT)
+		lead = 0.1
+	# lifted back: slow out of the low pose, settling into the hold
+	_tween_pose(tw, REST_POSE, recover, Tween.TRANS_CUBIC if big else Tween.TRANS_SINE, Tween.EASE_IN_OUT)
 	tw.parallel().tween_callback(_clench.bind(false)).set_delay(recover * 0.4)
-	tw.tween_callback(func() -> void: _swinging = false)
+	# the next blow may start halfway through the recovery
+	tw.parallel().tween_callback(func() -> void: _swinging = false).set_delay(recover * 0.55)
+	_swing_cd = lead + recover * 0.55
 
 
 ## Empty hands: the right hand closes into a fist for a punch and opens again after it.
@@ -1084,14 +1164,11 @@ func _clench(on: bool) -> void:
 		HandModels.set_fingers(right, &"Fist" if on else &"Partial", 0.07 if on else 0.2)
 
 
-## Impact: a camera nudge as the blow lands.
-func _kick() -> void:
+## Impact: the view jolts back against the swing (degrees pitch/yaw/roll, decays in _process) and shakes a little.
+func _kick(jolt := Vector3(0.8, 0.0, 0.0)) -> void:
 	if not bool(Settings.get_value("accessibility", "reduce_motion")):
 		_shake = maxf(_shake, 0.25)
-		var base_pitch := head.rotation.x
-		var t2 := create_tween()
-		t2.tween_property(head, "rotation:x", base_pitch - 0.012, 0.04)
-		t2.tween_property(head, "rotation:x", base_pitch, 0.12)
+		_cam_kick += jolt
 
 
 ## Returns true when the swing hit something solid.
@@ -1112,12 +1189,15 @@ func _resolve_swing() -> bool:
 	var hit := ray.get_collider()
 	var creature := (hit is Animal and not (hit as Animal).is_dead()) or hit is HumanNPC
 	if creature:
+		_glanced = hit is HumanNPC and (hit as HumanNPC).is_guarding() \
+			and (hit as Node3D).global_transform.basis.z.dot(((global_position - (hit as Node3D).global_position) * Vector3(1, 0, 1)).normalized()) > 0.3
 		var dmg := (item.damage if item and item.damage > 0.0 else 3.0) * (1.8 if _heavy else 1.0)
 		hit.take_damage(dmg, self, ray.get_collision_point(), item, _heavy)
 		# the weight of the blow: shoves the body away along the swing (staggers a wolf, not a mammoth)
 		if is_instance_valid(hit) and hit.has_method("hit_impulse"):
 			hit.hit_impulse(HitPhysics.melee_impulse(item, _heavy), -camera.global_transform.basis.z)
-		Sfx.play(&"axe_chop" if item and item.has_tag(&"tool_axe") else &"chop", ray.get_collision_point(), -4.0)
+		if not _glanced:  # a parried blow only knocks on the shaft (HumanNPC plays that)
+			Sfx.play(&"axe_chop" if item and item.has_tag(&"tool_axe") else &"chop", ray.get_collision_point(), -4.0)
 		_hit_stop(0.07 if _heavy else 0.04)
 		if item and inventory.wear_hand(1):
 			Events.toast(Loc.t("MSG_TOOL_BROKE", {"item": item.display_name()}), &"danger")

@@ -10,6 +10,9 @@ var out_path := ""
 var frames := 120
 var shot_list: Array[int] = []
 var _chop_tree: TreeNode
+var _duel: HumanNPC
+var _beast: Animal
+var _side_cam: Camera3D
 var _gore_pending := false
 var hour := -1.0
 var scenario := ""
@@ -593,6 +596,48 @@ func _ready() -> void:
 			var at := p.global_position + ahead * (dist + (i % 2) * 4.0) + side
 			party[i].global_position = session.world.ground_point(at.x, at.z) + Vector3.UP * 0.1
 		print("RAID ", f, " ", party.size(), " phase ", r.phase, " at ", party.map(func(n: HumanNPC) -> Vector3: return n.global_position - p.global_position))
+	if scenario == "duel":  # one armed raider fights the player, who keeps facing him and swings an axe every SHOT_EVERY frames
+		session.world.wildlife.enabled = false
+		var r2 := session.world.raids
+		r2.enabled = false
+		var party2 := r2.start(StringName(_env("faction")) if _env("faction") != "" else &"varkai", 1)
+		var ahead2 := -p.global_transform.basis.z
+		var at2 := p.global_position + ahead2 * (float(_env("dist")) if _env("dist") != "" else 4.0)
+		_duel = party2[0]
+		_duel.global_position = session.world.ground_point(at2.x, at2.z) + Vector3.UP * 0.1
+		_duel.spears = 0
+		_duel._engage(p)
+		p.inventory.add_item(StringName(_env("weapon")) if _env("weapon") != "" else &"stone_axe")
+		p.inventory.equip_slot(p.inventory.first_slot_of(StringName(_env("weapon")) if _env("weapon") != "" else &"stone_axe"))
+	if scenario == "beast":  # SHOT_SPECIES (wolf) charges the player from SHOT_DIST m; SHOT_SIDECAM=1 films from the side
+		session.world.wildlife.enabled = false
+		session.world.raids.enabled = false
+		var away := p.global_position + Vector3(float(_env("ox")) if _env("ox") != "" else 90.0, 0, float(_env("oz")) if _env("oz") != "" else 40.0)
+		p.teleport_to(session.world.ground_point(away.x, away.z) + Vector3.UP * 0.3)
+		var ahead3 := -p.global_transform.basis.z
+		var dist3 := float(_env("dist")) if _env("dist") != "" else 8.0
+		var at3 := p.global_position + ahead3 * dist3
+		for k in 16:  # on dry, fairly level ground (not in the river beside the camp)
+			var cand := p.global_position + ahead3.rotated(Vector3.UP, TAU * k / 16.0) * dist3
+			var mid3 := (cand + p.global_position) * 0.5
+			if session.world.height_at(cand.x, cand.z) > ForestWorld.WATER_LEVEL + 0.6 \
+					and session.world.height_at(mid3.x, mid3.z) > ForestWorld.WATER_LEVEL + 0.6 \
+					and absf(session.world.height_at(cand.x, cand.z) - p.global_position.y) < 2.0:
+				at3 = cand
+				break
+		_beast = session.world.wildlife.spawn(StringName(_env("species")) if _env("species") != "" else &"wolf",
+			session.world.ground_point(at3.x, at3.z) + Vector3.UP * 0.2)
+		if _env("calm") == "":  # SHOT_CALM=1: left to notice the player on its own
+			_beast.threat = p
+			_beast.awareness = 1.0
+			_beast.last_known = p.global_position
+			_beast._set_state(Animal.State.CHASE)
+		p.inventory.add_item(StringName(_env("weapon")) if _env("weapon") != "" else &"stone_axe")
+		p.inventory.equip_slot(p.inventory.first_slot_of(StringName(_env("weapon")) if _env("weapon") != "" else &"stone_axe"))
+		if _env("sidecam") != "":
+			_side_cam = Camera3D.new()
+			_side_cam.fov = 50.0
+			session.add_child(_side_cam)
 	if scenario == "arrows":  # arrows shot from the right into a deer standing 4.5 m ahead, and into the ground
 		session.world.wildlife.enabled = false
 		var fwd := -p.global_transform.basis.z
@@ -802,6 +847,65 @@ func _process(delta: float) -> void:
 		var sk2 := b._skel
 		var head := sk2.global_transform * sk2.get_bone_global_pose(sk2.find_bone("head")).origin + Vector3.UP * 0.08
 		b.take_damage(40.0, null, head, axe)
+	if scenario == "beast" and is_instance_valid(_beast) and session:
+		var pl4 := session.player
+		pl4.stats.health = SurvivalStats.MAX
+		pl4.stats.stamina = 100.0
+		var to4 := _beast.global_position - pl4.global_position
+		pl4.rotation.y = lerp_angle(pl4.rotation.y, atan2(-to4.x, -to4.z), 0.25)
+		var flat4 := Vector2(to4.x, to4.z).length()
+		var aim_y := float(_beast.def.get("height", 1.0)) * 0.6 - 1.55 + (_beast.global_position.y - pl4.global_position.y)
+		pl4.head.rotation.x = lerpf(pl4.head.rotation.x, atan2(aim_y, maxf(flat4, 0.3)), 0.3)
+		if _env("kill") != "" and _n == int(_env("kill")) and not _beast.is_dead():  # SHOT_KILL=frame: a killing blow
+			var at4 := _beast.global_position + Vector3.UP * float(_beast.def.get("height", 1.0)) * 0.6
+			_beast.take_damage(10000.0, pl4, at4, ItemDB.get_item(&"stone_axe"), true)
+			_beast.hit_impulse(HitPhysics.melee_impulse(ItemDB.get_item(&"stone_axe"), true), to4.normalized())
+		var every4 := int(_env("every")) if _env("every") != "" else 0
+		if every4 > 0 and _n > 60 and _n % every4 == 0 and not _beast.is_dead() and to4.length() < 2.4:
+			pl4.swing(_env("heavy") != "")
+		if _side_cam:
+			var mid := (pl4.global_position + _beast.global_position) * 0.5
+			var flat := Vector3(to4.x, 0, to4.z).normalized()
+			var want := mid + flat.cross(Vector3.UP) * 5.5
+			want.y = maxf(session.world.height_at(want.x, want.z), mid.y) + 1.5
+			_side_cam.global_position = want if _n < 5 else _side_cam.global_position.lerp(want, 0.05)
+			_side_cam.look_at(mid + Vector3.UP * 0.6)
+			_side_cam.make_current()
+		if _n % 5 == 0:
+			var pz := _beast._posture
+			if pz:
+				print("POSE f", _n, " menace=", snappedf(pz._menace, 0.01), " snarl=", snappedf(pz._snarl, 0.01), " watch=", snappedf(pz._watch, 0.01), " bend=", snappedf(pz._bend.length(), 0.01), " chain=", pz._chain.size())
+			print("BEAST f", _n, " d=", snappedf(to4.length(), 0.01), " st=", Animal.State.keys()[_beast.state], " anim=", _beast._cur_anim,
+				" wind=", snappedf(_beast._windup, 0.01), " atk=", _beast._attack.get("clip", ""), " spd=", snappedf(_beast._speed, 0.01),
+				" hp=", snappedf(_beast.health, 0.1), " stag=", snappedf(_beast._stagger_t, 0.01), " php=", snappedf(pl4.stats.health, 0.1),
+				" rag=", ("none" if _beast._ragdoll == null else ("sim " + str((_beast._ragdoll.pelvis_position() - _beast.global_position).snappedf(0.01)) if _beast._ragdoll.sim else "frozen")))
+	if scenario == "arena" and session and _n == 20:  # SHOT_MATCH=1..9: a Beast Arena match (debug/beast_arena.gd)
+		var arena := get_node("/root/BeastArena")
+		arena.open()
+		arena.start(int(_env("match")) - 1 if _env("match") != "" else 0)
+	if scenario == "arena" and session and _n > 20 and _n % 30 == 0:
+		var arena2 := get_node("/root/BeastArena")
+		print("ARENA f", _n, " ", arena2._label.text.get_slice("\n\n", 1).replace("\n", " | "))
+	if scenario == "duel" and is_instance_valid(_duel) and session:
+		var pl3 := session.player
+		pl3.stats.health = SurvivalStats.MAX
+		pl3.stats.stamina = 100.0
+		var to := _duel.global_position - pl3.global_position
+		pl3.rotation.y = lerp_angle(pl3.rotation.y, atan2(-to.x, -to.z), 0.25)
+		pl3.head.rotation.x = lerpf(pl3.head.rotation.x, -0.12, 0.2)
+		var every := int(_env("every")) if _env("every") != "" else 70
+		if _n > 60 and _n % every == 0 and not _duel.is_dead() and to.length() < 2.6:
+			pl3.swing(_env("heavy") != "")
+		if _env("trace") != "" and _duel._skel and not _duel.is_dead():
+			var hb := _duel._skel.find_bone("head")
+			var hp := _duel._skel.global_transform * _duel._skel.get_bone_global_pose(hb).origin - _duel.global_position
+			print("HEAD f", _n, " ", (_duel.global_transform.basis.inverse() * hp).snappedf(0.01), " bend=", snappedf(_duel._flinch._bend.length(), 0.01))
+		if _n % 10 == 0:
+			print("DUEL f", _n, " d=", snappedf(to.length(), 0.01), " st=", _duel.state, " atk=", snappedf(_duel._attack_time, 0.01),
+				" kind=", _duel._attack_kind, " anim=", _duel._cur_anim, " hp=", snappedf(_duel.health, 0.1),
+				" stag=", snappedf(_duel._stagger_t, 0.01), " guard=", snappedf(_duel._guard_t, 0.01), " dodge=", snappedf(_duel._dodge_t, 0.01), " spd=", snappedf(_duel._speed, 0.01),
+				" rag=", (_duel._ragdoll.pelvis_position() - _duel.global_position).snappedf(0.01) if _duel._ragdoll else Vector3.ZERO,
+				" skel_scale=", _duel._skel.global_transform.basis.get_scale().snappedf(0.01))
 	if scenario == "chop" and _env("pose") == "" and _env("poses") == "" and _chop_tree and _chop_tree.stage == TreeNode.Stage.STANDING and _n > 30 and _n % 45 == 0:
 		var pl := (get_parent() as GameSession).player
 		pl.stats.stamina = 100.0

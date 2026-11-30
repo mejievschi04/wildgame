@@ -6,7 +6,7 @@ extends Node3D
 ##
 ##   godot --path . res://scenes/viewmodel_test_lab.tscn -- [options]
 ##     --lab-items=all | stone_axe,spear,...     (default all equippable items, then empty hands)
-##     --lab-poses=rest,windup,strike,heavy_windup,heavy_strike,block,aim   (default rest)
+##     --lab-poses=rest,windup,strike,through,heavy_windup,heavy_strike,heavy_through,block,aim   (default rest)
 ##     --lab-fov=80                              camera FOV (the game's default is 80)
 ##     --lab-wall=0                              distance of a wall in front of the camera (0 = none)
 ##     --lab-out=DIR                             save one PNG per item and pose into DIR, then quit
@@ -318,6 +318,8 @@ func _apply_pose(id: StringName, v: Node3D, pose: String) -> void:
 			p = PlayerScript.MOVES[PlayerScript.move_for(id, false)][pose]
 		"heavy_windup", "heavy_strike":
 			p = PlayerScript.MOVES[PlayerScript.move_for(id, true)][pose.trim_prefix("heavy_")]
+		"through", "heavy_through":  # the follow-through of a blow that misses
+			p = PlayerScript._through(PlayerScript.MOVES[PlayerScript.move_for(id, pose == "heavy_through")])
 		"block":
 			p = PlayerScript.BLOCK_POSE
 		_ when pose.begins_with("raw:"):  # raw:rx/ry/rz/px/py/pz/twist: try a blow pose without editing MOVES

@@ -54,8 +54,10 @@ func test_headshot_multiplier_and_decapitation() -> void:
 	var hp := n.health
 	n.take_damage(10.0, null, _bone_pos(n, "head") + Vector3.UP * 0.08)
 	near(hp - n.health, 25.0, 0.01, "head hit ×2.5")
-	n.take_damage(30.0, s.player, _bone_pos(n, "head") + Vector3.UP * 0.08, _axe())
-	check(&"head" in n.severed, "axe severs the head")
+	n.take_damage(12.0, s.player, _bone_pos(n, "head") + Vector3.UP * 0.08, _axe())
+	check(not (&"head" in n.severed) and not n.is_dead(), "a light chop to the head hurts but does not behead")
+	n.take_damage(30.0, s.player, _bone_pos(n, "head") + Vector3.UP * 0.08, _axe(), true)
+	check(&"head" in n.severed, "a heavy axe blow severs the head")
 	check(n.is_dead(), "decapitation kills")
 	check(n._severed_mod.hidden.has("head"), "head bone hidden on the body")
 	await tree.process_frame
@@ -74,7 +76,9 @@ func test_axe_severs_arm_spear_does_not() -> void:
 	arm = _mid(m, "lowerarm_r", "hand_r")
 	m.take_damage(30.0, s.player, arm, _axe())
 	m.take_damage(30.0, s.player, arm, _axe())
-	check(&"arm_r" in m.severed, "axe severs the forearm")
+	check(not (&"arm_r" in m.severed), "light chops wound the forearm but leave it on")
+	m.take_damage(30.0, s.player, arm, _axe(), true)
+	check(&"arm_r" in m.severed, "a heavy axe blow severs the forearm")
 	check(not m.armed, "loses the spear with the arm")
 	check(m.bleeding > 0.0, "stump bleeds")
 	check(m._severed_mod.hidden.has("lowerarm_r") and m._severed_mod.get_parent() == m._skel and m._severed_mod.active,
@@ -107,6 +111,33 @@ func test_corpse_can_be_dismembered() -> void:
 	await _teardown(s)
 
 
+func test_death_goes_limp_and_settles() -> void:
+	var s: GameSession = await _boot()
+	var n := _npc(s, "hunters", 1)
+	await tree.physics_frame
+	var start := n.global_position
+	n.take_damage(1000.0, s.player, _mid(n, "spine_02", "spine_03"))
+	n.hit_impulse(60.0, Vector3.FORWARD)
+	check(n._ragdoll != null and n._ragdoll.bones.size() >= 15, "the body goes limp on physical bones")
+	check(not n.armed, "the spear falls from the hand")
+	for i in 150:
+		await tree.physics_frame
+	var pel := n._ragdoll.pelvis_position()
+	check(pel.distance_to(start) < 3.0, "the body falls where it stood, not flung away (%.2f m)" % pel.distance_to(start))
+	check(pel.y - s.world.height_at(pel.x, pel.z) < 0.5, "the pelvis lies on the ground")
+	# once still the physics let go and the pose is kept: the body must stay down (it used to stand back up)
+	for i in 420:
+		await tree.physics_frame
+	check(n._ragdoll.sim == null, "the ragdoll froze once it lay still")
+	var sk := n._skel
+	var head := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("head")).origin
+	var pel2 := n._ragdoll.pelvis_position()
+	check(head.y - s.world.height_at(head.x, head.z) < 0.6, "the frozen body is still lying down (head %.2f m up)"
+		% (head.y - s.world.height_at(head.x, head.z)))
+	check(pel2.distance_to(pel) < 0.5, "it stays where it fell (%.2f m)" % pel2.distance_to(pel))
+	await _teardown(s)
+
+
 func test_block_parry_and_npc_guard() -> void:
 	var s: GameSession = await _boot()
 	var p := s.player
@@ -132,6 +163,27 @@ func test_block_parry_and_npc_guard() -> void:
 	var ghp := g.health
 	g.take_damage(20.0, p, Vector3.INF)
 	near(ghp - g.health, 7.0, 0.01, "NPC guard blocks 65 %")
+	await _teardown(s)
+
+
+func test_npc_dodges_out_of_reach() -> void:
+	var s: GameSession = await _boot()
+	var p := s.player
+	var n := _npc(s, "hunters", 1)
+	var at := p.global_position - p.global_transform.basis.z * 2.0
+	n.global_position = s.world.ground_point(at.x, at.z) + Vector3.UP * 0.1
+	n.armed = true
+	n._engage(p)
+	await tree.physics_frame
+	var start := n.global_position.distance_to(p.global_position)
+	var away := n.global_position - p.global_position
+	away.y = 0.0
+	n._dodge_dir = away.normalized()
+	n._dodge_t = 0.42
+	for i in 30:
+		await tree.physics_frame
+	var gained := n.global_position.distance_to(p.global_position) - start
+	check(gained > 0.6, "a dodge skips it out of reach (%.2f m)" % gained)
 	await _teardown(s)
 
 

@@ -93,7 +93,9 @@ func _sprint_spent(a: Animal) -> bool:
 	if a.state not in [S.HUNT_PREY, S.CHASE] or a.state_time < float(cfg.sprint_limit):
 		return false
 	var t := a.threat
-	if t and is_instance_valid(t) and t.global_position.distance_to(a.global_position) < float(a.def.attack_range) * 1.5:
+	# a brawl is not a chase: circling a foe just out of reach (attack range + 1.7 m) between strikes does not
+	# spend the sprint (a lion fighting hunters gave up after 9 s while still trading blows)
+	if t and is_instance_valid(t) and t.global_position.distance_to(a.global_position) < float(a.def.attack_range) + 4.0:
 		return false
 	a.mind.fatigue = minf(a.mind.fatigue + 0.45, 1.0)
 	a.calm_until = a._uptime + 40.0
@@ -359,7 +361,7 @@ func physics(a: Animal, delta: float) -> void:
 func animate(a: Animal) -> bool:
 	match a.state:
 		S.FREEZE:
-			a._play("alert")
+			a.stance(true)
 			return true
 		S.FORAGE:
 			if a._speed < 0.3:
@@ -367,7 +369,10 @@ func animate(a: Animal) -> bool:
 				return true
 		S.AMBUSH, S.RING:
 			if a._speed < 0.3:
-				a._play("alert" if a.state == S.RING else "idle")
+				if a.state == S.RING:
+					a.stance(false)
+				else:
+					a._play("idle")
 				if a.state == S.AMBUSH:
 					a._anim.speed_scale = 0.4   # barely breathing
 				return true

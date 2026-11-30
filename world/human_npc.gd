@@ -114,6 +114,13 @@ var bleeding := 0.0  # health lost per second
 var _skel: Skeleton3D
 var _severed_mod: SeveredBones
 var _stagger_t := 0.0
+var _ragdoll: Ragdoll  # the limp body after death
+var _limp_t := 0.0
+var _flinch: HitFlinch
+var _last_hit_at := Vector3.INF  # where the last blow landed (world): the ragdoll is struck there
+var _dodge_t := 0.0  # >0 while it skips back and aside out of a blow it saw coming
+var _dodge_dir := Vector3.ZERO
+var _wary := 0.0  # rises with every blow taken: a hurt fighter raises the guard sooner
 ## Shove from a blow or a projectile (m/s, horizontal), braked on the feet (HitPhysics); a corpse slides it off.
 var _push_v := Vector3.ZERO
 var _guard_t := 0.0
@@ -269,6 +276,8 @@ func _ready() -> void:
 		_severed_mod = SeveredBones.new()
 		_skel.add_child(_severed_mod)
 		_add_spring_bones()
+		_flinch = HitFlinch.new()
+		_skel.add_child(_flinch)  # last: it bends whatever the clip and the look-at made
 	if armed:
 		if tower_archer and _skel:
 			_bow = BoneAttachment3D.new()
@@ -592,6 +601,8 @@ func _player() -> Node3D:
 
 
 func _sees(p: Node3D) -> float:
+	if p.get("spectating") == true:
+		return 0.0
 	var to_p := p.global_position - global_position
 	var d := to_p.length()
 	var vis: float = p.visibility_factor() if p.has_method("visibility_factor") else 1.0
@@ -761,6 +772,7 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 		region = &"torso"
 	var cutting := weapon != null and weapon.has_tag(&"tool_axe")
 	var at := hit_pos if hit_pos != Vector3.INF else global_position + Vector3.UP * 1.2
+	_last_hit_at = at
 	if is_dead():
 		# Corpses can still be dismembered with a cutting weapon.
 		if cutting and region != &"torso":
@@ -779,10 +791,15 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 			Sfx.play(&"stone_knock", at, -4.0)
 			if heavy:
 				stagger(0.8)
-	if not blocked and region not in severed and BodyRegions.is_skull(bone) and amount >= SKULL:
-		dmg = maxf(dmg, health)  # through the skull
+	# Through the skull: only a charged blow or a spear or arrow driven home does it; a quick swipe to the head
+	# hurts badly (×2.5) but does not end the fight on its own.
+	if not blocked and region not in severed and BodyRegions.is_skull(bone) and amount >= SKULL and (heavy or projectile):
+		dmg = maxf(dmg, health)
 	health -= dmg
 	region_hp[region] = float(region_hp[region]) - dmg
+	if _flinch and source:
+		_flinch.hit(at - source.global_position, clampf(dmg / 25.0, 0.25, 1.0) * (0.35 if blocked else 1.0), region)
+	_wary = minf(_wary + 0.5, 1.5)
 	Gore.burst(world, at, (at - (source.global_position if source else at + Vector3.FORWARD)).normalized(), 18 if heavy else 12)
 	if randf() < 0.35:
 		Gore.decal(world, Vector3(at.x, global_position.y, at.z), 0.4)
@@ -796,7 +813,8 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 		factions.change(faction, -40.0, &"attacked")
 		_rally(source)
 	_wound_effects(region)
-	if cutting and region != &"torso" and float(region_hp[region]) <= 0.0 and Gore.enabled():
+	# Only a charged blow takes a head or a limb off someone still standing (a corpse can be cut up at leisure).
+	if cutting and heavy and region != &"torso" and float(region_hp[region]) <= 0.0 and Gore.enabled():
 		sever(region, source)
 		if is_dead():
 			return
@@ -834,6 +852,9 @@ func _wound_effects(region: StringName) -> void:
 
 ## A blow's momentum `j` (N·s) along `dir`: a shove by body mass; a hard one staggers (HitPhysics).
 func hit_impulse(j: float, dir: Vector3) -> void:
+	if _ragdoll:
+		_ragdoll.strike(j, dir, _last_hit_at if _last_hit_at != Vector3.INF else global_position + Vector3.UP)
+		return
 	var dv := HitPhysics.push_velocity(j, dir, HitPhysics.HUMAN_MASS)
 	_push_v = (_push_v + dv).limit_length(HitPhysics.MAX_PUSH)
 	if not is_dead() and dv.length() > HitPhysics.STAGGER_PUSH:
@@ -937,7 +958,9 @@ func _call_kin(beast: Animal) -> void:
 			m._flee(beast)
 
 
-func die(by_player: bool) -> void:
+func die(by_player: bool, limp := true) -> void:
+	if is_dead():
+		return
 	_cancel_attack()
 	_drop_carry()
 	if group:
@@ -956,8 +979,30 @@ func die(by_player: bool) -> void:
 			c.position = Vector3(0, 0.25, -0.6)
 	if by_player:
 		factions.change(faction, -60.0, &"killed")
-	_play("death", false)
+	if limp and _skel and is_inside_tree():
+		_go_limp()
+	else:
+		_play("death", false)
 	died.emit(self)
+
+
+## The body drops where it stood, as the blow threw it: the clip stops and physical bones take over.
+func _go_limp() -> void:
+	if _anim:
+		_anim.stop(true)
+		_anim.active = false
+	for m in _look_mods:
+		m.influence = 0.0
+	if _flinch:
+		_flinch.active = false
+	if armed:
+		_drop_weapon()  # the hand opens: the spear falls (and can be picked up) instead of standing in the air
+	var skip := PackedStringArray()
+	for r in severed:
+		skip.append(BodyRegions.SEVER_BONE[r])
+	var carry := Vector3(velocity.x + _push_v.x, 0.0, velocity.z + _push_v.z)
+	_ragdoll = Ragdoll.go_limp(_skel, Ragdoll.HUMAN, skip, carry)
+	_push_v = Vector3.ZERO
 
 
 # ---------------------------------------------------------------- face
@@ -1125,6 +1170,22 @@ func _physics_work(delta: float) -> void:
 	_update_face(delta)
 	if not is_on_floor():
 		velocity.y -= _gravity * delta
+	if is_dead() and _ragdoll:
+		# the corpse's capsule (butchering, cutting) lies where the pelvis came to rest; once still, the pose is
+		# kept and the physics let go
+		_limp_t += delta
+		if _ragdoll.sim == null:
+			return
+		if _limp_t > 1.4 and _limp_t - delta <= 1.4:
+			_ragdoll.settle_down()
+		if _limp_t > 7.0 or (_limp_t > 2.0 and _ragdoll.settled()):
+			_ragdoll.freeze()
+			return
+		var pel := _ragdoll.pelvis_position()
+		for c in get_children():
+			if c is CollisionShape3D:
+				c.global_position = Vector3(pel.x, pel.y + 0.05, pel.z)
+		return
 	if is_dead():
 		_apply_lean(Vector2.ZERO, delta)
 		_push_v = HitPhysics.brake(_push_v, HitPhysics.CORPSE_BRAKE, delta) if is_on_floor() else _push_v
@@ -1136,6 +1197,7 @@ func _physics_work(delta: float) -> void:
 	_attack_cd = maxf(_attack_cd - delta, 0.0)
 	_stagger_t = maxf(_stagger_t - delta, 0.0)
 	_guard_t = maxf(_guard_t - delta, 0.0)
+	_wary = maxf(_wary - delta * 0.08, 0.0)
 	_react_t = maxf(_react_t - delta, 0.0)
 	if bleeding > 0.0:
 		health -= bleeding * delta
@@ -1147,11 +1209,21 @@ func _physics_work(delta: float) -> void:
 	if tower_archer:
 		_tick_tower_archer(delta)
 		return
-	if state == State.COMBAT and armed and _attack_time < 0.0 and _guard_t <= 0.0 and _stagger_t <= 0.0:
+	_dodge_t = maxf(_dodge_t - delta, 0.0)
+	if state == State.COMBAT and armed and _attack_time < 0.0 and _guard_t <= 0.0 and _stagger_t <= 0.0 and _dodge_t <= 0.0:
 		var pl := _player()
 		if pl and foe == pl and pl.has_method("is_winding_up") and pl.is_winding_up() \
-				and pl.global_position.distance_to(global_position) < 3.2 and rng.randf() < delta * 2.5:
-			_guard_t = 0.8
+				and pl.global_position.distance_to(global_position) < 3.2 and rng.randf() < delta * (2.5 + 5.0 * _wary):
+			# it saw the blow coming: either the spear shaft up across it, or a quick skip back and aside out of reach
+			# (not on a wounded leg)
+			if rng.randf() < 0.4 and _limp >= 1.0:
+				var away := global_position - pl.global_position
+				away.y = 0.0
+				away = away.normalized()
+				_dodge_dir = (away + away.cross(Vector3.UP) * (1.0 if rng.randf() < 0.5 else -1.0) * 0.8).normalized()
+				_dodge_t = 0.42
+			else:
+				_guard_t = 0.8
 	_think_t -= delta
 	if _think_t <= 0.0:
 		_think_t = 0.12
@@ -2010,6 +2082,8 @@ func _combat_move(target: Node3D) -> Array:
 		return [Vector3.ZERO, 0.0]
 	if _stagger_t > 0.0 or _react_t > 0.25:
 		return [-to_p, 0.6]
+	if _dodge_t > 0.0:
+		return [_dodge_dir, RUN * 0.8]
 	if dist < ATTACK_MIN_RANGE:
 		return [-to_p, 0.8]
 	if spears > 0 and dist > THROW_MIN and dist < THROW_MAX and _attack_cd <= 0.0:
@@ -2084,6 +2158,8 @@ func _move(delta: float) -> void:
 	var rate := DECEL if desired.length_squared() < horizontal.length_squared() else ACCEL
 	if state in [State.COMBAT, State.FLEE] or target_speed > WALK * 1.5:
 		rate *= 2.2  # fighting and running react faster
+	if _dodge_t > 0.0:
+		rate = 30.0  # a skip out of reach is a push off one foot, not a run-up
 	horizontal = horizontal.move_toward(desired, rate * delta)
 	if _attack_time >= 0.0:
 		horizontal = Vector3.ZERO
@@ -2268,6 +2344,6 @@ func load_state(d: Dictionary) -> void:
 	if is_instance_valid(_spear) and spears <= 0 and armed:
 		_spear.hide()
 	if bool(d.get("dead", false)):
-		die(false)
+		die(false, false)
 		var p := global_position
 		position = p

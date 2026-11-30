@@ -88,6 +88,14 @@ var _orbit := 1.0        # pack members circle the player clockwise or anticlock
 var _feed_until := 0.0
 var _carcass: Animal = null
 var _bite_anim_t := 0.0
+var _posture: BeastPosture  # head low, snarl and flinch layered over the clips
+var _backstep_t := 0.0  # >0 while it springs back from a bite or a blow, still facing its target
+var _run_t := 0.0  # seconds spent fleeing lately: what tires prey out (recovers slowly at rest)
+var _backstep_in := -1.0  # seconds until the spring back starts (the bite's clip lands first)
+var _gestured := false  # the alert gesture was made since the state began
+var _gesture_at := -100.0
+var _halt := false  # the lunge reached its target this frame: stop dead, no braking slide
+var _engage_d := INF  # how close it comes before it strikes: the reach of the move it means to use next
 var _voice_next: Dictionary = {}  # event -> uptime when this animal may make that sound again
 var _call_t := 0.0
 
@@ -179,9 +187,24 @@ func _ready() -> void:
 	var players := _model.find_children("*", "AnimationPlayer", true, false)
 	_anim = players[0] if not players.is_empty() else null
 	if _anim:
-		for n in ["idle", "walk", "run", "graze", "alert"]:
+		# "alert" is a one-off gesture (a roar, a trunk raised to smell, a bull rearing its head): never looped,
+		# see stance()
+		for n in ["idle", "walk", "run", "graze"]:
 			if _anim.has_animation(n):
 				_anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
+	# extra attack clips authored for the bought rigs (tools/gen_animal_attacks.gd): library "x"
+	var lib_path := "res://assets/models/animals/AN_%s_attacks.tres" % str(def.model).get_file().get_basename().trim_prefix("SK_")
+	if _anim and ResourceLoader.exists(lib_path):
+		_anim.add_animation_library(&"x", load(lib_path))
+	var skels := _model.find_children("*", "Skeleton3D", true, false)
+	if not skels.is_empty():
+		var bp := BeastPosture.new()
+		bp.name = "BeastPosture"
+		skels[0].add_child(bp)
+		if bp.setup(skels[0]):
+			_posture = bp
+		else:
+			bp.queue_free()
 	_set_state(State.PATROL if is_predator() else State.GRAZE)
 	_last_pos = global_position
 
@@ -210,7 +233,7 @@ static func _fix_materials(root: Node) -> void:
 
 ## Stimulus (0..1) the player currently produces for this animal.
 func perceive_player(p: Node3D) -> float:
-	if p == null or (p.get("dead") == true):
+	if p == null or (p.get("dead") == true) or p.get("spectating") == true:
 		return 0.0
 	var to_p := p.global_position - global_position
 	var d := to_p.length()
@@ -286,6 +309,13 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 	Gore.burst(world, at, Vector3.UP, 14)
 	_bleed_t = 120.0  # leaves a blood trail for a while (tracking)
 	_flinch()
+	if _posture and health > 0.0:
+		var from := source.global_position if source else at - Vector3.FORWARD
+		_posture.hit(at - from, clampf(amount * mult / maxf(max_health * 0.2, 1.0), 0.3, 1.0))
+	if health > 0.0 and circles():
+		_backstep_t = 0.3  # springs back out of reach (after the shove, see _physics_work)
+		_windup = -1.0
+		_lunge = {}
 	if health <= 0.0:
 		die(&"player" if source and source.is_in_group("player") else &"other")
 		return
@@ -297,14 +327,17 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 		if health < max_health * float(def.get("flee_health", 0.4)):
 			calm_until = _uptime + 120.0
 			_set_state(State.FLEE)
-		elif source and (source.is_in_group("player") or source is HumanNPC):
+		elif source and (source.is_in_group("player") or source is HumanNPC or source is Animal):
 			awareness = 1.0
+			if source is Animal:
+				threat = source
+				_pack_call(source)   # the pack piles in
 			_set_state(State.CHASE)
 	elif is_defensive():
 		if health < max_health * float(def.get("flee_health", 0.25)):
 			calm_until = _uptime + 120.0
 			_set_state(State.FLEE)
-		elif source and (source.is_in_group("player") or source is HumanNPC):
+		elif source and (source.is_in_group("player") or source is HumanNPC or source is Animal):
 			awareness = 1.0
 			calm_until = 0.0
 			_set_state(State.CHASE)
@@ -325,6 +358,136 @@ func hit_impulse(j: float, dir: Vector3) -> void:
 			_windup = -1.0  # the bite or lunge is broken off before it lands
 			_lunge = {}
 			_attack_cd = maxf(_attack_cd, 0.8)
+
+
+## It is fighting something other than the player: a person or another beast.
+func _fighting_other(p: Node3D) -> bool:
+	return threat != null and is_instance_valid(threat) and threat != p and (threat is HumanNPC or threat is Animal)
+
+
+## In a fight with several, it turns on whoever is on it now: when the one it was after is down, running off
+## or further than twice the nearest of those attacking it, that nearest one becomes its foe.
+func _retarget() -> void:
+	if state == State.ATTACK and _windup >= 0.0:
+		return  # not in the middle of a strike
+	var cur := threat.global_position.distance_to(global_position) if threat and is_instance_valid(threat) else INF
+	if cur < 6.0 and not _foe_down():
+		return
+	var best: Node3D = null
+	var best_d := 9.0
+	for n: Node in get_tree().get_nodes_in_group("npc"):
+		var h := n as HumanNPC
+		if h and not h.is_dead() and h.foe == self:
+			var dh := h.global_position.distance_to(global_position)
+			if dh < best_d:
+				best = h
+				best_d = dh
+	for n: Node in get_tree().get_nodes_in_group("animal"):
+		var a := n as Animal
+		if a and a != self and not a.is_dead() and a.threat == self and a.state in [State.CHASE, State.ATTACK]:
+			var da := a.global_position.distance_to(global_position)
+			if da < best_d:
+				best = a
+				best_d = da
+	if best and (best_d * 2.0 < cur or _foe_down()):
+		threat = best
+		last_known = best.global_position
+
+
+func _foe_down() -> bool:
+	if threat is HumanNPC:
+		return (threat as HumanNPC).is_dead()
+	if threat is Animal:
+		return (threat as Animal).is_dead()
+	return false
+
+
+## The weight behind a strike (N·s): the animal's own mass coming in at a lunge's speed, so a bear's swat throws a
+## wolf aside and a wolf's bite barely rocks a bear (HitPhysics turns it into a shove by the victim's mass).
+func _strike_momentum() -> float:
+	return HitPhysics.species_mass(species) * 1.6 * float(_attack.get("damage", 1.0))
+
+
+## Another beast it will not suffer near it: a predator of another kind (wolves and a cat, a bear and wolves)
+## within its own fighting distance, alive and not already fleeing. Herbivores face predators down instead
+## (_think_defensive).
+func _find_rival() -> Animal:
+	var near := float(def.get("rival_range", 9.0))
+	var best: Animal = null
+	var best_d := near
+	for a: Animal in get_tree().get_nodes_in_group("animal"):
+		if a == self or a.is_dead() or a.species == species or not a.is_predator() or a.state == State.FLEE:
+			continue
+		var d := a.global_position.distance_to(global_position)
+		if d < best_d and (d < 5.0 or _line_of_sight(a.global_position + Vector3.UP * 0.6)):
+			best = a
+			best_d = d
+	return best
+
+
+## Squares up to a rival: it and its pack go for it, and the rival turns to fight (unless it is outmatched and
+## runs: a lone wolf before a bear).
+func _challenge(rival: Animal) -> void:
+	threat = rival
+	last_known = rival.global_position
+	awareness = 1.0
+	_set_state(State.CHASE)
+	_pack_call(rival)
+	if rival.state in [State.CHASE, State.ATTACK] and rival.threat == self:
+		return
+	var mine := HitPhysics.species_mass(species) * maxf(_herd_members().size(), 1)
+	var theirs := HitPhysics.species_mass(rival.species)
+	rival.threat = self
+	rival.last_known = global_position
+	if theirs * 3.0 < mine and rival.health < rival.max_health:
+		rival._set_state(State.FLEE)
+	else:
+		rival._set_state(State.CHASE)
+		rival._pack_call(self)
+
+
+## The distance it closes to before the next strike: the reach of one of its moves, drawn by weight, so a wolf
+## sometimes leaps from out of reach, sometimes slips in close to snap or go for the legs.
+func _pick_engage() -> float:
+	var moves: Array = def.get("attacks", [])
+	var total := 0.0
+	var pool: Array[Dictionary] = []
+	for m: Dictionary in moves:
+		if _anim == null or _anim.has_animation(String(m.clip)):
+			pool.append(m)
+			total += float(m.get("weight", 1.0))
+	if pool.is_empty():
+		return float(def.attack_range)
+	var pick := rng.randf() * total
+	for m in pool:
+		pick -= float(m.get("weight", 1.0))
+		if pick <= 0.0:
+			return float(m.get("range", def.attack_range)) - 0.15
+	return float(pool[-1].get("range", def.attack_range)) - 0.15
+
+
+## Wolves and cats fight by darting in and out; the heavy beasts (bear, bison, rhino, mammoth) stand their ground.
+func circles() -> bool:
+	return is_predator() and HitPhysics.species_mass(species) < 300.0
+
+
+## Head low and snarling while it faces something it means to fight; head down before a charge.
+func _drive_posture() -> void:
+	if _posture == null:
+		return
+	var d := threat.global_position.distance_to(global_position) if threat and is_instance_valid(threat) else INF
+	var squared := state == State.THREAT or (state == State.CHASE and d < 9.0) or state == State.ATTACK \
+		or (state == State.STALK and d < 20.0)
+	var head_high := species == &"mammoth"  # an elephant displays with the head up, not lowered like a bull
+	_posture.menace = 1.0 if squared and not is_prey() and not head_high else 0.0
+	_posture.lift = 1.0 if (squared and head_high) or state in [State.ALERT, State.SUSPICIOUS] or _lookup_t > 0.0 else 0.0
+	_posture.snarl = 1.0 if squared and state != State.ATTACK and is_predator() else 0.0
+	# the head stays on its foe while the body goes round it (or backs off)
+	var watching := squared or state in [State.ALERT, State.SUSPICIOUS, State.INVESTIGATE]
+	var seen := threat.global_position if threat and is_instance_valid(threat) else last_known
+	_posture.watch = seen + Vector3.UP * 0.8 if watching and state != State.ATTACK and seen != Vector3.ZERO else Vector3.INF
+	if _posture.snarl > 0.0 and state == State.CHASE and _speed < float(def.walk) * 2.0:
+		voice(&"growl", 3.5)
 
 
 ## Knocked off balance (a parried bite or lunge): no attacking or steering for a moment.
@@ -357,6 +520,12 @@ func die(cause: StringName) -> void:
 	collision_layer = 4  # soft: walkable, still targetable for butchering
 	add_to_group("interactable")
 	add_to_group("carcass")
+	if _posture:
+		_posture.menace = 0.0
+		_posture.snarl = 0.0
+		_posture.lift = 0.0
+		_posture.watch = Vector3.INF
+		_posture.active = false
 	_play("death", false)
 	voice(&"death", 10.0)
 	if world:
@@ -397,6 +566,8 @@ func perform_interaction(player: Node, _action: StringName) -> void:
 # ---------------------------------------------------------------- brain
 
 func _set_state(s: State) -> void:
+	if not (s in [State.ALERT, State.SUSPICIOUS, State.THREAT, State.INVESTIGATE] and state in [State.ALERT, State.SUSPICIOUS, State.THREAT, State.INVESTIGATE]):
+		_gestured = false  # a new reason to take notice (not ALERT → SUSPICIOUS of the same thing)
 	state = s
 	state_time = 0.0
 	match s:
@@ -460,6 +631,13 @@ func _physics_work(delta: float) -> void:
 		return
 	state_time += delta
 	_attack_cd = maxf(_attack_cd - delta, 0.0)
+	_backstep_t = maxf(_backstep_t - delta, 0.0)
+	_run_t = _run_t + delta if state == State.FLEE else maxf(_run_t - delta * 0.3, 0.0)
+	if _backstep_in >= 0.0:
+		_backstep_in -= delta
+		if _backstep_in < 0.0:
+			_backstep_t = 0.42
+	_drive_posture()
 	_lookup_t = maxf(_lookup_t - delta, 0.0)
 	_bite_anim_t = maxf(_bite_anim_t - delta, 0.0)
 	if state in [State.GRAZE, State.DRINK, State.FEED]:
@@ -725,17 +903,26 @@ func _think_predator(_dt: float, p: Node3D, stim: float) -> void:
 	var d := p.global_position.distance_to(global_position) if p else INF
 	var near_fire := _fire_near(p.global_position if p else global_position)
 	var may_engage := _uptime >= calm_until
-	if threat is HumanNPC and is_instance_valid(threat) and state in [State.CHASE, State.ATTACK]:
-		# Hunting a person: distances and fire are measured at them, not at the player.
+	if _fighting_other(p) and state in [State.CHASE, State.ATTACK, State.THREAT]:
+		_retarget()
+		# Fighting a person or another beast: distances and fire are measured at them, not at the player.
 		d = threat.global_position.distance_to(global_position)
 		near_fire = _fire_near(threat.global_position)
-		if (threat as HumanNPC).is_dead():
-			hungry = false
-			calm_until = _uptime + 90.0
-			_set_state(State.IDLE)
+		if _foe_down():
+			if threat is Animal and is_instance_valid(threat):
+				_carcass = threat as Animal   # the loser is eaten
+				_set_state(State.FEED)
+			else:
+				hungry = false
+				calm_until = _uptime + 90.0
+				_set_state(State.IDLE)
 			return
 	match state:
 		State.PATROL, State.IDLE:
+			var rival := _find_rival() if may_engage else null
+			if rival:
+				_challenge(rival)
+				return
 			var prey := _find_prey()
 			var person := _find_person() if may_engage else null
 			var carcass := _find_carcass() if hungry else null
@@ -802,19 +989,24 @@ func _think_predator(_dt: float, p: Node3D, stim: float) -> void:
 			elif near_fire and d < float(def.fire_fear):
 				calm_until = _uptime + 30.0
 				_set_state(State.FLEE)
-			elif d <= _reach() and _attack_cd <= 0.0:
+			elif d <= minf(_reach(), _engage_d) and _attack_cd <= 0.0:
 				_set_state(State.ATTACK)
 		State.ATTACK:
 			if _windup < 0.0 and state_time > float(_attack.get("hold", 0.9)):
-				_set_state(State.CHASE if threat else State.PATROL)
+				if threat is Animal and is_instance_valid(threat) and (threat as Animal).is_prey():
+					_set_state(State.HUNT_PREY)
+				else:
+					_set_state(State.CHASE if threat else State.PATROL)
 		State.HUNT_PREY:
 			if threat == null or not is_instance_valid(threat) or state_time > 35.0:
 				_set_state(State.PATROL)
 			elif threat is Animal and (threat as Animal).is_dead():
 				_carcass = threat
 				_set_state(State.FEED)
-			elif threat.global_position.distance_to(global_position) < float(def.attack_range) + 0.8:
-				if _attack_cd <= 0.0:
+			elif threat.global_position.distance_to(global_position) <= minf(_reach(), _engage_d) and _attack_cd <= 0.0:
+				if _anim and _anim.has_animation("attack"):
+					_set_state(State.ATTACK)   # a real move on the prey: the leap, the snap, the go at the legs
+				else:
 					_bite(threat as Animal)
 			elif awareness > 0.7 and may_engage and d < 15.0 and _wants_to_attack(p):
 				threat = p  # someone right next to the chase draws the attack
@@ -916,7 +1108,7 @@ func _find_carcass() -> Animal:
 ## Predators commit to the player only with a reason: hungry, night, a weak player, provoked, or (territorial
 ## species) the player came too close.
 func _wants_to_attack(p: Node3D) -> bool:
-	if p == null:
+	if p == null or p.get("spectating") == true:
 		return false
 	var night: bool = world.day_night.is_night() if world else false
 	var weak: bool = p.get("stats") != null and p.stats.health < 60.0
@@ -926,16 +1118,25 @@ func _wants_to_attack(p: Node3D) -> bool:
 
 func _think_defensive(_dt: float, p: Node3D, stim: float) -> void:
 	var d := p.global_position.distance_to(global_position) if p else INF
-	if threat is HumanNPC and is_instance_valid(threat) and state in [State.CHASE, State.ATTACK]:
+	var foe := p
+	if _fighting_other(p) and state in [State.CHASE, State.ATTACK, State.THREAT]:
+		_retarget()
+		foe = threat
 		d = threat.global_position.distance_to(global_position)
-		if (threat as HumanNPC).is_dead():
+		if _foe_down():
 			_set_state(State.RECOVER)
 			return
 	var charge := float(def.get("charge_range", 8.0))
 	var may_engage := _uptime >= calm_until
 	match state:
 		State.IDLE, State.GRAZE, State.WANDER, State.REST, State.DRINK:
-			if awareness > mind.alert_threshold(0.5 if state == State.REST else 0.35, _uptime):
+			var beast := _predator_near() if may_engage and health > max_health * 0.5 else null
+			if beast and beast.global_position.distance_to(global_position) < charge * 1.3:
+				# a big herbivore does not run from a wolf or a cat: it turns on it
+				threat = beast
+				_set_state(State.THREAT)
+				_herd_alert(beast)
+			elif awareness > mind.alert_threshold(0.5 if state == State.REST else 0.35, _uptime):
 				threat = p
 				_set_state(State.ALERT)
 				_herd_alert(p)
@@ -956,9 +1157,9 @@ func _think_defensive(_dt: float, p: Node3D, stim: float) -> void:
 			elif awareness < 0.15 and state_time > 5.0:
 				_set_state(State.GRAZE)
 		State.THREAT:
-			_think_threat(p, d, charge, charge * 2.2, State.ALERT)
+			_think_threat(foe, d, charge, charge * 2.2, State.ALERT)
 		State.CHASE:
-			if threat == null or not is_instance_valid(threat) or (p and p.get("dead") == true):
+			if threat == null or not is_instance_valid(threat) or (threat == p and p and p.get("dead") == true):
 				_set_state(State.GRAZE)
 			elif state_time > float(def.get("give_up", 10.0)) or d > charge * 3.0:
 				calm_until = _uptime + 45.0
@@ -966,7 +1167,7 @@ func _think_defensive(_dt: float, p: Node3D, stim: float) -> void:
 			elif _fire_near(threat.global_position if threat and is_instance_valid(threat) else global_position) and d < float(def.get("fire_fear", 6.0)):
 				calm_until = _uptime + 30.0
 				_set_state(State.FLEE)
-			elif d <= _reach() and _attack_cd <= 0.0:
+			elif d <= minf(_reach(), _engage_d) and _attack_cd <= 0.0:
 				_set_state(State.ATTACK)
 		State.ATTACK:
 			if _windup < 0.0 and state_time > float(_attack.get("hold", 1.2)):
@@ -1087,11 +1288,12 @@ func _update_attack(delta: float) -> void:
 		if _attack.has("lunge") and threat and is_instance_valid(threat):
 			# [start s, end s, max metres, side degrees]: travel to just short of the target, never past it
 			var spec: Array = _attack.lunge
-			var gap := threat.global_position.distance_to(global_position) - float(_attack.get("stop", 0.9))
+			var stop := maxf(float(_attack.get("stop", 0.9)), float(def.get("length", 1.2)) * 0.5 + 0.5)  # nose to the body, not inside it
+			var gap := threat.global_position.distance_to(global_position) - stop
 			var dist := clampf(gap, 0.0, float(spec[2]))
 			if dist > 0.05:
 				_lunge = {"start": float(spec[0]), "end": float(spec[1]), "side": float(spec[3]) if spec.size() > 3 else 0.0,
-					"speed": dist / maxf(float(spec[1]) - float(spec[0]), 0.05)}
+					"speed": dist / maxf(float(spec[1]) - float(spec[0]), 0.05), "stop": stop}
 		_cur_anim = ""  # the same move twice in a row starts over
 		_play(String(_attack.clip), false)
 		voice(&"attack", 0.8)
@@ -1099,6 +1301,13 @@ func _update_attack(delta: float) -> void:
 		_windup -= delta
 		if _windup < 0.0:
 			_attack_cd = float(def.attack_cooldown) * float(_attack.get("cooldown", 1.0))
+			if circles():
+				# bite and pull back out of reach once the clip has landed (wolves and cats never stand in the swing)
+				var clip_len := _anim.get_animation(String(_attack.clip)).length if _anim and _anim.has_animation(String(_attack.clip)) else 0.6
+				_backstep_in = clampf((clip_len - float(_attack.windup)) * 0.45, 0.08, 0.35)
+				_engage_d = _pick_engage()
+				if rng.randf() < 0.5:
+					_orbit = -_orbit  # and come round the other way next time
 			var reach := float(_attack.range) + 0.5
 			var arc := float(_attack.arc)
 			var damage := float(def.damage) * float(_attack.damage) * attack_bonus
@@ -1113,6 +1322,20 @@ func _update_attack(delta: float) -> void:
 				var to_n := (threat.global_position - global_position).normalized()
 				if (-global_transform.basis.z).dot(to_n) > arc:
 					(threat as HumanNPC).take_damage(damage, self, threat.global_position + Vector3.UP * 1.0)
+					if is_instance_valid(threat):
+						(threat as HumanNPC).hit_impulse(_strike_momentum(), to_n)
+			elif threat is Animal and is_instance_valid(threat) and not (threat as Animal).is_dead():
+				var other := threat as Animal
+				# its body, not its centre: a mammoth is reached at its flank, a wolf at arm's length
+				var gap := other.global_position.distance_to(global_position) - float(other.def.get("radius", 0.4))
+				var to_a := (other.global_position - global_position).normalized()
+				if gap <= reach and (-global_transform.basis.z).dot(to_a) > arc:
+					var at := other.global_position + Vector3.UP * float(other.def.get("height", 1.0)) * 0.6 - to_a * float(other.def.get("radius", 0.4))
+					other.take_damage(damage, self, at)
+					if is_instance_valid(other):
+						other.hit_impulse(_strike_momentum(), to_a)
+						if other.is_dead() and other.killed_by != &"player":
+							other.killed_by = species
 
 
 ## How close it has to be to start an attack: the longest reach among its moves (a wolf can leap from further
@@ -1177,7 +1400,8 @@ func _desired() -> Dictionary:
 			dir += _separation() * 0.8
 			# prey can't sprint for long: after a few seconds it slows down (wolves, built for endurance, close
 			# in); a wounded animal tires even faster
-			var tire := smoothstep(5.0, 14.0, state_time * (1.6 if health < max_health * 0.6 else 1.0))
+			# (counted over the whole chase: every fresh alarm restarted FLEE, so a hunted deer never tired)
+			var tire := smoothstep(5.0, 14.0, _run_t * (1.6 if health < max_health * 0.6 else 1.0))
 			speed = run * (lerpf(1.0, 0.68, tire) if is_prey() else 1.0) * mind.stamina()
 		State.RECOVER:
 			dir = -global_transform.basis.z
@@ -1216,24 +1440,48 @@ func _desired() -> Dictionary:
 			if threat and is_instance_valid(threat):
 				dir = threat.global_position - global_position
 				var d := dir.length()
-				speed = run * mind.stamina() if d > float(def.attack_range) else 0.0
-				# a pack doesn't all bite at once: between bites wolves circle round their target
-				if _herd_members().size() > 1 and _attack_cd > 0.25 and d < 9.0:
+				var strike_at := minf(float(def.attack_range), _engage_d)
+				speed = run * mind.stamina() if d > strike_at else 0.0
+				if circles() and d < strike_at + 3.0:
+					speed *= clampf((d - strike_at) / 3.0, 0.35, 1.0)  # gathers itself for the strike, no overrun
+				# between bites a wolf or a cat does not stand in reach: it circles its target just outside it (a
+				# pack further out, so they do not all bite at once), and closes again when it is ready to strike
+				var pack := _herd_members().size() > 1
+				if (pack or circles()) and _attack_cd > 0.25 and d < 9.0:
+					var ring := 5.5 if pack else float(def.attack_range) + 1.7
 					var flat := Vector3(dir.x, 0.0, dir.z).normalized()
-					dir = flat.cross(Vector3.UP) * _orbit + flat * clampf((d - 5.5) * 0.4, -0.6, 0.6)
-					speed = walk * 2.4
+					dir = flat.cross(Vector3.UP) * _orbit + flat * clampf((d - ring) * 0.6, -0.9, 0.9)
+					speed = walk * (2.4 if pack else 1.5)
+				elif not pack and not circles() and _attack_cd > 0.35 and d < float(def.attack_range) + 1.5:
+					# a bear or a bull does not back off between blows: it sways and paces side to side in front
+					# of you, head low, and comes again
+					var flat2 := Vector3(dir.x, 0.0, dir.z).normalized()
+					var side := 1.0 if fmod(state_time + float(animal_id.hash() % 7), 2.6) < 1.3 else -1.0
+					dir = flat2.cross(Vector3.UP) * side + flat2 * 0.15
+					speed = walk * 0.55
 		State.HUNT_PREY:
 			if threat and is_instance_valid(threat):
 				dir = threat.global_position - global_position
-				speed = run if dir.length() > float(def.attack_range) * 0.8 else walk
+				var dp := dir.length()
+				speed = run if dp > minf(float(def.attack_range) * 0.8, _engage_d) else walk
+				if dp < 12.0 and dp > 3.0:
+					speed = run * 1.1   # the final rush: a hunter closes faster than it can keep up for long
 		State.ALERT, State.SUSPICIOUS, State.ATTACK:
 			var look := last_known if state != State.ATTACK or threat == null else threat.global_position
 			dir = look - global_position
 			speed = 0.0
+			if _backstep_t > 0.0:
+				speed = -float(def.walk) * 1.8  # backs off still facing it
 			if state == State.ATTACK and not _lunge.is_empty() \
 					and state_time >= float(_lunge.start) and state_time <= float(_lunge.end):
 				dir = dir.rotated(Vector3.UP, deg_to_rad(float(_lunge.side)))
 				speed = float(_lunge.speed)   # the lunge or leap carries it in (it lands where it jumped)
+				if threat and is_instance_valid(threat) and threat.global_position.distance_to(global_position) <= float(_lunge.stop):
+					speed = 0.0   # landed on it: no further, whatever the run-in left of the planned distance
+					_halt = true
+	if _backstep_t > 0.0 and state in [State.CHASE, State.ATTACK] and threat and is_instance_valid(threat):
+		dir = threat.global_position - global_position
+		speed = -float(def.walk) * 1.8
 	dir.y = 0.0
 	return behavior.desired(self, {"dir": dir.normalized() if dir.length() > 0.01 else Vector3.ZERO, "speed": speed})
 
@@ -1256,10 +1504,17 @@ func _move(delta: float) -> void:
 	var facing := -global_transform.basis.z
 	# Animals move where they face (no sliding sideways); slow down while turning hard.
 	var align := clampf(facing.dot(dir), 0.2, 1.0) if dir != Vector3.ZERO else 1.0
-	if state == State.ATTACK and speed > 0.0:
+	if _halt:
+		_halt = false
+		_speed = 0.0
+	elif speed < 0.0:
+		_speed = speed   # springing back, facing the target
+	elif state == State.ATTACK and speed > 0.0:
 		_speed = speed * align   # a lunge starts at full speed
 	else:
-		_speed = move_toward(_speed, speed * align, (8.0 if speed > _speed else 10.0) * delta)
+		# braking for a strike it plants its feet (a run carried into the bite slid it into its target)
+		var brake := 24.0 if state == State.ATTACK else 10.0
+		_speed = move_toward(_speed, speed * align, (8.0 if speed > _speed else brake) * delta)
 	_push_v = HitPhysics.brake(_push_v, HitPhysics.FEET_BRAKE, delta)
 	velocity.x = facing.x * _speed + _push_v.x
 	velocity.z = facing.z * _speed + _push_v.z
@@ -1332,19 +1587,33 @@ func _animate() -> void:
 		return
 	if behavior.animate(self):
 		return
+	if _speed < -0.3:
+		_play("walk")
+		_anim.speed_scale = -clampf(-_speed / float(def.walk), 0.6, 2.0)  # the steps run backwards
+		return
 	match state:
 		State.ATTACK:
 			return
+		State.CHASE:
+			if _speed < 0.3:
+				stance(false)   # squared up to it, not standing about
+				return
 		State.GRAZE:
-			_play("alert" if _lookup_t > 0.0 else "graze")
+			if _lookup_t > 0.0:
+				stance(false)   # head up, still, looking round: not the whole gesture every few seconds
+			else:
+				_play("graze")
 			return
 		State.DRINK, State.FEED:
 			if _speed < 0.3:
-				_play("alert" if _lookup_t > 0.0 else "graze")
+				if _lookup_t > 0.0:
+					stance(false)
+				else:
+					_play("graze")
 				return
 		State.ALERT, State.SUSPICIOUS, State.THREAT:
 			if _speed < 0.3:
-				_play("alert")
+				stance(true)
 				return
 		State.REST:
 			if _speed < 0.3:
@@ -1359,6 +1628,27 @@ func _animate() -> void:
 		_anim.speed_scale = clampf(_speed / float(def.walk), 0.5, 1.8)
 	else:
 		_play("idle")
+		_anim.speed_scale = float(def.get("idle_rate", 1.0))  # the bison rig's idle swings its head round: slowed
+
+
+## Standing alert: the species' alert gesture once when it first takes notice (`gesture`; a THREAT display may
+## repeat it every 8 s), then still, near-frozen on its idle, the head kept on what it watches (BeastPosture).
+## Looping the gesture made a mammoth wave its trunk and a bison rear its head over and over.
+func stance(gesture: bool) -> void:
+	if gesture and _anim.has_animation("alert"):
+		var again := state == State.THREAT and _uptime - _gesture_at > 8.0
+		if not _gestured or again:
+			if _cur_anim != "alert" or again:
+				_cur_anim = ""
+				_play("alert")
+				_gesture_at = _uptime
+				_gestured = true
+			return
+		if _cur_anim == "alert" and _anim.is_playing() \
+				and _anim.current_animation_position < _anim.current_animation_length - 0.08:
+			return  # let the gesture finish
+	_play("idle")
+	_anim.speed_scale = 0.12   # all but frozen: only the slow drift of breathing
 
 
 func _play(name: String, blend: bool = true) -> void:

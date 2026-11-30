@@ -1,0 +1,224 @@
+class_name Ragdoll
+extends RefCounted
+## A body that goes limp: physical bones (capsules on cone-twist joints) built on a living skeleton at the moment of
+## death, so it falls the way the killing blow threw it instead of playing the same canned clip every time.
+## The bones collide with the world only (layer RAGDOLL_LAYER, not walkable, not hit by the player's ray); the
+## corpse's own capsule is moved along with the pelvis so butchering and dismembering still find it.
+
+const RAGDOLL_LAYER := 64  # layer 7: limp bodies (nothing else is on it)
+## Narrowest cone a joint gets: tighter cones (a stiff spine, 15–25°) fight the ground contact under Jolt until the
+## body is flung into the air (seen at 25°: pelvis 70 m up in 2 s). 40° and wider settle.
+const MIN_SPAN := 40.0
+
+## [bone, child bone it reaches to (its length), radius m, mass kg, swing°, twist°]. Bones left out (fingers, feet,
+## clavicles) ride along on their parents.
+const HUMAN := [
+	["pelvis", "spine_01", 0.13, 14.0, 0.0, 0.0],
+	["spine_01", "spine_02", 0.12, 8.0, 18.0, 10.0],
+	["spine_02", "spine_03", 0.13, 8.0, 18.0, 10.0],
+	["spine_03", "neck_01", 0.14, 9.0, 15.0, 10.0],
+	["neck_01", "head", 0.05, 1.5, 25.0, 25.0],
+	["head", "", 0.1, 4.5, 30.0, 35.0],
+	["upperarm_l", "lowerarm_l", 0.05, 2.2, 70.0, 40.0],
+	["lowerarm_l", "hand_l", 0.04, 1.5, 65.0, 20.0],
+	["hand_l", "middle_01_l", 0.04, 0.5, 40.0, 20.0],
+	["upperarm_r", "lowerarm_r", 0.05, 2.2, 70.0, 40.0],
+	["lowerarm_r", "hand_r", 0.04, 1.5, 65.0, 20.0],
+	["hand_r", "middle_01_r", 0.04, 0.5, 40.0, 20.0],
+	["thigh_l", "calf_l", 0.08, 7.0, 50.0, 15.0],
+	["calf_l", "foot_l", 0.055, 3.5, 70.0, 5.0],
+	["foot_l", "ball_l", 0.045, 1.0, 25.0, 5.0],
+	["thigh_r", "calf_r", 0.08, 7.0, 50.0, 15.0],
+	["calf_r", "foot_r", 0.055, 3.5, 70.0, 5.0],
+	["foot_r", "ball_r", 0.045, 1.0, 25.0, 5.0],
+]
+
+var skel: Skeleton3D
+var sim: PhysicalBoneSimulator3D
+var bones: Array[PhysicalBone3D] = []
+var _root_bone := -1  # the body's root bone (hips / pelvis)
+
+
+## Builds the ragdoll on `skeleton` from `spec` (HUMAN), skipping bones in `skip` (severed ones stay hidden), and
+## starts it: every bone leaves with the velocity it had (`carry`, m/s, the body's own movement).
+static func go_limp(skeleton: Skeleton3D, spec: Array, skip: PackedStringArray = PackedStringArray(),
+		carry := Vector3.ZERO) -> Ragdoll:
+	var r := Ragdoll.new()
+	r.skel = skeleton
+	r.sim = PhysicalBoneSimulator3D.new()
+	r.sim.name = "Ragdoll"
+	skeleton.add_child(r.sim)
+	# run before SeveredBones and the look-at, so a cut head stays gone and the dead stop looking at you
+	for c in skeleton.get_children():
+		if c is SeveredBones:
+			skeleton.move_child(r.sim, c.get_index())
+			break
+	var scale := skeleton.global_transform.basis.get_scale().x
+	for s: Array in spec:
+		var bi := skeleton.find_bone(s[0])
+		if bi < 0 or String(s[0]) in skip or _under_skipped(skeleton, bi, skip):
+			continue
+		var tip: Vector3
+		if s[1] is Vector3:  # a point in skeleton space (the end of a head, a paw)
+			tip = skeleton.get_bone_global_rest(bi).affine_inverse() * (s[1] as Vector3)
+		else:
+			var ci := skeleton.find_bone(s[1]) if s[1] != "" else -1
+			if ci >= 0:  # the bone reaches to that one (a child, or further down its chain)
+				tip = skeleton.get_bone_global_rest(bi).affine_inverse() * skeleton.get_bone_global_rest(ci).origin
+			else:  # the head: a ball a head long above the neck
+				tip = Vector3(0, 0.2 / maxf(scale, 0.01), 0)
+		r.bones.append(_make_bone(r.sim, String(s[0]), tip, float(s[2]) / maxf(scale, 0.01), s[3], s[4], s[5],
+			s == spec[0], scale))
+	# its own limbs never push each other apart (overlapping capsules would throw the body into the air)
+	for i in r.bones.size():
+		for k in range(i + 1, r.bones.size()):
+			r.bones[i].add_collision_exception_with(r.bones[k])
+	r._root_bone = skeleton.find_bone(String(spec[0][0]))
+	r.sim.physical_bones_start_simulation()
+	for b in r.bones:
+		b.linear_velocity = carry
+	return r
+
+
+static func _under_skipped(skeleton: Skeleton3D, bi: int, skip: PackedStringArray) -> bool:
+	var p := skeleton.get_bone_parent(bi)
+	while p >= 0:
+		if skeleton.get_bone_name(p) in skip:
+			return true
+		p = skeleton.get_bone_parent(p)
+	return false
+
+
+## One physical bone: a capsule from the bone's head to its child's (the editor's "Create Physical Skeleton" layout:
+## the body sits halfway along the bone, the joint at the bone's own origin).
+static func _make_bone(sim: PhysicalBoneSimulator3D, bone: String, tip: Vector3, radius: float, mass: float,
+		swing: float, twist: float, root: bool, shape_scale := 1.0) -> PhysicalBone3D:
+	var pb := PhysicalBone3D.new()
+	pb.name = "PB_" + bone
+	pb.bone_name = bone
+	if tip.length() < radius * 0.2:
+		tip = Vector3(0, radius * 2.0, 0)  # a bone sitting on its child (the lion's pelvis on its first spine bone)
+	var half := maxf(tip.length() * 0.5, radius * 1.05)
+	var up := Vector3.RIGHT if absf(tip.normalized().dot(Vector3.UP)) > 0.99 else Vector3.UP
+	var body := Transform3D.IDENTITY
+	body.basis = Basis.looking_at(tip, up)
+	body.origin = body.basis * Vector3(0, 0, -half)
+	pb.body_offset = body
+	# the joint at the bone's origin, its X axis (the cone's twist axis) along the bone
+	pb.joint_offset = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(0, 0, half))
+	pb.joint_type = PhysicalBone3D.JOINT_TYPE_NONE if root else PhysicalBone3D.JOINT_TYPE_CONE
+	pb.mass = mass
+	pb.friction = 0.9
+	pb.bounce = 0.0
+	pb.linear_damp = 0.4
+	pb.angular_damp = 3.0
+	pb.collision_layer = RAGDOLL_LAYER
+	pb.collision_mask = 1
+	sim.add_child(pb)
+	if not root:
+		pb.set("joint_constraints/swing_span", maxf(swing, MIN_SPAN))
+		pb.set("joint_constraints/twist_span", maxf(twist, MIN_SPAN))
+		pb.set("joint_constraints/bias", 0.3)
+		pb.set("joint_constraints/softness", 0.8)
+		pb.set("joint_constraints/relaxation", 1.0)
+	var cs := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	# Jolt does not scale a body's shapes by the body's own scale (the bought rigs sit under a ×0.0095 node: shapes
+	# in their centimetres were 100× too big and flung the body hundreds of metres): shapes are given in metres
+	cap.radius = radius * shape_scale
+	cap.height = maxf(half * 2.0, radius * 2.1) * shape_scale
+	cs.shape = cap
+	cs.rotation = Vector3(PI * 0.5, 0, 0)  # the capsule's axis along the body's Z, toward the child
+	pb.add_child(cs)
+	return pb
+
+
+## Stops the physics and keeps the pose it came to rest in: the bodies are freed, the skeleton holds the last pose
+## (so a corpse costs nothing afterwards and can still be dragged or carried with its node). The pose is read off
+## the physical bodies themselves: the skeleton's own pose is the clip's (a dead bear stood back up in its last
+## attack when that was kept).
+func freeze() -> void:
+	if sim == null or not is_instance_valid(sim):
+		return
+	var to_skel := skel.global_transform.affine_inverse()
+	var held := {}  # bone → skeleton-space transform where its body lies now
+	for b in bones:
+		var bi := skel.find_bone(b.bone_name)
+		if bi >= 0:
+			held[bi] = to_skel * b.global_transform * b.body_offset.affine_inverse()
+	sim.physical_bones_stop_simulation()
+	sim.queue_free()
+	sim = null
+	bones.clear()
+	# parents first: a bone with a body takes the body's place, the others ride on their parent with their own pose
+	var now := {}
+	for i in skel.get_bone_count():
+		_place(i, held, now)
+
+
+func _place(i: int, held: Dictionary, now: Dictionary) -> Transform3D:
+	if now.has(i):
+		return now[i]
+	var p := skel.get_bone_parent(i)
+	var parent := _place(p, held, now) if p >= 0 else Transform3D.IDENTITY
+	if held.has(i):
+		var local := parent.affine_inverse() * (held[i] as Transform3D)
+		skel.set_bone_pose_position(i, local.origin)
+		skel.set_bone_pose_rotation(i, local.basis.get_rotation_quaternion())
+	now[i] = parent * skel.get_bone_pose(i)
+	return now[i]
+
+
+## The fall is over: the body stops rolling and sliding (capsules on a slope otherwise roll on for metres).
+func settle_down() -> void:
+	for b in bones:
+		b.linear_damp = 5.0
+		b.angular_damp = 10.0
+
+
+## The physical bone nearest to a world point.
+func nearest(at: Vector3) -> PhysicalBone3D:
+	var best: PhysicalBone3D = null
+	var best_d := INF
+	for b in bones:
+		var d := b.global_position.distance_squared_to(at)
+		if d < best_d:
+			best_d = d
+			best = b
+	return best
+
+
+## A blow's momentum `j` (N·s) along `dir` at `at`: the struck bone snaps away (at most STRIKE_SNAP m/s), the rest
+## of the blow moves the whole body by its mass, so a blow to the head throws it back and the body follows.
+const STRIKE_SNAP := 3.5
+const STRIKE_GAIN := 0.6  # the dead weigh more than the shove a living body gets (it is braced on its feet)
+
+
+func strike(j: float, dir: Vector3, at: Vector3) -> void:
+	var d := Vector3(dir.x, maxf(dir.y, 0.0) * 0.5, dir.z).normalized()
+	var total := 0.0
+	for b in bones:
+		total += b.mass
+	var hit := nearest(at)
+	var snap := 0.0
+	if hit:
+		snap = minf(j * 0.25, hit.mass * STRIKE_SNAP)
+		hit.apply_central_impulse(d * snap)
+	var dv := minf((j - snap) * STRIKE_GAIN / maxf(total, 1.0), 2.5)  # m/s for every bone
+	for b in bones:
+		b.apply_central_impulse(d * dv * b.mass)
+
+
+## Where the pelvis lies now (world), for the corpse's own capsule.
+func pelvis_position() -> Vector3:
+	if not bones.is_empty():
+		return bones[0].global_position
+	return skel.global_transform * skel.get_bone_global_pose(_root_bone).origin if _root_bone >= 0 else skel.global_position
+
+
+## True once every bone has come to rest.
+func settled() -> bool:
+	for b in bones:
+		if b.linear_velocity.length_squared() > 0.01 or b.angular_velocity.length_squared() > 0.04:
+			return false
+	return true
