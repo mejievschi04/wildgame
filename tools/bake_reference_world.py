@@ -7,6 +7,7 @@ import zlib
 import numpy as np
 
 from gen_backdrop import Noise, fbm, ridged, smoothstep, write_png
+import gen_backdrop
 import gen_terrain
 import concept_c3 as concept_relief   # the C3 world concept (tools/reference/harta_c3.png)
 
@@ -108,9 +109,11 @@ def relief(x, z):
     detail = fbm(Noise(204), x/115, z/115, 4)
     broad = fbm(Noise(205), x/900, z/900, 5)
     rolling = fbm(Noise(207), x/340, z/340, 3)
-    ridge = ridged(Noise(206), wx/520, wz/520, 6, gain=.52)
+    # long ridge lines (few octaves: the high ones crumpled the ranges like paper); the hydraulic erosion in main()
+    # cuts the valleys and spurs into them, as water does
+    ridge = ridged(Noise(206), wx/620, wz/620, 4, gain=.45)
     crest = np.clip((ridge - .2)/.7, 0, 1)
-    fine = np.clip((ridged(Noise(210), wx/190, wz/190, 4) - .25)/.7, 0, 1)   # spurs and gullies on the slopes
+    fine = np.clip((ridged(Noise(210), wx/260, wz/260, 3) - .25)/.7, 0, 1)   # secondary ridges
     snowy = smoothstep(.12, .45, c["snow_wide"])
     redw = smoothstep(.22, .55, c["red_wide"])
     sandw = smoothstep(.25, .6, c["sand_wide"])
@@ -133,7 +136,7 @@ def relief(x, z):
         * (1 - smoothstep(.45, .8, c["lowland_xl"]) * (1 - snowy))
     dome = np.clip(np.maximum(soft, rim), 0, 1)
     massif = dome ** 1.5 * (120 + 300*snowy + 160*rim)
-    spires = dome ** 2.2 * (.5*crest + .3*fine + .2*crest*fine) * (70 + 160*snowy + 80*rim)
+    spires = dome ** 2.2 * (.65*crest + .15*fine + .2*crest*fine) * (70 + 160*snowy + 80*rim)
     peaks = massif + spires
     # mesas: flat tops in steps, cut by gullies (badlands, canyon corridor)
     t4 = (fbm(Noise(212), x/420, z/420, 3) + .5) * 4.0 + fbm(Noise(213), x/90, z/90, 2) * .35
@@ -188,6 +191,20 @@ def erode(h, cell, seed=31):
         g = acc / np.maximum(wsum, 1e-4)                     # -1..1: valleys negative, spurs positive
         total += g * amp * steep
     return h + total
+
+
+def hydraulic(h, cell):
+    """Real erosion for the ranges: droplets (gen_backdrop.erode, Sebastian Lague's method) run downhill, dig
+    channels and drop their load where they slow, so the slopes get a branching network of valleys with sharp spurs
+    and ridges between them, the way water shapes real mountains (the old stripe filter left a crumpled-paper field
+    of cones). Run at half resolution (~8 m cells, 1.6 M drops, ~1-2 min); its change is upsampled and added. Then a
+    thermal pass lets material too steep to stand slide down: needle peaks become rock faces and scree aprons."""
+    half = h[::2, ::2].astype(np.float64)
+    eroded, _flow, _dep = gen_backdrop.erode(half, np.zeros(half.shape, bool), cell * 2.0, drops=1_600_000,
+                                             batch=100_000, steps=80, seed=41)
+    eroded = gen_backdrop.thermal(eroded, cell * 2.0, talus_deg=42.0, iters=5)
+    delta = gen_terrain.upsample2(eroded - half)
+    return h + delta.astype(np.float32)
 
 
 def river_band(x, z, river):
@@ -396,8 +413,8 @@ def main():
     x, z = np.meshgrid(axis, axis)
     coarse = relief(x, z).astype(np.float32)
     cell0 = float(axis[1] - axis[0])
-    mountains = smoothstep(40.0, 120.0, coarse)                # gullies on the ranges, not on the plains
-    coarse = coarse + (erode(coarse, cell0) - coarse) * mountains
+    mountains = smoothstep(40.0, 120.0, coarse)                # erosion on the ranges, not on the plains
+    coarse = coarse + (hydraulic(coarse, cell0) - coarse) * mountains
     h = gen_terrain.upsample2(coarse)
     size = h.shape[0]
     axis = np.linspace(-HALF, HALF, size, dtype=np.float32)

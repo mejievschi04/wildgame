@@ -184,6 +184,10 @@ func _ready() -> void:
 	veg.name = "Vegetation"
 	add_child(veg)
 	veg.build(self, forest_mask)
+	var cliffs := Cliffs.new()
+	cliffs.name = "Cliffs"
+	add_child(cliffs)
+	cliffs.build(self)
 	var backdrop := Backdrop.new()
 	backdrop.add_to_group("far_scenery")
 	backdrop.name = "Backdrop"

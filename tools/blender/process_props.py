@@ -37,7 +37,28 @@ ASSETS = [
     ("dead_tree_trunk_02", "SM_DeadTrunk_02", "merge", 5000, 1.0, "trees"),
     ("wicker_basket_01", "SM_WickerBasket_01", "merge", 4000, 1.0, "props"),
     ("stone_fire_pit", "SM_StoneFirePit_01", "merge", 4000, 1.0, "props"),
+    # mountain cliffs (CC0 scans): big rock walls set into the ranges' steep slopes (world/cliffs.gd). Scans are
+    # shells, rock only on the scanned side: "face" turns that side to glTF +Z so the game faces it downhill.
+    ("mountainside", "SM_Cliff_Mountainside", "merge", 24000, 1.0, "cliffs", {"face": True}),
+    ("namaqualand_cliff_01", "SM_Cliff_Namaqua01", "merge", 18000, 1.0, "cliffs", {"face": True}),
+    ("namaqualand_cliff_02", "SM_Cliff_Namaqua02", "merge", 24000, 1.0, "cliffs", {"face": True}),
+    ("coastal_cliff_04", "SM_Cliff_Coastal04", "merge", 36000, 1.0, "cliffs", {"face": True}),
+    ("rock_face_01", "SM_Cliff_RockFace01", "merge", 14000, 1.0, "cliffs", {"face": True}),
+    ("rock_face_02", "SM_Cliff_RockFace02", "merge", 14000, 1.0, "cliffs", {"face": True}),
 ]
+
+
+def face_forward(obj):
+    """Turns the scanned side (area-weighted mean of the faces' horizontal normals) to Blender -Y = glTF +Z."""
+    acc = mathutils.Vector((0.0, 0.0))
+    for p in obj.data.polygons:
+        acc += mathutils.Vector((p.normal.x, p.normal.y)) * p.area
+    if acc.length < 1e-6:
+        return 0.0
+    ang = math.atan2(acc.y, acc.x)               # where the face looks now
+    turn = -math.pi / 2 - ang                     # to -Y
+    obj.data.transform(mathutils.Matrix.Rotation(turn, 4, "Z"))
+    return math.degrees(turn)
 
 
 def tri_count(obj):
@@ -102,7 +123,9 @@ def export(obj, name, cat):
 
 
 def run(only):
-    for src, pattern, mode, budget, scale, cat in ASSETS:
+    for entry in ASSETS:
+        src, pattern, mode, budget, scale, cat = entry[:6]
+        opts = entry[6] if len(entry) > 6 else {}
         if only and src not in only:
             continue
         bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -121,6 +144,12 @@ def run(only):
         meshes.sort(key=lambda o: o.name)
         for i, o in enumerate(meshes):
             name = pattern.format(i=f"{i + 1:02d}")
+            if opts.get("face"):
+                bpy.ops.object.select_all(action="DESELECT")
+                o.select_set(True)
+                bpy.context.view_layer.objects.active = o
+                bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+                print("FACE", name, "turned", round(face_forward(o), 1))
             t, size = prepare(o, budget, scale)
             export(o, name, cat)
             print("EXPORTED", cat, name, "tris", t, "size(xyz,Zup)", [round(x, 2) for x in size])

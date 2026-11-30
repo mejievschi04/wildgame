@@ -14,6 +14,7 @@ game-ready versions live in `assets/`.
 | Brown Mud Leaves 01 (`brown_mud_leaves_01`) | texture 2k | Rob Tuytel | https://polyhaven.com/a/brown_mud_leaves_01 |
 | Celandine 01 (`celandine_01`) | model 1k | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/celandine_01 |
 | Cliff Side (`cliff_side`) | texture 2k | James Ray Cock, Jenelle van Heerden, Dario Barresi | https://polyhaven.com/a/cliff_side |
+| Coastal Cliff 04 (`coastal_cliff_04`) | model 2k | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/coastal_cliff_04 |
 | Dark Rock 02 (`dark_rock_02`) | texture 1k | Amal Kumar | https://polyhaven.com/a/dark_rock_02 |
 | Dead Tree Trunk (`dead_tree_trunk`) | model 1k | Rob Tuytel | https://polyhaven.com/a/dead_tree_trunk |
 | Dead Tree Trunk 02 (`dead_tree_trunk_02`) | model 1k | Jenelle van Heerden, Rico Cilliers | https://polyhaven.com/a/dead_tree_trunk_02 |
@@ -29,12 +30,17 @@ game-ready versions live in `assets/`.
 | Knotted Pine Bark (`knotted_pine_bark`) | texture 2k | Dimitrios Savva | https://polyhaven.com/a/knotted_pine_bark |
 | Leafy Grass (`leafy_grass`) | texture 2k | Charlotte Baglioni | https://polyhaven.com/a/leafy_grass |
 | Lichen Rock (`lichen_rock`) | texture 2k | Rico Cilliers | https://polyhaven.com/a/lichen_rock |
+| Mountainside (`mountainside`) | model 2k | Dario Barresi, Rico Cilliers | https://polyhaven.com/a/mountainside |
+| Namaqualand Cliff 01 (`namaqualand_cliff_01`) | model 2k | Jenelle van Heerden, Rico Cilliers | https://polyhaven.com/a/namaqualand_cliff_01 |
+| Namaqualand Cliff 02 (`namaqualand_cliff_02`) | model 2k | Dario Barresi, Rico Cilliers | https://polyhaven.com/a/namaqualand_cliff_02 |
 | Nettle Plant (`nettle_plant`) | model 1k | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/nettle_plant |
 | Periwinkle Plant (`periwinkle_plant`) | model 1k | Amal Kumar | https://polyhaven.com/a/periwinkle_plant |
 | Pine Sapling Medium (`pine_sapling_medium`) | model 1k | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/pine_sapling_medium |
 | Pine Sapling Small (`pine_sapling_small`) | model 1k | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/pine_sapling_small |
 | Rock 07 (`rock_07`) | model 1k | Jenelle van Heerden | https://polyhaven.com/a/rock_07 |
 | Rock 09 (`rock_09`) | model 1k | Jenelle van Heerden | https://polyhaven.com/a/rock_09 |
+| Rock Face 01 (`rock_face_01`) | model 2k | Dario Barresi | https://polyhaven.com/a/rock_face_01 |
+| Rock Face 02 (`rock_face_02`) | model 2k | Dario Barresi, Rico Cilliers | https://polyhaven.com/a/rock_face_02 |
 | Rock Face 03 (`rock_face_03`) | texture 2k | Dario Barresi, Rico Cilliers | https://polyhaven.com/a/rock_face_03 |
 | Rock Moss Set 01 (`rock_moss_set_01`) | model 1k | Kless Gyzen | https://polyhaven.com/a/rock_moss_set_01 |
 | Rock Moss Set 02 (`rock_moss_set_02`) | model 1k | Kless Gyzen | https://polyhaven.com/a/rock_moss_set_02 |

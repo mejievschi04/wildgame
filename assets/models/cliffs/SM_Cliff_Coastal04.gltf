@@ -1,0 +1,160 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "SM_Cliff_Coastal04"
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "coastal_cliff_04",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Plane.002",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/jpeg",
+   "name": "coastal_cliff_04_nor_gl_2k",
+   "uri": "textures/coastal_cliff_04_nor_gl_2k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "coastal_cliff_04_diff_2k",
+   "uri": "textures/coastal_cliff_04_diff_2k.jpg"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "coastal_cliff_04_arm_2k",
+   "uri": "textures/coastal_cliff_04_arm_2k.png"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 21632,
+   "max": [
+    43.409912109375,
+    11.000410079956055,
+    12.332517623901367
+   ],
+   "min": [
+    -43.409912109375,
+    0,
+    -12.332517623901367
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 21632,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 21632,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 108000,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 259584,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 259584,
+   "byteOffset": 259584,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 173056,
+   "byteOffset": 519168,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 216000,
+   "byteOffset": 692224,
+   "target": 34963
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 908224,
+   "uri": "SM_Cliff_Coastal04.bin"
+  }
+ ]
+}

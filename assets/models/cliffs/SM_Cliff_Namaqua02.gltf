@@ -1,0 +1,160 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "SM_Cliff_Namaqua02"
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "drone_rock_02",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  }
+ ],
+ "meshes": [
+  {
+   "name": "drone_rock_02_10m",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/jpeg",
+   "name": "namaqualand_cliff_02_nor_gl_2k",
+   "uri": "textures/namaqualand_cliff_02_nor_gl_2k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "namaqualand_cliff_02_diff_2k",
+   "uri": "textures/namaqualand_cliff_02_diff_2k.jpg"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "namaqualand_cliff_02_arm_2k",
+   "uri": "textures/namaqualand_cliff_02_arm_2k.png"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 15486,
+   "max": [
+    10.088764190673828,
+    7.189215183258057,
+    3.4466073513031006
+   ],
+   "min": [
+    -10.088764190673828,
+    0,
+    -3.4466073513031006
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 15486,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 15486,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 72000,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 185832,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 185832,
+   "byteOffset": 185832,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 123888,
+   "byteOffset": 371664,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 144000,
+   "byteOffset": 495552,
+   "target": 34963
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 639552,
+   "uri": "SM_Cliff_Namaqua02.bin"
+  }
+ ]
+}

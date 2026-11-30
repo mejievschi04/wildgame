@@ -100,9 +100,11 @@ void fragment() {
 	w[5] = snow;
 
 	vec2 uv = wpos.xz * tile;
-	// Steep rock: project on the dominant vertical plane to avoid stretching.
-	vec2 uv_rock = abs(wnrm.x) > abs(wnrm.z) ? wpos.zy * tile : wpos.xy * tile;
-	vec2 uv_rock_final = mix(uv, uv_rock, smoothstep(0.35, 0.6, slope)) * 0.45;   // big rock faces, not tiles
+	// Rock: true triplanar (three projections blended by the normal). Picking only the dominant vertical plane
+	// left hard zigzag seams wherever a slope turned through 45° and stretched the texture in between.
+	vec3 tw = pow(abs(wnrm), vec3(4.0));
+	tw /= (tw.x + tw.y + tw.z);
+	float rs = tile * 0.45;   // big rock faces, not tiles
 
 	vec3 alb = vec3(0.0);
 	vec3 nrm = vec3(0.0);
@@ -110,11 +112,25 @@ void fragment() {
 	float total = 0.0;
 	for (int i = 0; i < 10; i++) {
 		if (w[i] < 0.01) continue;
-		vec2 u = (i == 3 || i == 6) ? uv_rock_final : uv;
-		// Anti-tiling: second, rotated & scaled sample blended by noise.
-		vec2 u2 = mat2(vec2(0.8, -0.6), vec2(0.6, 0.8)) * u * 0.43 + 0.5;
-		float mixv = smoothstep(0.35, 0.65, n2);
-		vec3 a = mix(texture(albedo_tex, vec3(u, float(i))).rgb, texture(albedo_tex, vec3(u2, float(i))).rgb, mixv);
+		vec2 u = uv;
+		vec3 a;
+		vec3 nrm_i;
+		vec3 arm_i;
+		if (i == 3 || i == 6) {
+			vec3 px = vec3(wpos.zy * rs, float(i));
+			vec3 py = vec3(wpos.xz * rs, float(i));
+			vec3 pz = vec3(wpos.xy * rs, float(i));
+			a = texture(albedo_tex, px).rgb * tw.x + texture(albedo_tex, py).rgb * tw.y + texture(albedo_tex, pz).rgb * tw.z;
+			nrm_i = texture(normal_tex, px).rgb * tw.x + texture(normal_tex, py).rgb * tw.y + texture(normal_tex, pz).rgb * tw.z;
+			arm_i = texture(arm_tex, px).rgb * tw.x + texture(arm_tex, py).rgb * tw.y + texture(arm_tex, pz).rgb * tw.z;
+		} else {
+			// Anti-tiling: second, rotated & scaled sample blended by noise.
+			vec2 u2 = mat2(vec2(0.8, -0.6), vec2(0.6, 0.8)) * u * 0.43 + 0.5;
+			float mixv = smoothstep(0.35, 0.65, n2);
+			a = mix(texture(albedo_tex, vec3(u, float(i))).rgb, texture(albedo_tex, vec3(u2, float(i))).rgb, mixv);
+			nrm_i = texture(normal_tex, vec3(u, float(i))).rgb;
+			arm_i = texture(arm_tex, vec3(u, float(i))).rgb;
+		}
 		if (i == 1) {
 			// Meadow: keep the scan's detail (its brightness) but give it living colour — lush green with
 			// drier, yellowed patches (the same macro noise drives the grass blades' colour).
@@ -154,8 +170,8 @@ void fragment() {
 			a = mix(a, mix(litter, green, moss), 0.7) * 0.82;
 		}
 		alb += a * w[i];
-		nrm += texture(normal_tex, vec3(u, float(i))).rgb * w[i];
-		arm += texture(arm_tex, vec3(u, float(i))).rgb * w[i];
+		nrm += nrm_i * w[i];
+		arm += arm_i * w[i];
 		total += w[i];
 	}
 	total = max(total, 0.0001);

@@ -1,0 +1,160 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "SM_Cliff_RockFace01"
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "rock_face_01",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  }
+ ],
+ "meshes": [
+  {
+   "name": "rock_face_section_1_proxy",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/jpeg",
+   "name": "rock_face_01_nor_gl_2k",
+   "uri": "textures/rock_face_01_nor_gl_2k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "rock_face_01_diff_2k",
+   "uri": "textures/rock_face_01_diff_2k.jpg"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "rock_face_01_arm_2k",
+   "uri": "textures/rock_face_01_arm_2k.png"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 7857,
+   "max": [
+    2.4946188926696777,
+    3.565462589263916,
+    1.9529844522476196
+   ],
+   "min": [
+    -2.4946188926696777,
+    0,
+    -1.9529845714569092
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 7857,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 7857,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 41997,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 94284,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 94284,
+   "byteOffset": 94284,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 62856,
+   "byteOffset": 188568,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 83994,
+   "byteOffset": 251424,
+   "target": 34963
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 335420,
+   "uri": "SM_Cliff_RockFace01.bin"
+  }
+ ]
+}

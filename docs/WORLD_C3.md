@@ -81,3 +81,18 @@ test_carcass_keeps_the_killing_blow…, test_herd_follows_leader_and_flees_toget
 * Trees: 6 spruce / 4 pine / 4 alder variants, each spruce with its own crown width, lean and gaps; sizes 0.55–1.5×.
 * Atmosphere (world/day_night.gd): denser day haze with aerial perspective, stronger sun scatter and volumetric
   shafts, softer shadows, cool shade / warm light grade, lighter forest floor under the canopy.
+
+## Mountains pass (2026-11-30)
+
+* Relief: the ranges had no drainage, only a crumpled field of 20–50 m cones (6-octave ridged noise + a stripe
+  "erosion" filter). `bake_reference_world.hydraulic` now runs droplet erosion (gen_backdrop.erode, the backdrop's
+  method) at half resolution on the ranges, then a thermal pass (talus 42°): branching valleys, spurs and long
+  ridges. Ridge noise cut to 4 octaves. Bake ~1 min.
+* Terrain shader: the rock layers (3, 6) are sampled truly triplanar; the old pick of one vertical plane left
+  zigzag seams on every slope turning through 45°.
+* Cliffs (world/cliffs.gd): CC0 Poly Haven scans (mountainside, namaqualand_cliff_01/02, coastal_cliff_04,
+  rock_face_01/02; process_props.py category "cliffs", scanned side turned to +Z) set on slopes steeper than ~45°,
+  facing downhill, leaning into the hill, bedded so the open back stays inside it; warm strata on the red rock.
+  ~6.9k walls, MultiMesh per mesh per 256 m cell, visible to 900 m (at a distance they read as dark patches),
+  toned lighter/greyer to sit with the terrain rock, snow overlay in the taiga; convex-hull collision within 180 m.
+  Dev: CLIFFS_OFF=1 hides them (A/B shots), CLIFF_SAMPLES=1 prints some positions.
