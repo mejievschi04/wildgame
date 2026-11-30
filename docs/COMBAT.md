@@ -65,6 +65,52 @@ The region is the nearest bone segment to the impact point: head ×2.5, torso ×
   (side camera), SHOT_OX/SHOT_OZ (move away from camp fires, which make predators back off); use
   `--bench-off=grass,veg,meadow` for a clear view.
 
+## Fights between beasts — each species its own style (`world/animal.gd` "fight styles", `data/animals.json`)
+- **A fight is an exchange, not one blow**: beast-on-beast blows count ×0.7 and none takes more than 25 % of the
+  victim's health (prey still dies to a hunt as before). A bite no longer breaks a bear's or a bull's swing — only a
+  stagger does.
+- **Morale**: with its own kind still fighting the same foe beside it, a beast holds on to half its flee line (a wolf
+  in a pack hangs on, a lone wolf runs). A wolf or a cat bitten hard falls back to an 8 m ring for 1.5–3 s, then
+  comes again.
+- **Pack tactics**: at most 2 of a pack go in on one foe at once, the rest circle and wait their turn; the leader
+  comes head on and holds the foe's eye while the others go round to its flank and rear.
+- **Winning**: a rival that breaks and runs (and nobody else on the winner) is let go with a display — the roar, the
+  horn thrown up — and the winner settles down instead of chasing it across the map or eating mid-fight.
+- **Styles** (`"fight"` per species, extra keys per move):
+  | | face-off | dodge | combo | counter | signature moves |
+  |---|---|---|---|---|---|
+  | wolf | — (rushes) | ×1.4 | 20 % | — | leap from range pins prey; hamstring from the flank cripples (limp 5 s); snap mauls the downed |
+  | lion | 1.8 s | ×1.1 | 45 %, 2 | — | pounce pins (1.3 s), swipe chains, bite on the pinned |
+  | smilodon | 1.4 s | ×0.6 | 25 % | — | pounce pins longest (1.8 s), the saber stab is kept for a foe that is down |
+  | bear | 2.2 s | — | 35 % | 55 % | slam pins and sweeps everyone in front; wheels round on a bite from behind |
+  | rhino | 1.2 s | — | — | 40 % | horns toss anything under 0.6× its mass (ram up to 6 m/s up) |
+  | bison | 1.6 s | — | — | 45 % | hook and ram toss |
+  | mammoth | 2.0 s | — | — | 50 % | trunk sweep tosses a whole pack; tusk thrust; stomps what is down |
+  | megaloceros | — | — | — | 30 % | antler sweep tosses, hooves on the downed |
+  Face-off: rivals close to ~6 m, stop for the display, then pace across each other's front, eyes locked, before
+  the rush (ends early if one comes on). Dodge: a spring aside just before a blow it saw coming lands (likelier the
+  heavier the attacker). Pin: borne to the ground (no fighting back, body pressed low) — only a foe no heavier than
+  1.3× the attacker. Toss: a ballistic arc over the ground, then a hard landing.
+- **Bodies are solid**: beasts block each other (creature layer in their mask); people block beasts while they
+  fight or flee (in camp they slip past each other). Every distance in a fight is shape-true: a beast's body is a
+  capsule along its length (`Animal.body_of`), a move's reach is measured from the attacker to the nearest part of
+  the other's body (`reach_dist`: against a man it is the plain distance, against a mammoth it is its flank or rump,
+  not its centre), a lunge carries the snout to the body's surface and stops there (`nose_gap`), and a blow lands
+  only if the target's nearest part is inside the move's arc.
+- **Physical falls** (`Ragdoll.beast_spec`, `core/pose_hold.gd`): thrown or borne down, a beast with a jointed rig
+  goes limp — physical bones (pelvis, three spine, neck, head, two per leg) on cone joints, carrying the throw's
+  momentum and a spin about its long axis. It lies where it comes to rest (the pack goes for the maul), then the body
+  is stood where the ragdoll lies, turned along its spine, and the lying pose is held and faded (PoseHold, influence
+  1 → 0 over ~0.7 s) into its fall clip played backwards: it gets up out of the very pose it landed in. Killed while
+  limp it stays as it fell, and the carcass is moved there. The bison and rhino rigs hang every bone off the root (no
+  joints), so they fall on their death clip with a scripted arc and cartwheel.
+- **Beast Arena** (F9) now judges each match (a side with nobody fighting for 3 s has lost) and shows the result:
+  time, health lost, blows landed/struck, dodges, and the fastest any body was thrown (a sanity check: anything over
+  ~10 m/s is a bug). Matches 10–12 (keys 0, -, =): Mammoth vs Wolves x4, Rhino vs Wolves x3, Bear vs Smilodon.
+  `SHOT_BENCH=1,2,5 … --shot-scenario=arena` (AutoShot) runs matches back to back and prints `ARENA BENCH` lines.
+- **Fixed**: a hunter shoved by a beast kept the shove in its running velocity and had it added again every frame —
+  a bear's blow sent people flying at 200 m/s, hundreds of metres. People now keep their own stride apart from shoves.
+
 ## Wounds & AI
 - Leg wounds → limp (speed ×0.55); forearm wound → drops the spear (pick it up!).
 - Bleeding drains health over time and leaves blood drops; wounded animals leave a **blood trail** for 2 min (tracking).

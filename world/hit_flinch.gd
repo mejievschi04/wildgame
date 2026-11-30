@@ -51,6 +51,8 @@ func _process_modification_with_delta(delta: float) -> void:
 	var sk := get_skeleton()
 	if sk == null:
 		return
+	if _bend.length_squared() < 1e-10:
+		return
 	var angle := minf(_bend.length(), MAX_BEND * 1.2)
 	var axis := _bend.normalized()
 	for link: Array in _chain:
@@ -60,5 +62,7 @@ func _process_modification_with_delta(delta: float) -> void:
 		var parent := sk.get_bone_parent(bi)
 		var pb := sk.get_bone_global_pose(parent).basis.orthonormalized() if parent >= 0 else Basis.IDENTITY
 		var local_axis := (pb.inverse() * axis).normalized()
+		if not local_axis.is_normalized():
+			continue  # a severed bone (scaled to nothing) has no axis to bend about
 		var q := Quaternion(local_axis, angle * float(link[1]))
 		sk.set_bone_pose_rotation(bi, q * sk.get_bone_pose_rotation(bi))

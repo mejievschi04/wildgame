@@ -33,6 +33,52 @@ const HUMAN := [
 	["foot_r", "ball_r", 0.045, 1.0, 25.0, 5.0],
 ]
 
+## The bought animal rigs name their spines three ways; legs, neck and head are shared (thigh.L, forearm.R, neck…).
+const BEAST_PELVIS := ["hips", "RigPelvis_02", "Sabrecat__pelv__011"]
+const BEAST_SPINES := [
+	["spine", "spine2", "chest"],
+	["RigSpine1_011", "RigSpine2_012", "RigChest_013"],
+	["Sabrecat_Spine_Spn1__026", "Sabrecat_Spine_Spn3__029", "Sabrecat_Ribcage_Spn4__030"],
+]
+
+
+## A ragdoll for a four-legged beast of `mass` kg and body `radius` m, from the bones its rig has: pelvis, spine,
+## neck, head and the four legs (two segments each). Empty for a rig without a usable bone chain (the bison and rhino
+## rigs hang every bone straight off the root: no joints to hold a body together).
+static func beast_spec(skeleton: Skeleton3D, mass: float, radius: float) -> Array:
+	var has := func(n: String) -> bool: return skeleton.find_bone(n) >= 0
+	var pelvis := ""
+	for n: String in BEAST_PELVIS:
+		if has.call(n):
+			pelvis = n
+	var spine: Array = []
+	for chain: Array in BEAST_SPINES:
+		if chain.all(func(n: String) -> bool: return has.call(n)):
+			spine = chain
+	if pelvis == "" or spine.is_empty() or not has.call("head") or not has.call("neck"):
+		return []
+	var neck: Array = ["neck"]
+	for n: String in ["neck2", "neck3"]:
+		if has.call(n):
+			neck.append(n)
+	var out: Array = []
+	# [bone, child it reaches to, radius m, mass kg, swing°, twist°]
+	out.append([pelvis, spine[0], radius * 0.8, mass * 0.2, 0.0, 0.0])
+	for i in spine.size():
+		out.append([spine[i], spine[i + 1] if i + 1 < spine.size() else "neck", radius * 0.85, mass * 0.12, 20.0, 12.0])
+	for i in neck.size():
+		out.append([neck[i], neck[i + 1] if i + 1 < neck.size() else "head", radius * 0.45, mass * 0.03, 30.0, 20.0])
+	out.append(["head", "", radius * 0.5, mass * 0.06, 35.0, 30.0])
+	for side: String in [".L", ".R"]:
+		var paw := "hoof_f" + side if has.call("hoof_f" + side) else "hand" + side
+		for leg: Array in [["upperarm", "forearm", paw], ["thigh", "shin", "hoof_h" + side]]:
+			var upper: String = leg[0] + side
+			var lower: String = leg[1] + side
+			if has.call(upper) and has.call(lower):
+				out.append([upper, lower, radius * 0.32, mass * 0.045, 55.0, 15.0])
+				out.append([lower, leg[2] if has.call(leg[2]) else "", radius * 0.2, mass * 0.025, 70.0, 10.0])
+	return out
+
 var skel: Skeleton3D
 var sim: PhysicalBoneSimulator3D
 var bones: Array[PhysicalBone3D] = []

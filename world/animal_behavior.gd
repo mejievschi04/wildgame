@@ -289,7 +289,7 @@ func desired(a: Animal, want: Dictionary) -> Dictionary:
 				dir = a.threat.global_position - a.global_position if a.threat and is_instance_valid(a.threat) else dir
 				speed = 0.0
 		S.CHASE:
-			if has("straight_charge") and a.threat and is_instance_valid(a.threat):
+			if has("straight_charge") and a._faceoff_t <= 0.0 and a.threat and is_instance_valid(a.threat):
 				if charge_dir == Vector3.ZERO:
 					charge_dir = a.threat.global_position - a.global_position
 					charge_dir.y = 0.0

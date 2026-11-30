@@ -3,7 +3,7 @@ extends CanvasLayer
 ## (Far Cry Primal style: packs on a bear, cats on bulls, hunters on wolves).
 ##
 ##   F9          open / close (in the game): picks open level ground near you, you watch from a free camera
-##   1 … 9       start a match (the list on screen); R  restart it
+##   1 … 9, 0, -, =   start a match (the list on screen); R  restart it
 ##   Q / E       turn the camera round the fight;  mouse wheel  closer / further;  Space  slow motion
 ##
 ## While it is open the player is a spectator (Player.spectating: nothing perceives or hunts them), the wildlife
@@ -19,7 +19,12 @@ const MATCHES := [
 	{"name": "Wolves x3 vs Hunters x2", "a": [["wolf", 3]], "b": [["npc", 2]], "mode": "fight"},
 	{"name": "Bear vs Hunters x3", "a": [["bear", 1]], "b": [["npc", 3]], "mode": "fight"},
 	{"name": "Lion vs Hunters x2", "a": [["lion", 1]], "b": [["npc", 2]], "mode": "fight"},
+	{"name": "Mammoth vs Wolves x4", "a": [["wolf", 4]], "b": [["mammoth", 1]], "mode": "fight"},
+	{"name": "Rhino vs Wolves x3", "a": [["wolf", 3]], "b": [["rhino", 1]], "mode": "fight"},
+	{"name": "Bear vs Smilodon", "a": [["bear", 1]], "b": [["smilodon", 1]], "mode": "fight"},
 ]
+signal bench_done
+
 const NPC_FACTION := &"varkai"
 const GAP := 11.0  # metres between the two sides at the start
 
@@ -35,6 +40,14 @@ var _cast: Array[Node3D] = []
 var _label: Label
 var _group: TribeGroup
 var _slow := false
+var _side_a: Array[Node3D] = []
+var _side_b: Array[Node3D] = []
+var _t0 := 0.0
+var _out := [0.0, 0.0]  # seconds each side has had nobody left fighting
+var _hp0 := {}          # fighter -> health at the start
+var _flung := 0.0       # the fastest any fighter was thrown (m/s): a blow must never launch a body
+## The current match's outcome once decided ("" while it is on): who won, how long it took, the blows.
+var result := ""
 var _was := {}
 
 
@@ -67,6 +80,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif active and k >= KEY_1 and k <= KEY_9:
 		start(int(k - KEY_1))
+		get_viewport().set_input_as_handled()
+	elif active and k in [KEY_0, KEY_MINUS, KEY_EQUAL]:
+		start(9 + [KEY_0, KEY_MINUS, KEY_EQUAL].find(k))
 		get_viewport().set_input_as_handled()
 	elif active and k == KEY_R and match_i >= 0:
 		start(match_i)
@@ -143,7 +159,119 @@ func start(i: int) -> void:
 		return
 	_set_on(a, b, String(m.mode))
 	_set_on(b, a, "answer" if String(m.mode) == "hunt" else String(m.mode))
+	_side_a = a
+	_side_b = b
+	_t0 = _now()
+	_out = [0.0, 0.0]
+	_flung = 0.0
+	_hp0 = {}
+	for n in a + b:
+		_hp0[n] = float(n.get("health"))
+	result = ""
 	_update_label()
+
+
+func _now() -> float:
+	return Time.get_ticks_msec() / 1000.0
+
+
+## Still in the fight: alive and squared up (not running, not standing down, not eating the loser).
+static func fighting(n: Node3D) -> bool:
+	if not is_instance_valid(n) or n.call("is_dead"):
+		return false
+	if n is Animal:
+		return (n as Animal).state in [Animal.State.CHASE, Animal.State.ATTACK, Animal.State.THREAT,
+			Animal.State.STALK, Animal.State.HUNT_PREY]
+	if n is HumanNPC:
+		return (n as HumanNPC).state not in [HumanNPC.State.FLEE, HumanNPC.State.RECOVER]
+	return false
+
+
+## Decides the match: a side with nobody fighting for 3 s has lost (a hunt is won at the first kill).
+func _judge(delta: float) -> void:
+	if match_i < 0 or result != "" or _side_a.is_empty():
+		return
+	for n in _cast:
+		if is_instance_valid(n) and n is CharacterBody3D:
+			var v := Vector2((n as CharacterBody3D).velocity.x, (n as CharacterBody3D).velocity.z).length()
+			if v > 12.0 and OS.get_environment("SHOT_TRACE") != "":
+				print("FLUNG ", n.name, " ", n.get_class(), " v=", (n as CharacterBody3D).velocity, " push=", n.get("_push_v"),
+					" st=", n.get("state"), " dead=", n.call("is_dead"))
+			_flung = maxf(_flung, v)
+			var rag = n.get("_ragdoll")
+			if rag and rag.has_method("pelvis_position"):
+				for b in rag.bones:  # a ragdoll's bones: how fast the dead were thrown (gone once it is frozen)
+					if is_instance_valid(b) and b is RigidBody3D:
+						_flung = maxf(_flung, (b as RigidBody3D).linear_velocity.length())
+	var hunt := String(MATCHES[match_i].mode) == "hunt"
+	for k in 2:
+		var side: Array[Node3D] = _side_a if k == 0 else _side_b
+		var any := false
+		for n in side:
+			if fighting(n) or (hunt and k == 1 and is_instance_valid(n) and not n.call("is_dead")):
+				any = true
+		_out[k] = 0.0 if any else _out[k] + delta
+	var t := _now() - _t0
+	var winner := ""
+	if hunt and _dead(_side_b) > 0:
+		winner = "A"
+	elif _out[0] > 3.0 and _out[1] > 3.0:
+		winner = "-"
+	elif _out[1] > 3.0:
+		winner = "A"
+	elif _out[0] > 3.0:
+		winner = "B"
+	elif t > 90.0:
+		winner = "-"
+	if winner == "":
+		return
+	var m: Dictionary = MATCHES[match_i]
+	var who := "draw / broke off" if winner == "-" else ("A wins" if winner == "A" else "B wins")
+	result = "%s: %s in %.0f s, fastest throw %.1f m/s | A %s | B %s" % [m.name, who, t, _flung,
+		_side_summary(_side_a), _side_summary(_side_b)]
+	print("ARENA RESULT ", result)
+
+
+func _dead(side: Array[Node3D]) -> int:
+	var n := 0
+	for f in side:
+		if not is_instance_valid(f) or f.call("is_dead"):
+			n += 1
+	return n
+
+
+## Health lost, deaths, and the blows the side's beasts struck / landed / dodged.
+func _side_summary(side: Array[Node3D]) -> String:
+	var lost := 0.0
+	var total := 0.0
+	var st := 0
+	var la := 0
+	var dg := 0
+	for f in side:
+		if not is_instance_valid(f):
+			continue
+		total += float(_hp0.get(f, 0.0))
+		lost += float(_hp0.get(f, 0.0)) - maxf(float(f.get("health")), 0.0)
+		if f is Animal:
+			st += int((f as Animal).tally.strikes)
+			la += int((f as Animal).tally.landed)
+			dg += int((f as Animal).tally.dodged)
+	return "lost %d%% hp, %d dead, landed %d/%d, dodges %d" % [int(100.0 * lost / maxf(total, 1.0)), _dead(side), la, st, dg]
+
+
+## DEV: runs matches one after another (1-based numbers) and prints each result.
+func bench(list: Array) -> void:
+	var out: Array[String] = []
+	for i: int in list:
+		start(i - 1)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		while result == "" and active:
+			await get_tree().process_frame
+		out.append(result)
+	for r in out:
+		print("ARENA BENCH ", r)
+	bench_done.emit()
 
 
 func _spawn_side(spec: Array, at: Vector3) -> Array[Node3D]:
@@ -206,8 +334,7 @@ func _set_on(side: Array[Node3D], foes: Array[Node3D], mode: String) -> void:
 			elif mode == "answer" and an.is_prey():
 				continue  # prey notices for itself
 			else:
-				an.threat = target
-				an._set_state(Animal.State.CHASE)
+				an.square_up(target)   # a rival beast is faced off first, in its species' own way
 
 
 func _nearest(f: Node3D, foes: Array[Node3D]) -> Node3D:
@@ -293,13 +420,16 @@ func _process(delta: float) -> void:
 	eye.y = maxf(w.height_at(eye.x, eye.z) + 1.5, _focus.y + _dist * 0.38)
 	_cam.global_position = eye
 	_cam.look_at(_focus + Vector3.UP * 0.8)
+	_judge(delta)
 	_update_label()
 
 
 func _update_label() -> void:
-	var t := "BEAST ARENA  (F9 close, 1-9 match, R restart, Q/E turn, wheel zoom, Space slow-mo)\n"
+	var t := "BEAST ARENA  (F9 close, 1-9 0 - = match, R restart, Q/E turn, wheel zoom, Space slow-mo)\n"
 	for i in MATCHES.size():
 		t += ("> " if i == match_i else "   ") + "%d  %s\n" % [i + 1, MATCHES[i].name]
+	if result != "":
+		t += "\nRESULT  " + result.replace(" | ", "\n   ") + "\n"
 	t += "\n"
 	for n in _cast:
 		if not is_instance_valid(n):
@@ -307,7 +437,8 @@ func _update_label() -> void:
 		if n is Animal:
 			var a := n as Animal
 			var to := "  -> %.1f m" % a.threat.global_position.distance_to(a.global_position) if a.threat and is_instance_valid(a.threat) else ""
-			t += "%-9s %4d/%-4d  %s%s\n" % [a.species, int(a.health), int(a.max_health), Animal.State.keys()[a.state], to]
+			var fall: String = ["", "  THROWN", "  DOWN", "  GETTING UP", "  DOWN (limp)"][a._tumble]
+			t += "%-9s %4d/%-4d  %s%s%s\n" % [a.species, int(a.health), int(a.max_health), Animal.State.keys()[a.state], to, fall]
 		elif n is HumanNPC:
 			var h := n as HumanNPC
 			t += "%-9s %4d/%-4d  %s\n" % ["hunter", int(h.health), int(h.max_health), HumanNPC.State.keys()[h.state]]

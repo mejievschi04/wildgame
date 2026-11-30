@@ -123,6 +123,7 @@ var _dodge_dir := Vector3.ZERO
 var _wary := 0.0  # rises with every blow taken: a hurt fighter raises the guard sooner
 ## Shove from a blow or a projectile (m/s, horizontal), braked on the feet (HitPhysics); a corpse slides it off.
 var _push_v := Vector3.ZERO
+var _stride := Vector3.ZERO  # its own walking/running velocity, kept apart from shoves (_push_v)
 var _guard_t := 0.0
 var _react_t := 0.0
 var _react_clip := ""
@@ -218,6 +219,7 @@ func set_live(on: bool) -> void:
 		collision_layer = 0
 		collision_mask = 0
 		velocity = Vector3.ZERO
+		_stride = Vector3.ZERO
 
 
 ## Free for a camp job (not fighting, fleeing, hunting or asleep).
@@ -870,6 +872,28 @@ func stagger(seconds: float) -> void:
 		tw.tween_property(_model, "position", Vector3.ZERO, 0.35)
 
 
+## Borne down by a beast's pounce or slam (Animal fight styles): off its feet for `seconds`, low to the ground.
+func knock_down(seconds: float, _by: Node3D = null) -> void:
+	if is_dead():
+		return
+	_stagger_t = maxf(_stagger_t, seconds)
+	_cancel_attack()
+	if _model:
+		var tw := create_tween()
+		tw.tween_property(_model, "position", Vector3(0, -0.45, -0.25), 0.12)
+		tw.tween_interval(maxf(seconds - 0.5, 0.1))
+		tw.tween_property(_model, "position", Vector3.ZERO, 0.4)
+
+
+## Thrown up by horns or a trunk: `vy` m/s upward (gravity brings it down; the shove carries it sideways).
+func toss(vy: float) -> void:
+	if is_dead() or not is_on_floor():
+		return
+	velocity.y = clampf(vy, 0.0, 7.0)
+	_stagger_t = maxf(_stagger_t, 0.4 + vy * 0.1)
+	_cancel_attack()
+
+
 func _drop_weapon() -> void:
 	armed = false
 	_cancel_attack()
@@ -969,6 +993,7 @@ func die(by_player: bool, limp := true) -> void:
 	state = State.DEAD
 	health = 0.0
 	velocity = Vector3.ZERO
+	_stride = Vector3.ZERO
 	remove_from_group("interactable")
 	add_to_group("corpse")
 	# Corpse stays hittable (dismemberment) but no longer blocks movement.
@@ -1194,6 +1219,10 @@ func _physics_work(delta: float) -> void:
 		move_and_slide()
 		return
 	state_time += delta
+	if collision_layer != 0:
+		# in a fight people and beasts block each other (a wolf does not run through a hunter); about the camp
+		# people slip past each other
+		collision_mask = (1 | 32 | Animal.LAYER_CREATURE) if state in [State.COMBAT, State.FLEE] else (1 | 32)
 	_attack_cd = maxf(_attack_cd - delta, 0.0)
 	_stagger_t = maxf(_stagger_t - delta, 0.0)
 	_guard_t = maxf(_guard_t - delta, 0.0)
@@ -2154,7 +2183,9 @@ func _move(delta: float) -> void:
 	if state != State.COMBAT:
 		# People walk where they face: a big change of direction is a pivot on the spot first.
 		desired = fwd * maxf(0.0, fwd.dot(desired))
-	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
+	# its own stride, not the velocity it was last moved with: that held the previous shove, which was added again
+	# every frame and snowballed (a bear's blow threw a hunter at 200 m/s, hundreds of metres)
+	var horizontal := _stride
 	var rate := DECEL if desired.length_squared() < horizontal.length_squared() else ACCEL
 	if state in [State.COMBAT, State.FLEE] or target_speed > WALK * 1.5:
 		rate *= 2.2  # fighting and running react faster
@@ -2163,6 +2194,8 @@ func _move(delta: float) -> void:
 	horizontal = horizontal.move_toward(desired, rate * delta)
 	if _attack_time >= 0.0:
 		horizontal = Vector3.ZERO
+	_stride = horizontal.limit_length(RUN * 1.6)
+	horizontal = _stride
 	_push_v = HitPhysics.brake(_push_v, HitPhysics.FEET_BRAKE * (0.6 if _stagger_t > 0.0 else 1.0), delta)
 	velocity.x = horizontal.x + _push_v.x
 	velocity.z = horizontal.z + _push_v.z

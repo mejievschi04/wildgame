@@ -7,7 +7,7 @@ extends RefCounted
 
 ## Body mass (kg) per species: what a blow has to move.
 const SPECIES_MASS := {
-	&"deer": 90.0, &"megaloceros": 500.0, &"wolf": 40.0, &"lion": 190.0, &"smilodon": 280.0, &"bear": 350.0,
+	&"deer": 90.0, &"megaloceros": 500.0, &"wolf": 40.0, &"lion": 190.0, &"smilodon": 280.0, &"bear": 550.0,
 	&"rhino": 2000.0, &"bison": 800.0, &"mammoth": 6000.0,
 }
 const HUMAN_MASS := 75.0

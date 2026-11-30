@@ -445,3 +445,83 @@ func test_wolf_attack_moves() -> void:
 	var travel := float(wolf._lunge.get("speed", 0.0)) * (float(wolf._lunge.get("end", 0.0)) - float(wolf._lunge.get("start", 0.0)))
 	check(travel > 1.8 and travel < 2.4, "the leap covers the gap and stops short of the target (%.2f m)" % travel)
 	await _teardown(s)
+
+
+func test_beast_fight_styles() -> void:
+	var s: GameSession = await _boot()
+	var base := s.player.global_position + Vector3(0, 0, -200)
+	# a blow between beasts is one of an exchange: capped, never a one-swat kill
+	var bear := await _held(s, &"bear", base)
+	var wolf := await _held(s, &"wolf", base + Vector3(0, 0, -2.0))
+	bear.rotation.y = 0.0   # facing -Z, at the wolf
+	bear.threat = wolf
+	bear._attack = {"clip": "x/attack_slam", "damage": 1.7, "pin": 1.2}
+	var hp := wolf.health
+	check(bear._strike_body(wolf, 32.0 * 1.7, 3.0, 0.3), "the bear's slam reaches the wolf in front of it")
+	check(hp - wolf.health <= wolf.max_health * Animal.BEAST_HIT_CAP * 2.3, "one slam takes at most a quarter (%.0f)" % (hp - wolf.health))
+	# the slam pins a lighter foe: off its feet, and the bear goes straight back in
+	bear._on_landed(wolf)
+	bear._combo_left = 0   # (a chained combo would favour its quick follow-up instead)
+	check(wolf._pinned_t > 0.0 and wolf._stagger_t > 0.0, "the slam pins the wolf")
+	check(bear._foe_is_down(), "the bear sees its foe is down")
+	var down_bite := 0
+	for i in 60:
+		if bear._pick_attack().clip == "x/attack_bite":
+			down_bite += 1
+	check(down_bite > 35, "on a pinned foe it goes for the maul bite (%d/60)" % down_bite)
+	# horns toss a much lighter body up into an arc, never to the sky
+	var rhino := await _held(s, &"rhino", base + Vector3(8, 0, 0))
+	var wolf2 := await _held(s, &"wolf", base + Vector3(8, 0, -2.5))
+	rhino.rotation.y = 0.0
+	rhino.threat = wolf2
+	rhino._attack = {"clip": "x/attack_ram", "damage": 1.3, "toss": 6.0}
+	rhino._on_landed(wolf2)
+	check(wolf2._air_v > 3.0 and wolf2._air_v <= 7.0, "the ram tosses the wolf (%.1f m/s up)" % wolf2._air_v)
+	wolf2.set_physics_process(true)
+	var peak := 0.0
+	for i in 120:
+		await tree.physics_frame
+		peak = maxf(peak, wolf2._air)
+	check(peak > 0.5 and peak < 3.0 and wolf2._air == 0.0, "it flies a short arc and lands (peak %.2f m)" % peak)
+	# the bison cannot toss the mammoth
+	var mam := await _held(s, &"mammoth", base + Vector3(-12, 0, 0))
+	var bison := await _held(s, &"bison", base + Vector3(-12, 0, -3.0))
+	bison._attack = {"toss": 5.0}
+	bison._on_landed(mam)
+	eq(mam._air_v, 0.0, "nothing tosses a mammoth")
+	# a pack sends no more than two in at once
+	var pack: Array[Animal] = []
+	for k in 3:
+		pack.append(await _held(s, &"wolf", base + Vector3(20 + k, 0, 0)))
+	var target := await _held(s, &"bison", base + Vector3(21, 0, -1.5))
+	for w in pack:
+		w.herd = pack.duplicate()
+		w.threat = target
+		w._engage_d = 2.0
+	pack[0].state = Animal.State.ATTACK
+	pack[1].state = Animal.State.ATTACK
+	pack[2].state = Animal.State.CHASE
+	check(not pack[2]._may_strike(), "the third wolf waits its turn")
+	pack[1].state = Animal.State.CHASE
+	pack[1]._attack_cd = 1.0
+	check(pack[2]._may_strike(), "and goes in when a place is free")
+	await _teardown(s)
+
+
+func test_shoved_person_is_not_launched() -> void:
+	var s: GameSession = await _boot()
+	var n: HumanNPC = s.world.camps.npcs.values()[0]
+	await tree.physics_frame
+	var start := n.global_position
+	# a bear's full slam on a person, again and again
+	for i in 3:
+		n.hit_impulse(350.0 * 1.6 * 1.7, Vector3.RIGHT)
+		for f in 20:
+			await tree.physics_frame
+	var fastest := 0.0
+	for f in 60:
+		await tree.physics_frame
+		fastest = maxf(fastest, Vector2(n.velocity.x, n.velocity.z).length())
+	check(fastest < 8.0, "a shoved person slows down, never builds up speed (%.1f m/s)" % fastest)
+	check(n.global_position.distance_to(start) < 25.0, "three slams move a person metres, not hundreds (%.1f m)" % n.global_position.distance_to(start))
+	await _teardown(s)

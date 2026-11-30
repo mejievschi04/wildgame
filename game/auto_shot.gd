@@ -882,8 +882,38 @@ func _process(delta: float) -> void:
 	if scenario == "arena" and session and _n == 20:  # SHOT_MATCH=1..9: a Beast Arena match (debug/beast_arena.gd)
 		var arena := get_node("/root/BeastArena")
 		arena.open()
-		arena.start(int(_env("match")) - 1 if _env("match") != "" else 0)
-	if scenario == "arena" and session and _n > 20 and _n % 30 == 0:
+		if _env("bench") != "":  # SHOT_BENCH=1,2,5: run those matches one after another, print results, quit
+			var list: Array = []
+			for s in _env("bench").split(","):
+				list.append(int(s))
+			arena.bench_done.connect(func() -> void: get_tree().quit())
+			arena.bench(list)
+		else:
+			arena.start(int(_env("match")) - 1 if _env("match") != "" else 0)
+	if scenario == "arena" and session and _n == 40 and _env("strikes") != "":  # SHOT_STRIKES=1: where each move's blow lands
+		for sp in ["wolf", "lion", "smilodon", "bear", "rhino", "bison", "mammoth", "megaloceros"]:
+			var a: Animal = session.world.wildlife.spawn(StringName(sp), session.player.global_position + Vector3(0, -50, 0))
+			a.queue_free()
+		for sp in Animal.STRIKES:
+			for clip in Animal.STRIKES[sp]:
+				var e: Dictionary = Animal.STRIKES[sp][clip]
+				print("STRIKE ", sp, " ", clip, " ", e.bone, " fwd=%.2f side=%.2f up=%.2f" % [-e.at.z, e.at.x, e.at.y])
+		for sp in ["wolf", "lion", "smilodon", "bear", "rhino", "bison", "mammoth", "megaloceros", "deer"]:
+			var b: Animal = session.world.wildlife.spawn(StringName(sp), session.player.global_position + Vector3(0, -50, 0))
+			var sk: Skeleton3D = b._skeleton()
+			b._anim.play("idle", 0.0)
+			b._anim.seek(0.0, true)
+			var line := "BODY %s len=%.2f h=%.2f r=%.2f |" % [sp, float(b.def.get("length", 0)), float(b.def.get("height", 0)), float(b.def.get("radius", 0))]
+			var to_body := b.global_transform.affine_inverse() * sk.global_transform
+			for bn in ["hips", "RigPelvis_02", "Sabrecat__pelv__011", "Bone_Pelvis_043", "tail", "RigTail1_034", "RigTail1_035", "Bone_Tail1_054", "chest", "RigChest_013", "Sabrecat_Ribcage_Spn4__030", "Bone_Spine003_053", "neck", "head", "jaw", "snout", "hoof_f.L", "hand.L", "hoof_h.L"]:
+				var bi := sk.find_bone(bn)
+				if bi >= 0:
+					var q := to_body * sk.get_bone_global_pose(bi).origin
+					line += " %s(z=%.2f y=%.2f)" % [bn, q.z, q.y]
+			print(line)
+			b.queue_free()
+		get_tree().quit()
+	if scenario == "arena" and session and _n > 20 and _n % 30 == 0 and _env("quiet") == "":
 		var arena2 := get_node("/root/BeastArena")
 		print("ARENA f", _n, " ", arena2._label.text.get_slice("\n\n", 1).replace("\n", " | "))
 	if scenario == "duel" and is_instance_valid(_duel) and session:
