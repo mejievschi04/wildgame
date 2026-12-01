@@ -23,6 +23,12 @@ var _spot := Vector3.ZERO  # the bite, in the frame of the body it holds
 var _at := Vector3.ZERO    # where it stands, in that frame
 var _yaw := 0.0            # which way it faces, against that body
 var _tick := 0.0
+## On its back (a cat's leap): riding at this height above the ground, jaws in the nape. 0: not mounted.
+var mount_h := 0.0
+## Holding the throat of an animal it bore to the ground (it lies under it and does not get up while held).
+var ground := false
+const NECK_TEAR := 1.4     # a bite in the neck tears harder
+const BUCK := 0.22         # each tear, the chance a beast over twice its weight throws it off its back
 ## Beasts hanging on it now.
 var held_by: Array[Animal] = []
 ## Bodies kept passing through it until clear: other → seconds.
@@ -38,10 +44,13 @@ func take(victim: Node3D) -> bool:
 	var g: Array = a._attack.get("grip", [])
 	if g.size() < 2 or on != null or not is_instance_valid(victim) or victim.call("is_dead"):
 		return false
+	ground = false
 	if victim is Animal:
 		var va := victim as Animal
-		if va.grip.on == a or va._tumble != Animal.Tumble.NONE or va._ragdoll != null or va._air > 0.05:
-			return false   # (jaws locked on each other: one holds, not both; a body in the air or down is mauled)
+		var down := va._tumble != Animal.Tumble.NONE or va._ragdoll != null
+		if va.grip.on == a or va._air > 0.05 or (down and String(a._attack.get("target", "")) != "neck"):
+			return false   # (jaws locked on each other: one holds, not both; a body in the air is mauled)
+		ground = down   # borne down by the leap: it holds the throat on the ground until the animal is still
 	elif not (victim is HumanNPC):
 		return false
 	on = victim
@@ -53,6 +62,20 @@ func take(victim: Node3D) -> bool:
 	_spot = inv * (jaws - f * sunk)
 	_at = inv * (a.global_position - f * sunk)
 	_yaw = wrapf(a.rotation.y - victim.rotation.y, -PI, PI)
+	mount_h = 0.0
+	if _can_mount(victim):
+		# up on its back: along its spine behind the shoulders, facing the way it faces, jaws in the nape
+		var va2 := victim as Animal
+		var nape := AnimalAnatomy.target_point(va2, "neck")
+		var vf := Animal.facing_of(va2)
+		var seat := nape - vf * float(a.def.get("length", 1.2)) * 0.55
+		_spot = inv * nape
+		_at = inv * Vector3(seat.x, va2.global_position.y, seat.z)
+		_yaw = 0.0
+		mount_h = AnimalAnatomy.back_height(va2) * 0.92
+		time_left *= 2.0   # a cat on a back rides it until it goes down or throws it off
+		if OS.get_environment("SHOT_" + "TRACE") != "":
+			print("MOUNT ", a.species, " on ", va2.species, " at ", snappedf(mount_h, 0.01), " m, frame ", Engine.get_process_frames())
 	_tick = TICK * 0.6
 	age = 0.0
 	a.add_collision_exception_with(victim)
@@ -76,8 +99,18 @@ func take(victim: Node3D) -> bool:
 ## Lets go (`spring`: a wolf or a cat springs back out of reach as it does).
 func release(spring := true) -> void:
 	var v := on
+	if OS.get_environment("SHOT_" + "TRACE") != "" and mount_h > 0.0:
+		print("DISMOUNT ", a.species, " age=", snappedf(age, 0.01), " left=", snappedf(time_left, 0.01), " stag=",
+			snappedf(a._stagger_t, 0.01), " st=", Animal.State.keys()[a.state], " victim_dead=",
+			not is_instance_valid(v) or v.call("is_dead"))
 	on = null
 	time_left = 0.0
+	ground = false
+	if mount_h > 0.0:
+		# off its back: it drops (or is thrown) to the ground and lands on its feet
+		a._air = maxf(mount_h, 0.05)
+		a._air_v = 1.2
+		mount_h = 0.0
 	if is_instance_valid(v):
 		apart[v] = 0.0   # the bodies part when they are clear (update_apart), not with a jolt now
 		if v is Animal:
@@ -100,7 +133,14 @@ func hold(delta: float) -> bool:
 		or a._stagger_t > 0.0 or a._tumble != Animal.Tumble.NONE
 	if not lost and v is Animal:
 		var va := v as Animal
-		lost = va._tumble != Animal.Tumble.NONE or va._ragdoll != null or va._air > 0.05
+		var down := va._tumble != Animal.Tumble.NONE or va._ragdoll != null
+		lost = va._air > 0.05 or (down != ground)   # (it got up from under it / it was thrown)
+	if not lost and ground:
+		time_left -= delta
+		if time_left <= 0.0:
+			release(false)
+			return false
+		return _hold_down(v as Animal, delta)
 	time_left -= delta
 	if lost or time_left <= 0.0:
 		release()
@@ -112,17 +152,21 @@ func hold(delta: float) -> bool:
 		return false
 	a.rotation.y = lerp_angle(a.rotation.y, v.rotation.y + _yaw, 1.0 - exp(-14.0 * delta))
 	var vel := to / maxf(delta, 0.001)
-	if age > 0.2 and vel.length() > 10.0:
+	var settle := 0.5 if mount_h > 0.0 else 0.2   # (a cat climbing onto a back needs a moment to get its seat)
+	if age > settle and vel.length() > (16.0 if mount_h > 0.0 else 10.0):   # (on a back it rides the bucking)
 		# the body under it wheeled or lunged harder than it can hang on: shaken off, carried on a little
 		release()
 		a._push_v = vel.limit_length(4.0)
 		return false
-	vel = vel.limit_length(10.0)
+	vel = vel.limit_length(12.0 if mount_h > 0.0 and age < settle else 10.0)
 	a.velocity.x = vel.x
 	a.velocity.z = vel.z
 	a._speed = 0.0
 	a._push_v = Vector3.ZERO
 	a.move_and_slide()
+	if mount_h > 0.0:
+		a._air = mount_h   # riding its back (the ballistic drop takes over when it lets go)
+		a._air_v = 0.0
 	age += delta
 	_tick -= delta
 	if _tick <= 0.0:
@@ -135,6 +179,8 @@ func _tear(v: Node3D) -> void:
 	var spot := v.global_transform * _spot
 	Sfx.play_animal(a.species, &"bite", spot, -4.0)
 	var dmg := float(a.def.get("damage", 10.0)) * float(a._attack.get("damage", 1.0)) * TEAR
+	if String(a._attack.get("target", "")) == "neck" or mount_h > 0.0:
+		dmg *= NECK_TEAR
 	if a._posture:
 		a._posture.hit(Vector3(a.rng.randf_range(-1.0, 1.0), 0.0, a.rng.randf_range(-0.3, 0.3)), 0.45)   # a wrench of the head
 	if v is Animal:
@@ -144,8 +190,50 @@ func _tear(v: Node3D) -> void:
 		va.take_damage(dmg, a, spot)
 		if va.is_prey() and not va.is_dead() and age > 0.6 and _pulls_down(va):
 			va.knock_down(1.6, a)   # dragged off its feet: the pack is on it
+		elif mount_h > 0.0 and is_instance_valid(va) and not va.is_dead() and on == va:
+			_buck(va)
 	elif v is HumanNPC:
 		(v as HumanNPC).take_damage(dmg, a, spot)
+
+
+## A big beast with a cat on its back fights to throw it: it twists and heaves under it (a jerk of its whole body each
+## time it is torn), and the heavier it is against the cat the sooner the cat goes flying — a mammoth throws a
+## smilodon within a second or two, a bison may carry a lion a few seconds.
+func _buck(va: Animal) -> void:
+	var ratio := HitPhysics.species_mass(va.species) / HitPhysics.species_mass(a.species)
+	var side := 1.0 if a.rng.randf() < 0.5 else -1.0
+	va._recoil_v += side * deg_to_rad(170.0)   # a heave of the whole body
+	if va._posture:
+		va._posture.hit(Vector3(side, 0.6, 0.0), 1.0)
+	va.voice(&"roar" if va.species == &"mammoth" else &"stamp", 1.0)
+	if a.rng.randf() >= clampf(0.05 * ratio, BUCK, 0.6):
+		return
+	if OS.get_environment("SHOT_" + "TRACE") != "":
+		print("BUCKED ", a.species, " off ", va.species)
+	var h := mount_h
+	release(false)
+	# thrown: off the back sideways and up, limp in the air, landing however it lands
+	var throw := Animal.facing_of(va).cross(Vector3.UP) * side * clampf(2.0 + ratio * 0.15, 3.0, 6.0) + Vector3.UP * 3.0
+	if a.falls.ragdoll_fall(throw, 1.0, 3.0):
+		a._air = 0.0
+		a._air_v = 0.0
+	else:
+		a._air = h
+		a._air_v = 3.0
+		a._push_v = Vector3(throw.x, 0.0, throw.z)
+
+
+## A cat's leap that lands on `victim`'s back: a move that mounts, on an animal big enough to ride (≥ 45 % of its
+## weight) but not too tall to reach (≤ 2.2× its height: not a mammoth), reached from its side or rear.
+func _can_mount(victim: Node3D) -> bool:
+	if not a._attack.get("mount", false) or not victim is Animal:
+		return false
+	var va := victim as Animal
+	if va.is_predator() or HitPhysics.species_mass(va.species) < HitPhysics.species_mass(a.species) * 2.0:
+		return false   # (a deer is not ridden: the leap bears it to the ground; no cat rides another predator)
+	var from := a.global_position - va.global_position
+	from.y = 0.0
+	return from.length() < 0.01 or Animal.facing_of(va).dot(from.normalized()) < 0.35
 
 
 ## Prey held long enough goes down: enough weight hanging on it (two wolves on a deer), or too hurt to keep its feet.
@@ -155,6 +243,35 @@ func _pulls_down(prey: Animal) -> bool:
 		if is_instance_valid(g):
 			weight_on += HitPhysics.species_mass(g.species)
 	return weight_on >= HitPhysics.species_mass(prey.species) * 0.7 or prey.health < prey.max_health * 0.4
+
+
+## The animal it bore down lies under it: it stands over it with its jaws on the throat, keeps it down, and tears
+## until it is still.
+func _hold_down(va: Animal, delta: float) -> bool:
+	var throat := AnimalAnatomy.target_point(va, "neck")
+	var to_throat := throat - a.global_position
+	to_throat.y = 0.0
+	if to_throat.length() > 3.5:
+		release(false)
+		return false
+	var dir := to_throat.normalized() if to_throat.length() > 0.05 else Animal.facing_of(a)
+	var stand := throat - dir * maxf(float(a.def.get("length", 1.2)) * 0.45, 0.4)
+	var vel := Vector3(stand.x - a.global_position.x, 0.0, stand.z - a.global_position.z) / maxf(delta, 0.001)
+	a.velocity.x = vel.limit_length(6.0).x
+	a.velocity.z = vel.limit_length(6.0).z
+	a.rotation.y = lerp_angle(a.rotation.y, atan2(-dir.x, -dir.z), 1.0 - exp(-10.0 * delta))
+	a._speed = 0.0
+	a._push_v = Vector3.ZERO
+	a.move_and_slide()
+	va._tumble_t = maxf(va._tumble_t, 0.6)   # pinned under it: it does not get up while held
+	va._pinned_t = maxf(va._pinned_t, 0.6)
+	_spot = va.global_transform.affine_inverse() * throat
+	age += delta
+	_tick -= delta
+	if _tick <= 0.0:
+		_tick = TICK * a.rng.randf_range(0.8, 1.25)
+		_tear(va)
+	return true
 
 
 ## Held in the bite: the clip stays on the instant its jaws met the body, swinging a little either side.
@@ -174,7 +291,7 @@ func animate() -> void:
 ## from it that lands breaks the hold (Animal.take_damage).
 func answer() -> void:
 	if held_by.is_empty() or a.is_prey() or a.is_dead() or a.state == Animal.State.ATTACK or on != null \
-			or a._stagger_t > 0.0 or a._tumble != Animal.Tumble.NONE:
+			or a._stagger_t > 0.0 or a._tumble != Animal.Tumble.NONE or ridden():
 		return
 	var g: Animal = held_by[0]
 	if not is_instance_valid(g) or g.grip.on != a or g.grip.age < 0.35 or a._attack_cd > 0.3:
@@ -186,6 +303,14 @@ func answer() -> void:
 	a._backstep_t = 0.0
 	a._waiting = false
 	a._set_state(Animal.State.ATTACK)
+
+
+## A cat is on its back: it cannot reach it with teeth, horns or antlers — it can only run and buck.
+func ridden() -> bool:
+	for g in held_by:
+		if is_instance_valid(g) and g.grip.on == a and g.grip.mount_h > 0.0:
+			return true
+	return false
 
 
 ## How much the beasts hanging on it hold it back (1: free).

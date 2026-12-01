@@ -28,6 +28,8 @@ const MATCHES := [
 	# ecosystem (stage 8): nobody is set on anybody — the animals find each other (bench only: SHOT_BENCH=13,14)
 	{"name": "Bear takes the wolves' kill", "a": [["wolf", 3]], "b": [["bear", 1]], "mode": "kill"},
 	{"name": "Herd hears a fight", "a": [["wolf", 2]], "b": [["bear", 1]], "mode": "listen"},
+	{"name": "Smilodon hunts deer", "a": [["smilodon", 1]], "b": [["deer", 3]], "mode": "hunt"},
+	{"name": "Lion hunts deer", "a": [["lion", 1]], "b": [["deer", 3]], "mode": "hunt"},
 ]
 signal bench_done
 
@@ -591,7 +593,7 @@ func _process(delta: float) -> void:
 		for n in focus:
 			want += n.global_position
 		want /= focus.size()
-	_focus = _focus.lerp(want, 1.0 - exp(-real * 2.0))
+	_focus = _focus.lerp(want, 1.0 - exp(-real * (2.0 + minf(_focus.distance_to(want), 6.0))))   # (faster when the fight runs off)
 	var w := _session.world
 	var eye := _focus + Vector3(sin(_yaw), 0, cos(_yaw)) * _dist
 	eye.y = maxf(w.height_at(eye.x, eye.z) + 1.5, _focus.y + _dist * 0.38)
@@ -617,7 +619,7 @@ func _update_label() -> void:
 			var to := "  -> %.1f m" % a.threat.global_position.distance_to(a.global_position) if a.threat and is_instance_valid(a.threat) else ""
 			var fall: String = ["", "  THROWN", "  DOWN", "  GETTING UP", "  DOWN (limp)"][a._tumble]
 			var wind := "  WINDED" if a.stamina.winded() else ""
-			if a._herd_members().size() > 1 and a.state in [Animal.State.CHASE, Animal.State.ATTACK, Animal.State.HUNT_PREY]:
+			if a.is_predator() and a._herd_members().size() > 1 and a.state in [Animal.State.CHASE, Animal.State.ATTACK, Animal.State.HUNT_PREY]:
 				wind += "  [%s]" % AnimalPack.NAMES[AnimalPack.role_of(a)]
 			t += "%-9s %4d/%-4d  st %3d%%  %s%s%s%s\n" % [a.species, int(a.health), int(a.max_health),
 				int(a.stamina.fraction() * 100.0), Animal.State.keys()[a.state], to, fall, wind]

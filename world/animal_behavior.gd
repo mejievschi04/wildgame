@@ -142,8 +142,8 @@ func _freeze(a: Animal, p: Node3D) -> bool:
 
 func _at_bay(a: Animal, p: Node3D) -> bool:
 	var foe: Node3D = a.threat if a.threat and is_instance_valid(a.threat) else p
-	if a.state != S.FLEE or foe == null or a._uptime < bay_ready:
-		return false
+	if a.state != S.FLEE or foe == null or a._uptime < bay_ready or a.grip.ridden():
+		return false   # (a cat on its back: it cannot turn on it, only run)
 	var d := foe.global_position.distance_to(a.global_position)
 	var spent := a.stamina.winded() or not a.grip.held_by.is_empty() or a.health < a.max_health * 0.5 \
 		or (foe == p and (a.state_time > 4.0 or a.mind.fatigue > 0.7))

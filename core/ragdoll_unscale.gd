@@ -7,6 +7,7 @@ extends SkeletonModifier3D
 ## with the offset at the skeleton's scale.
 
 var bodies: Array[PhysicalBone3D] = []  # parents before children
+var ragdoll: Ragdoll
 var ids: PackedInt32Array = []
 
 
@@ -26,6 +27,7 @@ func _process_modification_with_delta(_delta: float) -> void:
 	for b in bodies:
 		if not is_instance_valid(b):
 			return
-		want.append(bone_pose(sk, b))
+		var i := ragdoll.bones.find(b) if ragdoll else -1
+		want.append(ragdoll.pose_of(i) if i >= 0 and i < ragdoll.start_rot.size() else bone_pose(sk, b))
 	for k in ids.size():
 		sk.set_bone_global_pose(ids[k], want[k])

@@ -103,6 +103,8 @@ func on_landed(victim: Node3D) -> void:
 	var mine := HitPhysics.species_mass(a.species)
 	var theirs := HitPhysics.species_mass((victim as Animal).species) if victim is Animal else HitPhysics.HUMAN_MASS
 	var pin := float(a._attack.get("pin", 0.0))
+	if a.grip._can_mount(victim):
+		pin = 0.0   # it lands on the back instead: the animal goes down under it, not at once
 	if pin > 0.0 and theirs < mine * 1.3 and victim.has_method("knock_down"):
 		victim.call("knock_down", pin * clampf(mine / theirs, 0.6, 1.4), a)
 		a._attack_cd = minf(a._attack_cd, 0.3)   # and straight onto it
@@ -276,11 +278,12 @@ func update(delta: float) -> void:
 			# [start s, end s, max metres, side degrees]: it travels so that the part it strikes with (where the clip
 			# will have it when the blow lands) arrives on the body's surface — never past it, never into it
 			var spec: Array = a._attack.lunge
-			var aim := a.near_spot(a.threat) - a.global_position
+			var part := AnimalAnatomy.target_point(a.threat, String(a._attack.get("target", "")))
+			var aim := (part if part != Vector3.INF else a.near_spot(a.threat)) - a.global_position
 			aim.y = 0.0
 			aim = aim.normalized() if aim.length() > 0.05 else AnimalAnatomy.facing_of(a)
 			var side := float(spec[3]) if spec.size() > 3 else 0.0
-			if a.threat is Animal and side == 0.0 and AnimalAnatomy.facing_of(a.threat).dot(-aim) > 0.6:
+			if part == Vector3.INF and a.threat is Animal and side == 0.0 and AnimalAnatomy.facing_of(a.threat).dot(-aim) > 0.6:
 				# head on: it goes past the face for the neck and shoulder (two cats meeting skull to skull read as one)
 				side = a.rng.randf_range(18.0, 28.0) * (1.0 if a.rng.randf() < 0.5 else -1.0)
 				aim = aim.rotated(Vector3.UP, deg_to_rad(side))
@@ -400,6 +403,10 @@ func strike_body(n: Node3D, damage: float, _reach: float = 0.0, _arc: float = 0.
 	if not other.is_prey():
 		# beast on beast: an exchange of blows, never one swat ending it
 		damage = minf(damage * Animal.BEAST_DAMAGE, other.max_health * Animal.BEAST_HIT_CAP)
+	elif a._attack.has("grip") and String(a._attack.get("target", "")) == "neck":
+		# a bite at the throat does not kill outright: it takes hold, and the hold (and the weight on it) brings the
+		# animal down — at most ~55 % of its life in the first bite, even counted as a blow to the head (×2.2)
+		damage = minf(damage, other.max_health * 0.55 / 2.2)
 	other.take_damage(damage, a, at)
 	if is_instance_valid(other):
 		if not a._attack.has("grip"):   # a bite that takes hold drags the body, it does not shove it away

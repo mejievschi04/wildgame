@@ -92,6 +92,7 @@
 				"cooldown": 0.6,
 				"hold": 0.8,
 				"when": "down",
+				"target": "neck",
 				"grip": [
 					0.8,
 					1.5
@@ -363,6 +364,7 @@
 				"arc": 0.4,
 				"weight": 3,
 				"when": "down",
+				"target": "neck",
 				"grip": [
 					1,
 					2
@@ -392,6 +394,8 @@
 				"stop": 1,
 				"pin": 1.3,
 				"when": "far",
+				"target": "neck",
+				"mount": true,
 				"lunge": [
 					0.38,
 					0.72,
@@ -803,6 +807,7 @@
 				"range": 2,
 				"arc": 0.4,
 				"weight": 2,
+				"target": "neck",
 				"grip": [
 					1,
 					2
@@ -832,6 +837,8 @@
 				"stop": 1.1,
 				"pin": 1.8,
 				"when": "far",
+				"target": "neck",
+				"mount": true,
 				"lunge": [
 					0.38,
 					0.72,
@@ -855,6 +862,7 @@
 				"stop": 1.1,
 				"bleed": 1,
 				"when": "down",
+				"target": "neck",
 				"lunge": [
 					0.35,
 					0.5,
@@ -947,6 +955,7 @@
 				"arc": 0.4,
 				"weight": 3,
 				"stop": 0.9,
+				"target": "haunch",
 				"lunge": [
 					0.22,
 					0.45,
@@ -968,6 +977,7 @@
 				"cooldown": 0.5,
 				"hold": 0.55,
 				"when": "down",
+				"target": "neck",
 				"combo": true
 			},
 			{
@@ -982,6 +992,7 @@
 				"stop": 0.8,
 				"pin": 1,
 				"when": "far",
+				"target": "haunch",
 				"lunge": [
 					0.33,
 					0.6,
@@ -1005,6 +1016,7 @@
 				"bleed": 0.9,
 				"cripple": 5,
 				"when": "flank",
+				"target": "legs",
 				"lunge": [
 					0.08,
 					0.36,

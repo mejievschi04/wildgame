@@ -131,3 +131,38 @@ static func facing_of(n: Node3D) -> Vector3:
 	var f := n.global_transform.basis.z if n is HumanNPC else -n.global_transform.basis.z
 	f.y = 0.0
 	return f.normalized() if f.length() > 0.01 else Vector3.FORWARD
+
+
+## A body's part a move goes for (attack "target"): "neck" (the throat and nape — the killing bite of cats, and of
+## wolves on a downed animal), "haunch" (the hindquarters a running wolf bites into), "legs" (hamstrings); INF for
+## "any" (the move takes what it touches first).
+static func target_point(n: Node3D, target: String) -> Vector3:
+	if target == "" or target == "any" or n == null or not is_instance_valid(n):
+		return Vector3.INF
+	if not n is Animal:   # a person: throat, hips, knees
+		match target:
+			"neck": return n.global_position + Vector3.UP * 1.45
+			"haunch": return n.global_position + Vector3.UP * 0.95
+			_: return n.global_position + Vector3.UP * 0.45
+	var an := n as Animal
+	var b := body_of(an)
+	match target:
+		"neck":
+			for bone: String in ["neck", "neck2", "Bone_Neck_046"]:
+				var p := an.part_pos(bone)
+				if p != Vector3.INF:
+					return p
+			return b[0]
+		"haunch":
+			return (b[1] as Vector3).lerp(b[0], 0.15)
+		_:
+			var low: Vector3 = (b[1] as Vector3).lerp(b[0], 0.1)
+			low.y = an.global_position.y + float(an.def.get("height", 1.0)) * 0.3
+			return low
+
+
+## Height of the top of its back above its feet (where a cat that leaps on it rides).
+static func back_height(an: Animal) -> float:
+	var g: Dictionary = BODY.get(an.species, {})
+	var r := float(an.def.get("radius", 0.4))
+	return (float(g.y) + r * 0.8) if g.has("y") else float(an.def.get("height", 1.0)) * 0.9

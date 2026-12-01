@@ -91,6 +91,12 @@ var tone: PackedFloat32Array = []
 var tone_target: Array[Quaternion] = []
 ## Per bone, the angle to its parent in the clip's lying pose (no entry: hold the pose it fell in).
 var tone_lie: Dictionary = {}
+## Per body: its bone's global pose (skeleton space) when the body went limp, the body's own rotation then, and the
+## arm from the bone's origin to the body's centre then — a bone is put back as that pose turned by the body's turn
+## since, so a mirrored bone of a bought rig stays mirrored (forcing a plain rotation turned the skin inside out).
+var start_pose: Array[Transform3D] = []
+var start_rot: Array[Basis] = []
+var start_arm: Array[Vector3] = []
 
 
 ## Builds the ragdoll on `skeleton` from `spec` (HUMAN), skipping bones in `skip` (severed ones stay hidden), and
@@ -137,6 +143,7 @@ static func go_limp(skeleton: Skeleton3D, spec: Array, skip: PackedStringArray =
 		for pb: PhysicalBone3D in order:
 			fix.bodies.append(pb)
 			fix.ids.append(skeleton.find_bone(pb.bone_name))
+		fix.ragdoll = r
 		skeleton.add_child(fix)
 		skeleton.move_child(fix, r.sim.get_index() + 1)
 		r.unscale = fix
@@ -146,10 +153,25 @@ static func go_limp(skeleton: Skeleton3D, spec: Array, skip: PackedStringArray =
 	tone.ragdoll = r
 	tone.alive = alive
 	r.sim.add_child(tone)
+	for b in r.bones:
+		r.start_pose.append(skeleton.get_bone_global_pose(skeleton.find_bone(b.bone_name)))
 	r.sim.physical_bones_start_simulation()
+	var to_skel := skeleton.global_transform.affine_inverse()
+	for i in r.bones.size():
+		var b := r.bones[i]
+		r.start_rot.append((to_skel.basis * b.global_transform.basis).orthonormalized())
+		r.start_arm.append(to_skel * b.global_transform.origin - r.start_pose[i].origin)
 	for b in r.bones:
 		b.linear_velocity = carry
 	return r
+
+
+## Body `i`'s bone, where the body has it now (skeleton space): its pose at the start turned as the body has turned.
+func pose_of(i: int) -> Transform3D:
+	var b := bones[i]
+	var to_skel := skel.global_transform.affine_inverse()
+	var turn := (to_skel.basis * b.global_transform.basis).orthonormalized() * start_rot[i].inverse()
+	return Transform3D(turn * start_pose[i].basis, to_skel * b.global_transform.origin - turn * start_arm[i])
 
 
 ## Each bone's muscle tone (by what it is: spine stiff, legs loose) and the angle it holds to its parent's bone,
@@ -289,7 +311,7 @@ func freeze() -> void:
 	for b in bones:
 		var bi := skel.find_bone(b.bone_name)
 		if bi >= 0:
-			held[bi] = RagdollUnscale.bone_pose(skel, b)  # (right for scaled rigs too)
+			held[bi] = pose_of(bones.find(b)) if unscale else RagdollUnscale.bone_pose(skel, b)
 	sim.physical_bones_stop_simulation()
 	sim.queue_free()
 	sim = null

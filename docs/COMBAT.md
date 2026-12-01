@@ -173,3 +173,24 @@ starts as the pose it fell in and turns over 0.6 s into the **lying pose of its 
 `Ragdoll._clip_end_pose`), so it lands and lies like an animal, not a crumpled bundle. Alive (knocked down) it keeps
 its tone; dead (people) the tone fades over 1.2 s to 30 %. Measured on a forced lion fall: widest joint bend 39°
 (stuck on the limit) → 22° with tone. `SHOT_NOTONE=1` turns it off for comparison.
+
+## Going for the neck; cats on a back (2026-12-01)
+- **Each move has a target part** (`AnimalAttackDefinition.target`, `AnimalAnatomy.target_point`): cats (lion,
+  smilodon) and the bear's bite go for the **neck** (throat and nape); a running wolf for the **haunch** (it slows the
+  runner) and the **legs** (hamstring), its snap on a downed animal for the **neck**. The lunge, the run-in and the
+  running bite aim at that part; a bite in the neck tears ×1.4. A first throat bite on prey does at most ~55 % of its
+  life (even counted as a head blow ×2.2): the hold kills, not the touch.
+- **A leap on light prey bears it down** (a deer under a lion or a smilodon): the pin knocks it over and the cat holds
+  its throat on the ground (`AnimalGrip.ground`, `_hold_down`): it stands over it, jaws on the throat, keeps it down
+  (it cannot get up while held) and tears until it is still.
+- **A leap on a big beast lands on its back** (move `mount`, `AnimalGrip._can_mount`: a non-predator at least 2× the
+  cat's weight — megaloceros, bison, rhino, mammoth — reached from its side or rear): the cat rides it, jaws in the
+  nape, carried with it. The beast cannot reach it (no answer, no turning at bay) and **bucks** (`_buck`): a heave of
+  its whole body each time it is torn, and a chance to throw the cat off that grows with its weight against the cat
+  (a mammoth throws a smilodon within a second or two); thrown, the cat goes off sideways and up, limp, and lands
+  however it lands. No cat rides another predator.
+- **Mirrored bones in ragdolls**: some bones of the bought rigs are mirrored; turning the physical bodies back into
+  bones forced a plain rotation and turned the skin inside out (a fallen deer black and stretched, a dark patch on
+  a lying lion). `Ragdoll.pose_of`: each bone is its pose at the fall turned by the body's turn since, so mirroring
+  and scale stay as they were.
+- Arena matches 15 "Smilodon hunts deer", 16 "Lion hunts deer" (bench). Traces: MOUNT / BUCKED / DISMOUNT.

@@ -22,6 +22,7 @@ reach = 2.8
 arc = 0.5
 weight = 3.0
 when = "down"
+target = "neck"
 cooldown = 0.6
 hold = 0.8
 lunge = PackedFloat64Array()

@@ -150,6 +150,10 @@ func desired() -> Dictionary:
 						speed = walk * 1.8 if role == AnimalPack.Role.RECOVER else run * (1.1 if to.length() > 3.0 else 1.0)
 		Animal.State.ALERT, Animal.State.SUSPICIOUS, Animal.State.ATTACK:
 			var look := a.last_known if a.state != Animal.State.ATTACK or a.threat == null or not is_instance_valid(a.threat) else a.near_spot(a.threat)   # (at the nearest part of it)
+			if a.state == Animal.State.ATTACK and a.threat and is_instance_valid(a.threat):
+				var part := AnimalAnatomy.target_point(a.threat, String(a._attack.get("target", "")))
+				if part != Vector3.INF:
+					look = Vector3(part.x, a.global_position.y, part.z)   # the part it goes for (the neck, a haunch)
 			dir = look - a.global_position
 			speed = 0.0
 			if a._backstep_t > 0.0:
@@ -171,7 +175,8 @@ func desired() -> Dictionary:
 					# a running bite: it does not stop for the blow (the prey would be metres off by then) but runs
 					# with it, aimed where the body will be when the teeth land
 					var lead := maxf(a._windup, 0.0)
-					dir = a.near_spot(a.threat) + tv * lead - a.global_position
+					var part2 := AnimalAnatomy.target_point(a.threat, String(a._attack.get("target", "")))
+					dir = (part2 if part2 != Vector3.INF else a.near_spot(a.threat)) + tv * lead - a.global_position
 					speed = clampf(tv.length() + a.nose_gap(a.threat) * 3.0, 0.0, run * 1.2)
 	if a._backstep_t > 0.0 and a.state in [Animal.State.CHASE, Animal.State.ATTACK] and a.threat and is_instance_valid(a.threat):
 		dir = a.threat.global_position - a.global_position

@@ -19,6 +19,11 @@ extends Resource
 @export var weight := 1.0
 ## When it prefers this move: "any" time, "down" on a foe that is down, "flank" from the side or rear, "far" from range.
 @export_enum("any", "down", "flank", "far") var when := "any"
+## What it goes for: "neck" (throat and nape: cats, the killing bite), "haunch" (a running wolf), "legs" (hamstrings),
+## "any" (whatever it touches first).
+@export_enum("any", "neck", "haunch", "legs") var target := "any"
+## A leap that lands it on the back of a big enough animal, jaws on the nape (cats), instead of at its side.
+@export var mount := false
 
 @export_group("Timing")
 ## × the species' attack_cooldown after this move.
@@ -55,6 +60,10 @@ func to_dict() -> Dictionary:
 			d[k] = float(get(k))
 	if when != "any" and when != "":
 		d["when"] = when
+	if target != "any" and target != "":
+		d["target"] = target
+	if mount:
+		d["mount"] = true
 	if not lunge.is_empty():
 		d["lunge"] = Array(lunge)
 	if sweep:
@@ -74,6 +83,8 @@ static func from_dict(d: Dictionary) -> AnimalAttackDefinition:
 		if d.has(k):
 			a.set(k, float(d[k]))
 	a.when = str(d.get("when", "any"))
+	a.target = str(d.get("target", "any"))
+	a.mount = bool(d.get("mount", false))
 	if d.has("lunge"):
 		a.lunge = PackedFloat64Array(d.lunge)
 	a.sweep = bool(d.get("sweep", false))
