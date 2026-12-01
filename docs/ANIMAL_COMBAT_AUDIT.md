@@ -137,3 +137,18 @@ Done:
 Result: hunts end in a kill in 19–36 s; the pack lands 5–13 of 8–24 bites (was 2–9 of 54–77); fastest body 11.5 m/s.
 Still for later stages: pack roles and cutting off the escape (stage 6), the deer kicking or turning at bay,
 herd mates scattering wider (stage 7/8), a dedicated hamstring-from-the-side approach.
+
+## Stage 4 — contact and sync (2026-12-01)
+Already in place from the contact pass: damage only in the live window when a striking part touches the body, one
+hit per body per blow, the grip (attacker carried with the victim), bodies kept apart instead of popping.
+Added:
+- **Nothing through obstacles** (`AnimalCombat.clear_line`): a blow lands only if the line from the attacker's chest
+  to the touching point is open (the ground and other animals do not block; rocks, trunks and buildings do).
+- **Leaps and charges checked first** (`AnimalCombat._leap_clear`): a move with a lunge over 1 m is not chosen when
+  its path is blocked at chest height or climbs more than 1.2× the animal's height; it picks another move.
+- **Victim reacts to the side of the blow** (`Animal._recoil_v`): besides the head snap (BeastPosture) and the shove
+  by mass, the body twists ~11° away from the side the blow came from, then squares up again.
+- Arena: **O** puts seven boulders across the middle (SHOT_ROCKS=1 in AutoShot). Bench with boulders: 5 leaps refused
+  for a blocked path (bear, smilodon, wolf), fights go on round the rocks. Cats' pounces reach ~12.5 m/s (plausible
+  for a big cat; the trace's 12 m/s line was set for wolves).
+Not done (needs clips): paired attacker+victim animations; directional hit-reaction clips (front/left/right/rear).

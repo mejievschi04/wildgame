@@ -883,6 +883,8 @@ func _process(delta: float) -> void:
 		var arena := get_node("/root/BeastArena")
 		if not arena.active:  # the Arena scene (scenes/arena.tscn) opens it by itself
 			arena.open()
+		if _env("rocks") != "":  # SHOT_ROCKS=1: boulders between the two sides
+			arena.toggle_rocks()
 		if _env("bench") != "":  # SHOT_BENCH=1,2,5: run those matches one after another, print results, quit
 			var list: Array = []
 			for s in _env("bench").split(","):

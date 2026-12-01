@@ -5,6 +5,7 @@ extends CanvasLayer
 ##   F9          open / close (in the game): picks open level ground near you, you watch from a free camera
 ##   1 … 9, 0, -, =   start a match (the list on screen); R  restart it
 ##   Q / E       turn the camera round the fight;  mouse wheel  closer / further;  Space  slow motion
+##   O           boulders between the two sides (on / off): blows and leaps must not go through them
 ##
 ## While it is open the player is a spectator (Player.spectating: nothing perceives or hunts them), the wildlife
 ## director and raids are off, and every fighter is removed again on restart or close.
@@ -52,6 +53,7 @@ var _flung := 0.0       # the fastest any fighter was thrown (m/s): a blow must 
 var result := ""
 var _was := {}
 var _last_pos := {}  # DEV trace: where each fighter was last frame
+var _rocks: Node3D = null
 var _empty := false  # in the Arena scene's empty world (ArenaWorld)
 
 
@@ -92,6 +94,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif active and k == KEY_R and match_i >= 0:
 		start(match_i)
+	elif active and k == KEY_O:
+		toggle_rocks()
+		get_viewport().set_input_as_handled()
 	elif active and k == KEY_SPACE:
 		_slow = not _slow
 		Engine.time_scale = 0.3 if _slow else 1.0
@@ -141,6 +146,45 @@ func _resume() -> void:
 
 ## Closes the arena. In the Arena scene (unless `full`) only the camera goes back to the player: the fighters stay
 ## and you are in the fight.
+## Boulders across the middle of the arena (between the two sides), or none.
+func toggle_rocks() -> void:
+	if _rocks and is_instance_valid(_rocks):
+		_rocks.queue_free()
+		_rocks = null
+		_update_label()
+		return
+	_rocks = Node3D.new()
+	_rocks.name = "ArenaRocks"
+	_session.world.add_child(_rocks)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.42, 0.4, 0.37)
+	mat.roughness = 0.95
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for i in 7:
+		var r := rng.randf_range(0.7, 1.3)
+		var body := StaticBody3D.new()
+		body.collision_layer = 1
+		body.collision_mask = 0
+		var cs := CollisionShape3D.new()
+		var sph := SphereShape3D.new()
+		sph.radius = r
+		cs.shape = sph
+		body.add_child(cs)
+		var mi := MeshInstance3D.new()
+		var mesh := SphereMesh.new()
+		mesh.radius = r
+		mesh.height = r * 2.0
+		mesh.material = mat
+		mi.mesh = mesh
+		mi.scale = Vector3(1.15, 0.8, 1.0)
+		body.add_child(mi)
+		var z := (float(i) - 3.0) * 2.6 + rng.randf_range(-0.4, 0.4)
+		body.position = _session.world.ground_point(_site.x + rng.randf_range(-0.6, 0.6), _site.z + z) + Vector3.UP * r * 0.55
+		_rocks.add_child(body)
+	_update_label()
+
+
 func close(full := false) -> void:
 	if _empty and not full and _cam and is_instance_valid(_cam) and _session and is_instance_valid(_session):
 		_session.player.spectating = false
@@ -156,6 +200,9 @@ func close(full := false) -> void:
 		visible = false
 		return
 	_clear()
+	if _rocks and is_instance_valid(_rocks):
+		_rocks.queue_free()
+	_rocks = null
 	if _session and is_instance_valid(_session):
 		var w := _session.world
 		w.wildlife.enabled = bool(_was.get("wildlife", true))
@@ -491,7 +538,7 @@ func _process(delta: float) -> void:
 
 func _update_label() -> void:
 	var t := "BEAST ARENA  (%s, 1-9 0 - = match, R restart, Q/E turn, wheel zoom, Space slow-mo)\n" \
-		% ("F9 step in and fight yourself, Esc menu" if _empty else "F9 close")
+		% ("F9 step in and fight yourself, O rocks, Esc menu" if _empty else "F9 close, O rocks")
 	for i in MATCHES.size():
 		t += ("> " if i == match_i else "   ") + "%d  %s\n" % [i + 1, MATCHES[i].name]
 	if result != "":

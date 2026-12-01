@@ -376,6 +376,11 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 	if _posture and health > 0.0:
 		var from := source.global_position if source else at - Vector3.FORWARD
 		_posture.hit(at - from, clampf(amount * mult / maxf(max_health * 0.2, 1.0), 0.3, 1.0))
+	if health > 0.0 and source and grip.on == null:
+		# the body twists away from the side the blow came from (the head swings off it), then squares up again
+		var side := AnimalAnatomy.facing_of(self).cross(Vector3.UP).dot((source.global_position - global_position).normalized())
+		var strength := clampf(amount * mult / maxf(max_health * 0.15, 1.0), 0.25, 1.0)
+		_recoil_v += signf(side) * deg_to_rad(RECOIL_DEG) * strength * (1.0 if absf(side) > 0.2 else 0.0)
 	if grip.on != null and (amount * mult > max_health * 0.08 or not (source is Animal or source is HumanNPC) \
 			or source == grip.on):
 		grip.release()   # struck hard (or bitten back by what it holds): it lets go
@@ -488,6 +493,8 @@ func reach_dist(n: Node3D) -> float:
 
 # ---------------------------------------------------------------- the grip (world/animal_grip.gd)
 
+var _recoil_v := 0.0           # rad/s: twisting away from a blow (decays, AnimalLocomotion.move)
+const RECOIL_DEG := 110.0      # → about 11° of twist from a full-strength blow
 var _live_t := 0.0             # >0: its blow is live (STRIKE_WINDOW)
 var _live_on: Node3D = null
 var _live_dmg := 0.0

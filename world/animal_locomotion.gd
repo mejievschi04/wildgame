@@ -188,6 +188,9 @@ func move(delta: float) -> void:
 	if dir != Vector3.ZERO:
 		var target_yaw := atan2(-dir.x, -dir.z)
 		a.rotation.y = rotate_toward(a.rotation.y, target_yaw, float(a.def.turn) * delta)
+	if absf(a._recoil_v) > 0.01:
+		a.rotation.y += a._recoil_v * delta   # twisted away from a blow
+		a._recoil_v *= exp(-10.0 * delta)
 	var facing := -a.global_transform.basis.z
 	# Animals move where they face (no sliding sideways); slow down while turning hard.
 	var align := clampf(facing.dot(dir), 0.2, 1.0) if dir != Vector3.ZERO else 1.0

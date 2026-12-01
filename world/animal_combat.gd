@@ -192,6 +192,10 @@ func _choose_move() -> Dictionary:
 	var total := 0.0
 	for m in moves():
 		var lunge := float((m.lunge as Array)[2]) if m.has("lunge") else 0.0
+		if lunge > 1.0 and not _leap_clear(aim, move_reach(m)):
+			if OS.get_environment("SHOT_" + "TRACE") != "":
+				print("BLOCKED leap ", a.species, " ", m.clip)
+			continue   # a rock, a trunk or a bank in the way: no leap or charge through it
 		var gap := AnimalAnatomy.contact_gap(strike_landing(String(m.clip), aim, lunge, a.threat), a.threat)
 		var fit := 1.0
 		if gap > Animal.STRIKE_TOL:
@@ -346,6 +350,10 @@ func strike_body(n: Node3D, damage: float, _reach: float = 0.0, _arc: float = 0.
 	if not is_instance_valid(n) or n.call("is_dead"):
 		return false
 	var at := touching(n)
+	if at != Vector3.INF and not clear_line(chest(), at):
+		at = Vector3.INF   # it touches only through a rock or a trunk: nothing lands
+		if OS.get_environment("SHOT_" + "TRACE") != "":
+			print("BLOCKED blow ", a.species, " ", a._attack.get("clip", ""))
 	if at == Vector3.INF:
 		at = strike_point()
 		if report and OS.get_environment("SHOT_" + "TRACE") != "":
@@ -428,3 +436,35 @@ func pick_attack() -> Dictionary:
 			"damage": 1.0, "range": float(a.def.attack_range), "arc": 0.4}
 	a._last_clip = String(m.clip)
 	return m
+
+
+# ---------------------------------------------------------------- what is in the way
+
+## Its chest: where its body sends a blow or a leap from.
+func chest() -> Vector3:
+	return a.global_position + Vector3.UP * float(a.def.get("height", 1.0)) * 0.6
+
+
+## Is the straight way from `from` to `to` open — no rock, trunk or wall between? The ground does not block (a blow
+## at the legs on a slope grazes it), and nor do other animals (they are on their own layer).
+func clear_line(from: Vector3, to: Vector3) -> bool:
+	if not a.is_inside_tree():
+		return true
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1)
+	q.exclude = [a.get_rid()]
+	var hit := a.get_world_3d().direct_space_state.intersect_ray(q)
+	return hit.is_empty() or (hit.collider is Node and (hit.collider as Node).is_in_group("terrain"))
+
+
+## Can it leap or charge `dist` m along `aim`: open the whole way at chest height, and no climb it cannot make in
+## one bound (a bank, a rock shelf)?
+func _leap_clear(aim: Vector3, dist: float) -> bool:
+	var from := chest()
+	var to := from + aim * dist
+	if not clear_line(from, to):
+		return false
+	if a.world:
+		var rise := a.world.height_at(to.x, to.z) - a.world.height_at(from.x, from.z)
+		if rise > float(a.def.get("height", 1.0)) * 1.2:
+			return false
+	return true
