@@ -895,9 +895,9 @@ func _process(delta: float) -> void:
 		for sp in ["wolf", "lion", "smilodon", "bear", "rhino", "bison", "mammoth", "megaloceros"]:
 			var a: Animal = session.world.wildlife.spawn(StringName(sp), session.player.global_position + Vector3(0, -50, 0))
 			a.queue_free()
-		for sp in Animal.STRIKES:
-			for clip in Animal.STRIKES[sp]:
-				var e: Dictionary = Animal.STRIKES[sp][clip]
+		for sp in AnimalAnatomy.STRIKES:
+			for clip in AnimalAnatomy.STRIKES[sp]:
+				var e: Dictionary = AnimalAnatomy.STRIKES[sp][clip]
 				print("STRIKE ", sp, " ", clip, " ", e.bone, " fwd=%.2f side=%.2f up=%.2f" % [-e.at.z, e.at.x, e.at.y])
 		for sp in ["wolf", "lion", "smilodon", "bear", "rhino", "bison", "mammoth", "megaloceros", "deer"]:
 			var b: Animal = session.world.wildlife.spawn(StringName(sp), session.player.global_position + Vector3(0, -50, 0))
@@ -959,7 +959,7 @@ func _process(delta: float) -> void:
 					an.nose_gap(th) if ok else -1.0, Animal.contact_gap(an.strike_point(), th) if ok else -1.0,
 					th.global_position.distance_to(an.global_position) if ok else -1.0,
 					an._push_v.length(), an._backstep_t, an._stagger_t, an._speed, an.tally.landed, an.tally.strikes,
-					an._grip_t if an._grip_on else 0.0, an.held_by.size()])
+					an.grip.time_left if an.grip.on else 0.0, an.grip.held_by.size()])
 	if scenario == "arena" and session and _n > 20 and _n % 30 == 0 and _env("quiet") == "":
 		var arena2 := get_node("/root/BeastArena")
 		print("ARENA f", _n, " ", arena2._label.text.get_slice("\n\n", 1).replace("\n", " | "))

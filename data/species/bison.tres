@@ -1,0 +1,93 @@
+[gd_resource type="Resource" script_class="AnimalSpeciesProfile" format=3]
+
+[ext_resource type="Script" path="res://core/animal_attack_definition.gd" id="1_jbmyf"]
+[ext_resource type="Script" path="res://core/animal_species_profile.gd" id="2_2gbud"]
+
+[sub_resource type="Resource" id="Resource_byllk"]
+script = ExtResource("1_jbmyf")
+reach = 2.4
+weight = 2.0
+lunge = PackedFloat64Array()
+toss = 3.0
+
+[sub_resource type="Resource" id="Resource_n25ak"]
+script = ExtResource("1_jbmyf")
+clip = "x/attack_hook"
+windup = 0.48
+reach = 2.6
+arc = 0.2
+weight = 3.0
+cooldown = 0.9
+hold = 1.0
+lunge = PackedFloat64Array()
+toss = 4.5
+
+[sub_resource type="Resource" id="Resource_m0atg"]
+script = ExtResource("1_jbmyf")
+clip = "x/attack_ram"
+windup = 0.42
+damage = 1.3
+reach = 4.6
+arc = 0.6
+weight = 2.0
+when = "far"
+cooldown = 1.2
+hold = 0.95
+stop = 1.6
+lunge = PackedFloat64Array(0.08, 0.42, 3, 0)
+toss = 5.0
+
+[resource]
+script = ExtResource("2_2gbud")
+id = &"bison"
+diet = "defensive"
+model = "res://assets/models/animals/SK_Bison_Textured.glb"
+health = 380.0
+mass = 800.0
+radius = 0.45
+length = 2.6
+height = 1.9
+walk = 1.4
+run = 5.5
+turn = 2.0
+idle_rate = 0.55
+skull = 38.0
+sight = 32.0
+hearing = 40.0
+smell = 80.0
+fov = 290.0
+bold = 0.6
+curious = 0.25
+aggressive = 0.45
+memory = 900.0
+flee_health = 0.3
+fire_fear = 7.0
+give_up = 7.0
+habits = {
+"mock_charges": 1.0,
+"trample": 0.6
+}
+damage = 30.0
+attack_range = 2.4
+attack_windup = 0.5
+attack_cooldown = 2.0
+bleed_chance = 0.4
+charge_range = 6.0
+attacks = Array[ExtResource("1_jbmyf")]([SubResource("Resource_byllk"), SubResource("Resource_n25ak"), SubResource("Resource_m0atg")])
+faceoff = 1.6
+counter = 0.45
+habitat = PackedStringArray("steppe", "ossara")
+tundra = true
+group = PackedInt32Array(6, 8)
+max_count = 8
+spawn_min = 55.0
+spawn_max = 100.0
+min_wild = 150.0
+respawn_h = 12.0
+track = "hoof"
+track_scale = 1.5
+loot = {
+"bone": 7.0,
+"hide": 5.0,
+"meat_raw": 18.0
+}

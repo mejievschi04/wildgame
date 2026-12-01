@@ -77,3 +77,25 @@ mammoth extras come from `tools/blender/rig_wolf.py` via fauna_lib.
 
 Needs art (cannot be made well in code): directional hit reactions, bear rear-up, strafe/circle walks, limp,
 panting, lie-down, paired clips, a crocodile model and rig.
+
+## Stage 2 — architecture (2026-12-01, in progress)
+Done, behaviour unchanged (all 12 arena matches benched headless after each step; profiles checked key by key
+against the JSON):
+- **Species data as Resources**: `core/animal_species_profile.gd` (`AnimalSpeciesProfile`: body, mass, senses,
+  temperament, combat, fight style, ecology, habits) and `core/animal_attack_definition.gd`
+  (`AnimalAttackDefinition`: clip, windup, reach, arc, weight, when, timing, lunge, bleed/pin/toss/cripple, sweep,
+  combo, grip). One file per species in `data/species/<id>.tres`, edited in the Inspector. -1 / empty = not set
+  (the code's default applies). `ItemDB` loads them (`ItemDB.profiles`, and `ItemDB.animals` as before through
+  `to_def()`); body mass now lives in the profile (`HitPhysics.species_mass` reads it).
+- `data/animals.json` stays for the Blender tools: after editing a profile run
+  `godot --headless --path . -s tools/animal_profiles.gd -- --to-json`; with no argument the tool only checks that
+  both agree (`test_data::test_species_profiles_match_json` checks it too).
+- **`world/animal_anatomy.gd`** (`AnimalAnatomy`, static): body and strike measurement per species (BODY, STRIKES),
+  `contact_gap`, `body_of`, `facing_of`, `body_radius`. Animal keeps thin wrappers for the three public ones.
+- **`world/animal_grip.gd`** (`AnimalGrip`, one per animal as `Animal.grip`): taking hold, hanging on, tearing,
+  the held clip, the victim's drag and answer, keeping overlapping bodies apart.
+
+Next in stage 2 (same method: move a cohesive part out, bench, test):
+- `AnimalCombat`: attack choice, live window, strikes, fight styles (pin/toss/cripple/combo/counter), dodges.
+- `AnimalLocomotion`: desired direction/speed, movement, falls and get-up.
+- `AnimalStamina` (new, stage 5 uses it) and the brain (`_think_*`) last, as it touches everything.

@@ -21,7 +21,8 @@ const CORPSE_FRICTION := 0.62  # tan of the steepest slope a carcass stays on (~
 
 
 static func species_mass(species: StringName) -> float:
-	return float(SPECIES_MASS.get(species, 120.0))
+	var d: Dictionary = ItemDB.animals.get(species, {})
+	return float(d.get("mass", SPECIES_MASS.get(species, 120.0)))   # (the species profile's mass)
 
 
 ## Momentum of a melee blow (N·s): the weapon plus the forearm (~2.5 kg) at the head's speed; blunt weapons pass it

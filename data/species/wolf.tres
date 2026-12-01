@@ -1,0 +1,108 @@
+[gd_resource type="Resource" script_class="AnimalSpeciesProfile" format=3]
+
+[ext_resource type="Script" path="res://core/animal_attack_definition.gd" id="1_fqdqu"]
+[ext_resource type="Script" path="res://core/animal_species_profile.gd" id="2_s0mwt"]
+
+[sub_resource type="Resource" id="Resource_bvha0"]
+script = ExtResource("1_fqdqu")
+windup = 0.45
+reach = 1.9
+weight = 3.0
+stop = 0.9
+lunge = PackedFloat64Array(0.22, 0.45, 0.45, 0)
+grip = Vector2(0.8, 1.6)
+
+[sub_resource type="Resource" id="Resource_nvjdf"]
+script = ExtResource("1_fqdqu")
+clip = "attack_snap"
+windup = 0.22
+damage = 0.6
+reach = 1.6
+arc = 0.5
+weight = 3.0
+when = "down"
+cooldown = 0.5
+hold = 0.55
+lunge = PackedFloat64Array()
+combo = true
+
+[sub_resource type="Resource" id="Resource_niejd"]
+script = ExtResource("1_fqdqu")
+clip = "attack_leap"
+windup = 0.6
+damage = 1.6
+reach = 3.6
+arc = 0.75
+weight = 1.5
+when = "far"
+cooldown = 1.5
+hold = 1.15
+stop = 0.8
+lunge = PackedFloat64Array(0.33, 0.6, 3, 0)
+pin = 1.0
+grip = Vector2(1, 2)
+
+[sub_resource type="Resource" id="Resource_8mvxe"]
+script = ExtResource("1_fqdqu")
+clip = "attack_hamstring"
+windup = 0.4
+damage = 0.7
+reach = 2.1
+arc = -0.2
+weight = 2.0
+when = "flank"
+hold = 0.8
+stop = 0.6
+lunge = PackedFloat64Array(0.08, 0.36, 0.6, -35)
+bleed = 0.9
+cripple = 5.0
+grip = Vector2(0.5, 1)
+
+[resource]
+script = ExtResource("2_s0mwt")
+id = &"wolf"
+diet = "predator"
+model = "res://assets/models/animals/SK_Wolf_Textured.glb"
+health = 70.0
+mass = 40.0
+radius = 0.3
+length = 1.1
+height = 0.9
+walk = 1.7
+run = 8.2
+turn = 4.5
+skull = 14.0
+sight = 42.0
+hearing = 38.0
+smell = 75.0
+fov = 230.0
+bold = 0.55
+curious = 0.7
+aggressive = 0.55
+memory = 900.0
+flee_health = 0.4
+fire_fear = 7.0
+give_up = 22.0
+habits = {
+"pack_select": true
+}
+damage = 14.0
+attack_range = 1.7
+attack_windup = 0.45
+attack_cooldown = 1.6
+bleed_chance = 0.35
+max_prey_health = 160.0
+attacks = Array[ExtResource("1_fqdqu")]([SubResource("Resource_bvha0"), SubResource("Resource_nvjdf"), SubResource("Resource_niejd"), SubResource("Resource_8mvxe")])
+dodge = 1.4
+combo = 0.2
+combo_len = 1.0
+habitat = PackedStringArray("ossara", "tavren", "kharum", "tundra", "steppe", "aruun")
+tundra = true
+group = PackedInt32Array(2, 3)
+spawn_min = 48.0
+min_wild = 130.0
+loot = {
+"bone": 2.0,
+"hide": 1.0,
+"meat_raw": 3.0
+}

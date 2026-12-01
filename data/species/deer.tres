@@ -1,0 +1,43 @@
+[gd_resource type="Resource" script_class="AnimalSpeciesProfile" format=3]
+
+[ext_resource type="Script" path="res://core/animal_attack_definition.gd" id="1_8kkit"]
+[ext_resource type="Script" path="res://core/animal_species_profile.gd" id="2_w5ygy"]
+
+[resource]
+script = ExtResource("2_w5ygy")
+id = &"deer"
+model = "res://assets/models/animals/SK_Deer_Textured.glb"
+health = 80.0
+mass = 90.0
+radius = 0.35
+length = 1.4
+height = 1.5
+run = 9.5
+turn = 3.2
+skull = 14.0
+sight = 34.0
+hearing = 22.0
+smell = 36.0
+fov = 210.0
+bold = 0.15
+curious = 0.4
+aggressive = 0.02
+habits = {
+"freeze": 2.5,
+"zigzag": 0.45
+}
+habitat = PackedStringArray("ossara", "tavren", "meyra", "swamp", "kharum", "aruun")
+jungle = true
+common = true
+group = PackedInt32Array(6, 8)
+max_count = 8
+spawn_min = 55.0
+spawn_max = 95.0
+min_wild = 0.0
+respawn_h = 2.0
+track = "hoof"
+loot = {
+"bone": 3.0,
+"hide": 2.0,
+"meat_raw": 6.0
+}

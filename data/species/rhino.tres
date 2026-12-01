@@ -1,0 +1,95 @@
+[gd_resource type="Resource" script_class="AnimalSpeciesProfile" format=3]
+
+[ext_resource type="Script" path="res://core/animal_attack_definition.gd" id="1_eojyy"]
+[ext_resource type="Script" path="res://core/animal_species_profile.gd" id="2_ug8e6"]
+
+[sub_resource type="Resource" id="Resource_7w0gn"]
+script = ExtResource("1_eojyy")
+windup = 0.55
+reach = 2.9
+weight = 2.0
+lunge = PackedFloat64Array()
+toss = 4.0
+
+[sub_resource type="Resource" id="Resource_k32i1"]
+script = ExtResource("1_eojyy")
+clip = "x/attack_hook"
+windup = 0.48
+reach = 3.0
+arc = 0.2
+weight = 3.0
+when = "down"
+cooldown = 0.9
+hold = 1.0
+lunge = PackedFloat64Array()
+toss = 3.0
+
+[sub_resource type="Resource" id="Resource_4btgr"]
+script = ExtResource("1_eojyy")
+clip = "x/attack_ram"
+windup = 0.42
+damage = 1.3
+reach = 5.0
+arc = 0.6
+weight = 2.0
+when = "far"
+cooldown = 1.2
+hold = 0.95
+stop = 1.8
+lunge = PackedFloat64Array(0.08, 0.42, 3.2, 0)
+toss = 6.0
+
+[resource]
+script = ExtResource("2_ug8e6")
+id = &"rhino"
+diet = "defensive"
+model = "res://assets/models/animals/SK_Rhino_Textured.glb"
+health = 600.0
+mass = 2000.0
+radius = 0.6
+length = 3.0
+height = 1.8
+walk = 1.3
+run = 4.5
+turn = 1.7
+idle_rate = 0.55
+skull = 55.0
+sight = 18.0
+hearing = 42.0
+smell = 85.0
+fov = 260.0
+bold = 0.85
+curious = 0.2
+aggressive = 0.75
+memory = 900.0
+flee_health = 0.2
+fire_fear = 7.0
+give_up = 8.0
+habits = {
+"blind_charge": true,
+"mock_charges": 1.0,
+"straight_charge": 3.0
+}
+damage = 45.0
+attack_range = 2.9
+attack_windup = 0.55
+attack_cooldown = 2.4
+bleed_chance = 0.5
+charge_range = 12.0
+attacks = Array[ExtResource("1_eojyy")]([SubResource("Resource_7w0gn"), SubResource("Resource_k32i1"), SubResource("Resource_4btgr")])
+faceoff = 1.2
+counter = 0.4
+habitat = PackedStringArray("steppe", "ilmar")
+tundra = true
+group = PackedInt32Array(3, 5)
+max_count = 5
+spawn_min = 70.0
+spawn_max = 110.0
+min_wild = 240.0
+track = "pad"
+track_scale = 1.6
+loot = {
+"bone": 8.0,
+"hide": 6.0,
+"meat_raw": 24.0
+}

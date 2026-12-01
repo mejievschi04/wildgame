@@ -76,3 +76,20 @@ func test_dynamic_keys_translated() -> void:
 		keys.append("BTN_USE_%s" % cat.to_upper())
 	for k in keys:
 		check(Loc.has_key(k), "untranslated dynamic key %s" % k)
+
+
+## The species profiles (data/species/*.tres) are what the game reads; data/animals.json is written from them for the
+## Blender tools (tools/animal_profiles.gd -- --to-json). They must say the same.
+func test_species_profiles_match_json() -> void:
+	var src: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/animals.json"))
+	eq(ItemDB.profiles.size(), src.size(), "a profile for every species in animals.json")
+	for sp: StringName in ItemDB.profiles.keys():
+		var prof: AnimalSpeciesProfile = ItemDB.profiles[sp]
+		check(prof.mass > 0.0, "%s has a mass" % sp)
+		var d := prof.to_def()
+		var j: Dictionary = src.get(String(sp), {})
+		for k: String in j.keys():
+			check(d.has(k), "%s.%s is in the profile" % [sp, k])
+			if d.has(k) and (j[k] is float or j[k] is int):
+				check(absf(float(d[k]) - float(j[k])) < 1e-4, "%s.%s: profile %s, json %s" % [sp, k, d[k], j[k]])
+		eq((d.get("attacks", []) as Array).size(), (j.get("attacks", []) as Array).size(), "%s: same moves" % sp)

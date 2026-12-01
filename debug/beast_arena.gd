@@ -236,14 +236,14 @@ func _judge(delta: float) -> void:
 			if v > 12.0 and OS.get_environment("SHOT_TRACE") != "":
 				print("FLUNG ", n.get("species"), " pos=", n.global_position, " moved=", n.global_position.distance_to(_last_pos.get(n, n.global_position)), " v=", (n as CharacterBody3D).velocity, " push=", n.get("_push_v"),
 					" st=", n.get("state"), " dead=", n.call("is_dead"), " spd=", n.get("_speed"), " air=", n.get("_air"),
-					" tumble=", n.get("_tumble"), " grip=", n.get("_grip_on"), " held=", n.get("held_by"), " t=", snappedf(_now() - _t0, 0.01))
+					" tumble=", n.get("_tumble"), " grip=", n.get("grip").on if n.get("grip") else null, " held=", n.get("grip").held_by if n.get("grip") else [], " t=", snappedf(_now() - _t0, 0.01))
 			if v > 30.0 and OS.get_environment("SHOT_TRACE") != "":
 				for o in _cast:
 					if is_instance_valid(o) and o is Animal:
 						var oa := o as Animal
 						print("  CAST ", oa.species, " pos=", oa.global_position, " layer=", oa.collision_layer, " tumble=", oa._tumble,
-							" rag=", oa._ragdoll != null, " air=", oa._air, " grip=", oa._grip_on != null, " held=", oa.held_by.size(),
-							" apart=", oa._apart.size(), " excl=", oa.get_collision_exceptions().size(), " st=", Animal.State.keys()[oa.state],
+							" rag=", oa._ragdoll != null, " air=", oa._air, " grip=", oa.grip.on != null, " held=", oa.grip.held_by.size(),
+							" apart=", oa.grip.apart.size(), " excl=", oa.get_collision_exceptions().size(), " st=", Animal.State.keys()[oa.state],
 							" stag=", snappedf(oa._stagger_t, 0.01), " anim=", oa._cur_anim)
 			_flung = maxf(_flung, v)
 			_last_pos[n] = n.global_position

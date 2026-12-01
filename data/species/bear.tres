@@ -1,0 +1,101 @@
+[gd_resource type="Resource" script_class="AnimalSpeciesProfile" format=3]
+
+[ext_resource type="Script" path="res://core/animal_attack_definition.gd" id="1_q38w0"]
+[ext_resource type="Script" path="res://core/animal_species_profile.gd" id="2_tfuqw"]
+
+[sub_resource type="Resource" id="Resource_hgw8i"]
+script = ExtResource("1_q38w0")
+windup = 0.6
+reach = 3.4
+arc = 0.1
+weight = 3.0
+stop = 1.7
+lunge = PackedFloat64Array(0.15, 0.55, 1.4, 0)
+combo = true
+
+[sub_resource type="Resource" id="Resource_yadai"]
+script = ExtResource("1_q38w0")
+clip = "x/attack_bite"
+windup = 0.42
+damage = 0.7
+reach = 2.8
+arc = 0.5
+weight = 3.0
+when = "down"
+cooldown = 0.6
+hold = 0.8
+lunge = PackedFloat64Array()
+grip = Vector2(0.8, 1.5)
+
+[sub_resource type="Resource" id="Resource_popvi"]
+script = ExtResource("1_q38w0")
+clip = "x/attack_slam"
+windup = 0.9
+damage = 1.7
+reach = 3.3
+arc = 0.3
+weight = 1.5
+cooldown = 1.4
+hold = 1.5
+stop = 1.7
+lunge = PackedFloat64Array(0.72, 0.9, 0.9, 0)
+pin = 1.2
+sweep = true
+
+[resource]
+script = ExtResource("2_tfuqw")
+id = &"bear"
+diet = "predator"
+model = "res://assets/models/animals/SK_Bear_Textured.glb"
+model_scale = 1.35
+health = 380.0
+mass = 550.0
+radius = 0.75
+length = 3.0
+height = 1.95
+walk = 1.85
+run = 9.4
+turn = 2.4
+skull = 42.0
+sight = 34.0
+hearing = 40.0
+smell = 90.0
+fov = 240.0
+bold = 0.8
+curious = 0.75
+aggressive = 0.6
+memory = 1200.0
+flee_health = 0.3
+fire_fear = 6.0
+give_up = 14.0
+habits = {
+"forage": true,
+"mock_charges": 1.0,
+"mock_stop": 5.0
+}
+damage = 38.0
+attack_range = 3.0
+attack_windup = 0.6
+attack_cooldown = 1.7
+bleed_chance = 0.6
+hunts = false
+attacks = Array[ExtResource("1_q38w0")]([SubResource("Resource_hgw8i"), SubResource("Resource_yadai"), SubResource("Resource_popvi")])
+faceoff = 2.2
+combo = 0.35
+combo_len = 1.0
+counter = 0.55
+habitat = PackedStringArray("tavren", "kharum", "tundra", "swamp")
+tundra = true
+group = PackedInt32Array(1, 1)
+max_count = 1
+spawn_min = 60.0
+spawn_max = 110.0
+min_wild = 200.0
+respawn_h = 48.0
+territory = 14.0
+track_scale = 2.5
+loot = {
+"bone": 8.0,
+"hide": 5.0,
+"meat_raw": 20.0
+}

@@ -14,6 +14,7 @@ var node_kinds: Dictionary = {}  # StringName -> Dictionary
 var pieces: Dictionary = {}  # StringName -> Dictionary (building piece definitions)
 var piece_order: Array[StringName] = []
 var animals: Dictionary = {}  # StringName -> Dictionary (species definitions)
+var profiles: Dictionary = {}  # StringName -> AnimalSpeciesProfile (the same species, typed)
 
 
 func _ready() -> void:
@@ -40,9 +41,19 @@ func reload() -> void:
 	for k: String in kinds.keys():
 		node_kinds[StringName(k)] = kinds[k]
 	animals.clear()
-	var adefs: Dictionary = _load_json(ANIMALS_PATH, {})
-	for k: String in adefs.keys():
-		animals[StringName(k)] = adefs[k]
+	profiles.clear()
+	# species profiles (data/species/*.tres, edited in the Inspector) are the source; the JSON only if there are none
+	for f in DirAccess.get_files_at(AnimalSpeciesProfile.DIR):
+		var file := f.trim_suffix(".remap")   # (an exported build lists its converted resources as *.remap)
+		if file.ends_with(".tres") or file.ends_with(".res"):
+			var prof := load(AnimalSpeciesProfile.DIR + file) as AnimalSpeciesProfile
+			if prof:
+				profiles[prof.id] = prof
+				animals[prof.id] = prof.to_def()
+	if animals.is_empty():
+		var adefs: Dictionary = _load_json(ANIMALS_PATH, {})
+		for k: String in adefs.keys():
+			animals[StringName(k)] = adefs[k]
 	var pdefs: Dictionary = _load_json(PIECES_PATH, {})
 	for k: String in pdefs.keys():
 		pieces[StringName(k)] = pdefs[k]

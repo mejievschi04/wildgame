@@ -1,0 +1,100 @@
+[gd_resource type="Resource" script_class="AnimalSpeciesProfile" format=3]
+
+[ext_resource type="Script" path="res://core/animal_attack_definition.gd" id="1_2ipay"]
+[ext_resource type="Script" path="res://core/animal_species_profile.gd" id="2_cjpkb"]
+
+[sub_resource type="Resource" id="Resource_b6e2j"]
+script = ExtResource("1_2ipay")
+windup = 0.4
+weight = 3.0
+when = "down"
+lunge = PackedFloat64Array()
+grip = Vector2(1, 2)
+
+[sub_resource type="Resource" id="Resource_lg2s0"]
+script = ExtResource("1_2ipay")
+clip = "x/attack_swipe"
+windup = 0.42
+damage = 0.8
+reach = 2.1
+arc = 0.3
+weight = 3.0
+cooldown = 0.8
+hold = 0.9
+lunge = PackedFloat64Array()
+bleed = 0.8
+combo = true
+
+[sub_resource type="Resource" id="Resource_cyf2d"]
+script = ExtResource("1_2ipay")
+clip = "x/attack_pounce"
+windup = 0.72
+damage = 1.5
+reach = 4.2
+arc = 0.7
+weight = 1.5
+when = "far"
+cooldown = 1.4
+hold = 1.25
+stop = 1.0
+lunge = PackedFloat64Array(0.38, 0.72, 3.4, 0)
+pin = 1.3
+grip = Vector2(1.2, 2.2)
+
+[resource]
+script = ExtResource("2_cjpkb")
+id = &"lion"
+diet = "predator"
+model = "res://assets/models/animals/SK_Lion_Textured.glb"
+health = 200.0
+mass = 190.0
+radius = 0.29
+length = 1.78
+height = 1.02
+walk = 1.4
+run = 11.0
+turn = 3.5
+skull = 26.0
+sight = 45.0
+hearing = 40.0
+smell = 70.0
+fov = 220.0
+bold = 0.7
+curious = 0.45
+aggressive = 0.6
+memory = 900.0
+flee_health = 0.35
+fire_fear = 7.0
+give_up = 15.0
+habits = {
+"crouch_stalk": true,
+"day_rest": true,
+"sprint_limit": 9.0
+}
+damage = 38.0
+attack_range = 2.0
+attack_windup = 0.4
+attack_cooldown = 1.8
+bleed_chance = 0.7
+pounce = 10.0
+max_prey_health = 250.0
+attacks = Array[ExtResource("1_2ipay")]([SubResource("Resource_b6e2j"), SubResource("Resource_lg2s0"), SubResource("Resource_cyf2d")])
+faceoff = 1.8
+dodge = 1.1
+combo = 0.45
+combo_len = 2.0
+habitat = PackedStringArray("canyon")
+jungle = true
+group = PackedInt32Array(1, 2)
+max_count = 2
+spawn_min = 70.0
+spawn_max = 110.0
+min_wild = 260.0
+respawn_h = 48.0
+territory = 10.0
+track_scale = 1.7
+loot = {
+"bone": 5.0,
+"hide": 3.0,
+"meat_raw": 10.0
+}

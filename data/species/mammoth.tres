@@ -1,0 +1,101 @@
+[gd_resource type="Resource" script_class="AnimalSpeciesProfile" format=3]
+
+[ext_resource type="Script" path="res://core/animal_attack_definition.gd" id="1_a4h4q"]
+[ext_resource type="Script" path="res://core/animal_species_profile.gd" id="2_axghw"]
+
+[sub_resource type="Resource" id="Resource_xkeyv"]
+script = ExtResource("1_a4h4q")
+windup = 0.7
+reach = 3.6
+weight = 3.0
+lunge = PackedFloat64Array()
+toss = 3.0
+
+[sub_resource type="Resource" id="Resource_fxg6j"]
+script = ExtResource("1_a4h4q")
+clip = "attack_trunk"
+windup = 0.42
+damage = 0.6
+reach = 3.4
+arc = -0.2
+weight = 2.0
+cooldown = 0.7
+lunge = PackedFloat64Array()
+toss = 5.0
+sweep = true
+
+[sub_resource type="Resource" id="Resource_x6i1q"]
+script = ExtResource("1_a4h4q")
+clip = "attack_stomp"
+windup = 1.0
+damage = 1.5
+reach = 2.8
+arc = 0.55
+weight = 1.5
+when = "down"
+cooldown = 1.3
+lunge = PackedFloat64Array()
+pin = 1.5
+
+[sub_resource type="Resource" id="Resource_3844u"]
+script = ExtResource("1_a4h4q")
+clip = "attack_thrust"
+windup = 0.62
+damage = 1.2
+reach = 3.6
+arc = 0.7
+weight = 2.0
+lunge = PackedFloat64Array()
+toss = 6.0
+
+[resource]
+script = ExtResource("2_axghw")
+id = &"mammoth"
+diet = "defensive"
+model = "res://assets/models/animals/SK_Mammoth_Textured.glb"
+health = 900.0
+mass = 6000.0
+radius = 1.1
+length = 3.8
+height = 3.6
+walk = 1.4
+run = 6.5
+turn = 1.3
+skull = 80.0
+hearing = 45.0
+smell = 80.0
+fov = 280.0
+bold = 0.85
+curious = 0.4
+memory = 1800.0
+flee_health = 0.2
+fire_fear = 8.0
+give_up = 9.0
+habits = {
+"mock_charges": 1.0,
+"mock_stop": 7.0,
+"ring": 7.0
+}
+damage = 55.0
+attack_range = 3.6
+attack_windup = 0.7
+attack_cooldown = 2.6
+bleed_chance = 0.2
+charge_range = 9.0
+attacks = Array[ExtResource("1_a4h4q")]([SubResource("Resource_xkeyv"), SubResource("Resource_fxg6j"), SubResource("Resource_x6i1q"), SubResource("Resource_3844u")])
+faceoff = 2.0
+counter = 0.5
+habitat = PackedStringArray("steppe", "tundra", "sakhal")
+tundra = true
+group = PackedInt32Array(5, 7)
+max_count = 7
+spawn_min = 80.0
+spawn_max = 130.0
+min_wild = 700.0
+track = "pad"
+track_scale = 3.2
+loot = {
+"bone": 14.0,
+"hide": 8.0,
+"meat_raw": 40.0
+}
