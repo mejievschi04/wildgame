@@ -152,7 +152,7 @@ func _ready() -> void:
 		for w in pack:
 			w.herd = pack.duplicate()
 			w.hungry = true
-		pack[0]._start_hunt(deer[0])
+		pack[0].brain.start_hunt(deer[0])
 		p.head.rotation.x = -0.12
 		var log_state := func() -> void:
 			print("HUNT deer=", deer.map(func(a: Animal) -> String: return "%s/%.0f" % [Animal.State.keys()[a.state], a.health]),

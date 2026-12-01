@@ -36,7 +36,7 @@ func test_herd_follows_leader_and_flees_together() -> void:
 	var follower: Animal = herd[0] if herd[0] != lead else herd[1]
 	follower.global_position = lead.global_position + Vector3(40, 0, 0)
 	follower._set_state(Animal.State.GRAZE)
-	follower._herd_routine()
+	follower.brain.herd_routine()
 	eq(follower.state, Animal.State.WANDER, "a straggler walks back to the herd")
 	check(follower._goal.distance_to(lead.global_position) < 10.0, "toward the leader")
 	follower.global_position = lead.global_position + Vector3(3, 0, 0)
@@ -78,13 +78,13 @@ func test_herd_rests_at_night_and_drinks_by_day() -> void:
 	var lead: Animal = herd[0].leader()
 	w.day_night.time_hours = 23.5
 	lead._set_state(Animal.State.GRAZE)
-	lead._herd_routine()
+	lead.brain.herd_routine()
 	eq(lead.state, Animal.State.REST, "the herd beds down at night")
 	w.day_night.time_hours = 9.0
-	lead._herd_routine()
+	lead.brain.herd_routine()
 	eq(lead.state, Animal.State.GRAZE, "and gets up in the morning")
 	lead.mind.thirst = 1.0
-	lead._herd_routine()
+	lead.brain.herd_routine()
 	eq(lead.state, Animal.State.DRINK, "thirsty: the leader heads for water")
 	var h := w.height_at(lead._goal.x, lead._goal.z)
 	check(h > ForestWorld.WATER_LEVEL and h < ForestWorld.WATER_LEVEL + 0.7, "to the waterline (h %.2f)" % h)
@@ -113,7 +113,7 @@ func test_wolf_pack_stalks_bites_and_feeds() -> void:
 		a._set_state(Animal.State.PATROL)
 	deer.set_physics_process(false)
 	var wolf: Animal = pack[0]
-	wolf._start_hunt(deer)
+	wolf.brain.start_hunt(deer)
 	eq(wolf.state, Animal.State.STALK, "the wolf stalks first")
 	var joined := 0
 	for a: Animal in pack:
@@ -121,22 +121,22 @@ func test_wolf_pack_stalks_bites_and_feeds() -> void:
 			joined += 1
 	eq(joined, 2, "the pack joins the hunt")
 	wolf.global_position = deer.global_position + Vector3(1.5, 0, 0)
-	wolf._think_predator(0.1, s.player, 0.0)
+	wolf.brain.think_predator(0.1, s.player, 0.0)
 	eq(wolf.state, Animal.State.HUNT_PREY, "close: the sprint")
 	var hp := deer.health
 	wolf._attack_cd = 0.0
-	wolf._think_predator(0.1, s.player, 0.0)
+	wolf.brain.think_predator(0.1, s.player, 0.0)
 	check(deer.health < hp and not deer.is_dead(), "a bite wounds, it doesn't kill outright (%.0f → %.0f)" % [hp, deer.health])
 	for i in 10:
 		wolf._attack_cd = 0.0
-		wolf._think_predator(0.1, s.player, 0.0)
+		wolf.brain.think_predator(0.1, s.player, 0.0)
 		if deer.is_dead():
 			break
 	check(deer.is_dead() and deer.killed_by == &"wolf", "the pack brings it down")
-	wolf._think_predator(0.1, s.player, 0.0)
+	wolf.brain.think_predator(0.1, s.player, 0.0)
 	eq(wolf.state, Animal.State.FEED, "then feeds at the kill")
 	s.player.global_position = deer.global_position + Vector3(9, 0, 0)
-	wolf._think_predator(0.1, s.player, 0.5)
+	wolf.brain.think_predator(0.1, s.player, 0.5)
 	eq(wolf.state, Animal.State.THREAT, "and warns someone who comes for it")
 	await _teardown(s)
 
@@ -151,7 +151,7 @@ func test_hungry_predator_comes_to_a_carcass() -> void:
 	wolf.hungry = true
 	wolf.set_physics_process(false)
 	wolf._set_state(Animal.State.IDLE)
-	wolf._think_predator(0.1, s.player, 0.0)
+	wolf.brain.think_predator(0.1, s.player, 0.0)
 	eq(wolf.state, Animal.State.FEED, "the wolf comes to eat the carcass")
 	check(wolf._carcass == deer, "that carcass")
 	await _teardown(s)
@@ -268,15 +268,15 @@ func test_species_habits_prey() -> void:
 	var deer := await _held(s, &"deer", base)
 	deer.threat = s.player
 	deer._set_state(Animal.State.ALERT)
-	deer._think(0.1)
+	deer.brain.think(0.1)
 	eq(deer.state, Animal.State.FREEZE, "a deer freezes when it notices something")
 	deer.state_time = 3.0
 	deer.awareness = 0.1
-	deer._think(0.1)
+	deer.brain.think(0.1)
 	eq(deer.state, Animal.State.GRAZE, "nothing more: it grazes on")
 	deer._set_state(Animal.State.FREEZE)
 	s.player.global_position = deer.global_position + Vector3(0, 0, 5)
-	deer._think(0.1)
+	deer.brain.think(0.1)
 	eq(deer.state, Animal.State.FLEE, "the danger comes close: it bolts")
 	var d1: Vector3 = deer.locomotion.desired().dir
 	var weave := 0.0
@@ -290,7 +290,7 @@ func test_species_habits_prey() -> void:
 	stag._set_state(Animal.State.FLEE)
 	stag.health = stag.max_health * 0.5
 	s.player.global_position = stag.global_position + Vector3(0, 0, 3)
-	stag._think(0.1)
+	stag.brain.think(0.1)
 	check(stag.fighting and stag.state == Animal.State.CHASE, "a cornered giant deer turns at bay")
 	check(stag.is_hostile(), "and is dangerous while it fights")
 	await _teardown(s)
@@ -315,17 +315,17 @@ func test_species_habits_predators() -> void:
 	lion.mind.hunger = 0.45
 	lion._set_state(Animal.State.PATROL)
 	lion.state_time = 3.0
-	lion._think(0.1)
+	lion.brain.think(0.1)
 	eq(lion.state, Animal.State.REST, "the lion rests through the day")
 	w.day_night.time_hours = 19.0
-	lion._think(0.1)
+	lion.brain.think(0.1)
 	check(lion.hungry and lion.state == Animal.State.PATROL, "and gets up hungry at dusk")
 	# a cat's sprint is short: no catch, it gives up winded
 	lion.threat = s.player
 	lion._set_state(Animal.State.CHASE)
 	lion.state_time = 10.0
 	s.player.global_position = lion.global_position + Vector3(0, 0, 30)
-	lion._think(0.1)
+	lion.brain.think(0.1)
 	eq(lion.state, Animal.State.PATROL, "a missed sprint is given up")
 	# smilodon: lies in wait by water, leaps from close with a tearing first bite, drags the kill into cover
 	var z := -300.0
@@ -335,11 +335,11 @@ func test_species_habits_predators() -> void:
 	cat.awareness = 0.0
 	s.player.global_position = bank + Vector3(0, 0, 200)
 	cat._set_state(Animal.State.PATROL)
-	cat._think(0.1)
+	cat.brain.think(0.1)
 	eq(cat.state, Animal.State.AMBUSH, "a smilodon goes to lie in wait by the water")
 	var prey := await _held(s, &"deer", cat.global_position + Vector3(4, 0, 0))
 	prey._set_state(Animal.State.GRAZE)
-	cat._think(0.1)
+	cat.brain.think(0.1)
 	check(cat.state == Animal.State.HUNT_PREY and cat.attack_bonus > 1.0, "it leaps when prey grazes close")
 	prey.die(&"smilodon")
 	cat._carcass = prey
@@ -358,17 +358,17 @@ func test_species_habits_giants() -> void:
 	bear._set_state(Animal.State.PATROL)
 	for i in 400:
 		bear.state_time = 4.0
-		bear._think(0.1)
+		bear.brain.think(0.1)
 		if bear.state == Animal.State.FORAGE:
 			break
 	eq(bear.state, Animal.State.FORAGE, "a hungry bear forages")
 	bear.threat = s.player
 	s.player.global_position = bear.global_position + Vector3(0, 0, 4)
 	bear._set_state(Animal.State.CHASE)
-	bear._think(0.1)
+	bear.brain.think(0.1)
 	eq(bear.state, Animal.State.THREAT, "the first charge is a bluff")
 	bear._set_state(Animal.State.CHASE)
-	bear._think(0.1)
+	bear.brain.think(0.1)
 	check(bear.state in [Animal.State.CHASE, Animal.State.ATTACK], "the next one is real")
 	# rhino: charges a noise it can't see, in a straight line, then has to stop and turn
 	var rhino := await _held(s, &"rhino", base + Vector3(60, 0, 0))
@@ -377,13 +377,13 @@ func test_species_habits_giants() -> void:
 	rhino.awareness = 0.9
 	rhino._set_state(Animal.State.ALERT)
 	rhino.behavior.mock_left = 0
-	rhino._think(0.1)
+	rhino.brain.think(0.1)
 	eq(rhino.state, Animal.State.CHASE, "a rhino charges what it hears")
 	var line: Vector3 = rhino.locomotion.desired().dir
 	s.player.global_position += Vector3(6, 0, 0)   # sidestep
 	check(rhino.locomotion.desired().dir.angle_to(line) < 0.05, "it keeps to its line: the player can sidestep")
 	rhino.behavior.charge_t = 5.0
-	rhino._think(0.1)
+	rhino.brain.think(0.1)
 	eq(rhino.state, Animal.State.ALERT, "after the charge it pulls up and turns")
 	# bison: a stampede tramples whoever stands in its way
 	var bison := await _held(s, &"bison", base + Vector3(120, 0, 0))
@@ -405,11 +405,11 @@ func test_species_habits_giants() -> void:
 	lead.threat = s.player
 	lead._set_state(Animal.State.THREAT)
 	cow._set_state(Animal.State.GRAZE)
-	cow._think(0.1)
+	cow.brain.think(0.1)
 	eq(cow.state, Animal.State.RING, "the herd closes ranks behind the matriarch")
 	lead.health = lead.max_health * 0.5
 	lead._set_state(Animal.State.CHASE)
-	cow._think(0.1)
+	cow.brain.think(0.1)
 	eq(cow.state, Animal.State.CHASE, "she is hurt: the herd charges with her")
 	await _teardown(s)
 
@@ -501,10 +501,10 @@ func test_beast_fight_styles() -> void:
 	pack[0].state = Animal.State.ATTACK
 	pack[1].state = Animal.State.ATTACK
 	pack[2].state = Animal.State.CHASE
-	check(not pack[2]._may_strike(), "the third wolf waits its turn")
+	check(not pack[2].brain.may_strike(), "the third wolf waits its turn")
 	pack[1].state = Animal.State.CHASE
 	pack[1]._attack_cd = 1.0
-	check(pack[2]._may_strike(), "and goes in when a place is free")
+	check(pack[2].brain.may_strike(), "and goes in when a place is free")
 	await _teardown(s)
 
 

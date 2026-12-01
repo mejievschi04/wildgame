@@ -393,19 +393,19 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 		threat = source
 		last_known = source.global_position
 	if is_predator():
-		if health < max_health * _flee_line():
+		if health < max_health * brain.flee_line():
 			calm_until = _uptime + 120.0
 			_set_state(State.FLEE)
 		elif source and (source.is_in_group("player") or source is HumanNPC or source is Animal):
 			awareness = 1.0
 			if source is Animal:
 				threat = source
-				_pack_call(source)   # the pack piles in
+				brain.pack_call(source)   # the pack piles in
 			if state not in [State.CHASE, State.ATTACK]:
 				_set_state(State.CHASE)   # (a bite does not break a bear's swing: only a stagger does)
 			_faceoff_t = 0.0
 	elif is_defensive():
-		if health < max_health * _flee_line():
+		if health < max_health * brain.flee_line():
 			calm_until = _uptime + 120.0
 			_set_state(State.FLEE)
 		elif source and (source.is_in_group("player") or source is HumanNPC or source is Animal):
@@ -435,84 +435,6 @@ func hit_impulse(j: float, dir: Vector3) -> void:
 			_windup = -1.0  # the bite or lunge is broken off before it lands
 			_lunge = {}
 			_attack_cd = maxf(_attack_cd, 0.8)
-
-
-## It is fighting something other than the player: a person or another beast.
-func _fighting_other(p: Node3D) -> bool:
-	return threat != null and is_instance_valid(threat) and threat != p and (threat is HumanNPC or threat is Animal)
-
-
-## In a fight with several, it turns on whoever is on it now: when the one it was after is down, running off
-## or further than twice the nearest of those attacking it, that nearest one becomes its foe.
-func _retarget() -> void:
-	if state == State.ATTACK and _windup >= 0.0:
-		return  # not in the middle of a strike
-	var cur := threat.global_position.distance_to(global_position) if threat and is_instance_valid(threat) else INF
-	if cur < 6.0 and not _foe_out():
-		return
-	var best: Node3D = null
-	var best_d := 9.0
-	for n: Node in get_tree().get_nodes_in_group("npc"):
-		var h := n as HumanNPC
-		if h and not h.is_dead() and h.foe == self:
-			var dh := h.global_position.distance_to(global_position)
-			if dh < best_d:
-				best = h
-				best_d = dh
-	for n: Node in get_tree().get_nodes_in_group("animal"):
-		var a := n as Animal
-		if a and a != self and not a.is_dead() and a.threat == self and a.state in [State.CHASE, State.ATTACK]:
-			var da := a.global_position.distance_to(global_position)
-			if da < best_d:
-				best = a
-				best_d = da
-	if best and (best_d * 2.0 < cur or _foe_out()):
-		threat = best
-		last_known = best.global_position
-
-
-## The health it runs at. With its own kind still fighting the same foe beside it, it holds on to half that:
-## a wolf in a pack hangs on, a lone wolf runs.
-## Locked in a fight: its foe is close and fighting it back (it does not lose interest mid-fight).
-func _locked() -> bool:
-	if threat == null or not is_instance_valid(threat) or threat.global_position.distance_to(global_position) > 15.0:
-		return false
-	if threat is Animal:
-		var a := threat as Animal
-		return not a.is_dead() and a.threat == self and a.state in [State.CHASE, State.ATTACK, State.THREAT]
-	if threat is HumanNPC:
-		return not (threat as HumanNPC).is_dead() and (threat as HumanNPC).foe == self
-	return false
-
-
-func _flee_line() -> float:
-	var line := float(def.get("flee_health", 0.4 if is_predator() else 0.25))
-	if threat and is_instance_valid(threat):
-		for m: Animal in _herd_members():
-			if m != self and not m.is_dead() and m.threat == threat and m.state in [State.CHASE, State.ATTACK]:
-				return line * 0.5
-	return line
-
-
-## Its foe is beaten: down, or running from it.
-func _foe_out() -> bool:
-	return _foe_down() or (threat is Animal and is_instance_valid(threat)
-		and (threat as Animal).state in [State.FLEE, State.RECOVER])
-
-
-## Whether it may go in now: no more than STRIKERS of its pack are going in on the foe at once (one in front to
-## hold its eye, one at its flank), the rest circle and wait their turn.
-func _may_strike() -> bool:
-	if threat == null or not is_instance_valid(threat):
-		return true
-	var n := 0
-	for m: Animal in _herd_members():
-		if m == self or m.is_dead() or m.threat != threat:
-			continue
-		if m.state == State.ATTACK or (m.state == State.CHASE and not m._waiting and m._regroup_t <= 0.0
-				and m._attack_cd <= 0.0 and m.global_position.distance_to(threat.global_position) < m._engage_d + 2.0):
-			n += 1
-	return n < STRIKERS
 
 
 ## A bone's live position (world), INF when the rig has no such bone.
@@ -564,61 +486,6 @@ func reach_dist(n: Node3D) -> float:
 	return Vector2(to.x, to.z).length() + 0.3 - AnimalAnatomy.body_radius(n)
 
 
-## The rival broke and ran and nobody else is on it: it lets it go with a display (roar, horn thrown up) and
-## settles down.
-func _won() -> void:
-	threat = null
-	_waiting = false
-	calm_until = _uptime + 25.0
-	_display_t = 2.5
-	_gestured = false
-	voice(&"roar" if species in [&"lion", &"bear", &"smilodon"] else (&"stamp" if is_defensive() else &"growl"), 2.0)
-	_set_state(State.IDLE if is_predator() else State.ALERT)
-
-
-func _foe_down() -> bool:
-	if threat is HumanNPC:
-		return (threat as HumanNPC).is_dead()
-	if threat is Animal:
-		return (threat as Animal).is_dead()
-	return false
-
-
-## Another beast it will not suffer near it: a predator of another kind (wolves and a cat, a bear and wolves)
-## within its own fighting distance, alive and not already fleeing. Herbivores face predators down instead
-## (_think_defensive).
-func _find_rival() -> Animal:
-	var near := float(def.get("rival_range", 9.0))
-	var best: Animal = null
-	var best_d := near
-	for a: Animal in get_tree().get_nodes_in_group("animal"):
-		if a == self or a.is_dead() or a.species == species or not a.is_predator() or a.state == State.FLEE:
-			continue
-		var d := a.global_position.distance_to(global_position)
-		if d < best_d and (d < 5.0 or _line_of_sight(a.global_position + Vector3.UP * 0.6)):
-			best = a
-			best_d = d
-	return best
-
-
-## Squares up to a rival: it and its pack go for it, and the rival turns to fight (unless it is outmatched and
-## runs: a lone wolf before a bear).
-func _challenge(rival: Animal) -> void:
-	square_up(rival)
-	_pack_call(rival)
-	if rival.state in [State.CHASE, State.ATTACK] and rival.threat == self:
-		return
-	var mine := HitPhysics.species_mass(species) * maxf(_herd_members().size(), 1)
-	var theirs := HitPhysics.species_mass(rival.species)
-	if theirs * 3.0 < mine and rival.health < rival.max_health:
-		rival.threat = self
-		rival.last_known = global_position
-		rival._set_state(State.FLEE)
-	else:
-		rival.square_up(self)
-		rival._pack_call(self)
-
-
 # ---------------------------------------------------------------- the grip (world/animal_grip.gd)
 
 var _live_t := 0.0             # >0: its blow is live (STRIKE_WINDOW)
@@ -635,6 +502,8 @@ var locomotion := AnimalLocomotion.new(self)
 var falls := AnimalFalls.new(self)
 ## What it has left in it: running, blows, dodges and holds spend it (AnimalStamina).
 var stamina := AnimalStamina.new(self)
+## What it decides: its state from its needs, fear, the player, people and other beasts (AnimalBrain).
+var brain := AnimalBrain.new(self)
 
 
 # ---------------------------------------------------------------- fight styles
@@ -971,7 +840,7 @@ func _physics_work(delta: float) -> void:
 	_think_t -= delta
 	if _think_t <= 0.0:
 		var t_think := Time.get_ticks_usec()
-		_think(THINK_INTERVAL)
+		brain.think(THINK_INTERVAL)
 		_think_t = THINK_INTERVAL
 		PerfMonitor.add_usec(&"a_think", int(Time.get_ticks_usec() - t_think))
 	grip.answer()
@@ -986,84 +855,6 @@ func _physics_work(delta: float) -> void:
 	locomotion.snap_ground()
 
 
-func _think(dt: float) -> void:
-	_ambient_voice(dt)
-	var p := _player()
-	var stim := perceive_player(p) if p else 0.0
-	if stim > 0.0:
-		awareness = minf(awareness + stim * dt * 3.0, 1.0)
-		last_known = p.global_position
-		if not is_predator():
-			mind.scare(stim * dt * 0.35)   # being watched by a person unsettles prey and herds
-	else:
-		awareness = maxf(awareness - 0.12 * dt, 0.0)
-	mind.update(dt, state, _speed > float(def.walk) * 1.6, not is_predator())
-	if is_predator() and mind.hunger > 0.65:
-		hungry = true
-	if behavior.think(self, dt, p, stim):
-		return
-	if is_predator():
-		_think_predator(dt, p, stim)
-	elif is_defensive():
-		_think_defensive(dt, p, stim)
-	else:
-		_think_prey(dt, p, stim)
-
-
-func _think_prey(_dt: float, p: Node3D, stim: float) -> void:
-	var d := p.global_position.distance_to(global_position) if p else INF
-	match state:
-		State.IDLE, State.GRAZE, State.WANDER, State.REST, State.DRINK:
-			var person := _person_close(10.0)
-			var hunter := _predator_near()
-			if hunter:
-				mind.scare(0.5)
-				mind.remember_danger(hunter.global_position, _uptime)
-				_alarm_herd(hunter)
-				threat = hunter
-				_set_state(State.FLEE)
-			elif awareness > mind.alert_threshold(0.5 if state == State.REST else 0.35, _uptime):
-				threat = p
-				_set_state(State.ALERT)
-				_herd_alert(p)
-			elif person:
-				threat = person
-				_set_state(State.ALERT)
-				_herd_alert(person)
-			else:
-				_herd_routine()
-		State.ALERT:
-			if threat is HumanNPC and is_instance_valid(threat) and threat.global_position.distance_to(global_position) < 8.0:
-				_alarm_herd(threat)
-				_set_state(State.FLEE)
-			elif awareness > mind.alert_threshold(0.85, _uptime) or (d < 9.0 + 6.0 * mind.fear and stim > 0.25):
-				mind.remember_danger(p.global_position, _uptime)
-				_alarm_herd(p)
-				_set_state(State.FLEE)
-			elif awareness < 0.15 and state_time > 4.0:
-				_set_state(State.GRAZE)
-		State.FLEE:
-			var hunter := _predator_near()
-			if hunter and hunter != threat and (threat == null or not is_instance_valid(threat)
-					or hunter.global_position.distance_to(global_position) < threat.global_position.distance_to(global_position)):
-				threat = hunter  # run from whatever is closest on our heels
-			var far := threat == null or threat.global_position.distance_to(global_position) > 34.0
-			if (far and state_time > 4.0) or state_time > 11.0:
-				_set_state(State.RECOVER)
-		State.RECOVER:
-			_flee_dir = Vector3.ZERO
-			var hunter := _predator_near()
-			if hunter:
-				_alarm_herd(hunter)
-				threat = hunter
-				_set_state(State.FLEE)
-			elif d < 11.0 and awareness > 0.5:
-				_set_state(State.FLEE)  # still on its heels: bolt again. A watcher further off gets a look, then grazes
-			elif state_time > 7.0:
-				home = global_position
-				_set_state(State.GRAZE)
-
-
 ## Makes a sound (Sfx.play_animal: a dropped-in recording if there is one, and a subtitle), at most once per
 ## `cooldown` seconds per kind of sound.
 func voice(event: StringName, cooldown := 4.0) -> void:
@@ -1071,26 +862,6 @@ func voice(event: StringName, cooldown := 4.0) -> void:
 		return
 	_voice_next[event] = _uptime + cooldown
 	Sfx.play_animal(species, event, global_position + Vector3.UP * float(def.get("height", 1.0)) * 0.8)
-
-
-## Calls now and then: herds while grazing, a wolf pack howling at night (one starts, the others join in).
-func _ambient_voice(dt: float) -> void:
-	_call_t -= dt
-	if _call_t > 0.0:
-		return
-	_call_t = rng.randf_range(50.0, 140.0)
-	if species == &"wolf":
-		if _is_night() and state in [State.PATROL, State.IDLE] and leader() == self:
-			voice(&"howl", 30.0)
-			for m: Animal in _herd_members():
-				if m != self:
-					m.get_tree().create_timer(rng.randf_range(0.8, 3.0)).timeout.connect(func() -> void:
-						if is_instance_valid(m) and not m.is_dead():
-							m.voice(&"howl", 30.0))
-	elif state in [State.GRAZE, State.WANDER, State.IDLE] and not is_predator():
-		voice(&"call", 30.0)
-	elif state == State.FEED:
-		voice(&"eat", 3.0)
 
 
 ## A predator that is hunting (or simply close) and that this animal notices: a stalking one only from close up,
@@ -1132,52 +903,6 @@ func _is_night() -> bool:
 	return world != null and world.day_night != null and world.day_night.is_night()
 
 
-## Calm-time behaviour shared by prey and defensive herds: graze near the leader, look up now and then, go to
-## water when thirsty (the leader decides, the herd follows), bed down at night and get up at dawn.
-func _herd_routine() -> void:
-	var lead := leader()
-	var near_lead := lead == self or global_position.distance_to(lead.global_position) < HERD_RADIUS
-	if _is_night():
-		if state != State.REST and near_lead:
-			_set_state(State.REST)
-		elif not near_lead and state != State.WANDER:
-			_set_state(State.WANDER)
-		return
-	if state == State.REST:
-		_set_state(State.GRAZE)
-		return
-	if lead == self and state != State.DRINK and mind.thirst > 0.7:
-		var w := _water_near()
-		if w == Vector3.INF:
-			mind.thirst = 0.3   # no water in reach: try again later
-		else:
-			_drink_at(w)
-			for m: Animal in _herd_members():
-				if m != self and m.state in [State.IDLE, State.GRAZE, State.WANDER]:
-					m._drink_at(w + Vector3(rng.randf_range(-6, 6), 0, rng.randf_range(-6, 6)))
-			return
-	match state:
-		State.DRINK:
-			if state_time > 60.0 or (_arrived(2.5) and mind.thirst < 0.05):
-				_set_state(State.GRAZE)
-		State.GRAZE:
-			if not near_lead:
-				_set_state(State.WANDER)
-			elif state_time > rng.randf_range(6.0, 14.0):
-				_set_state(State.WANDER)
-		State.IDLE:
-			if state_time > 5.0:
-				_set_state(State.GRAZE)
-		State.WANDER:
-			if _arrived(1.5) or state_time > 25.0:
-				_set_state(State.IDLE if rng.randf() < 0.4 else State.GRAZE)
-
-
-func _drink_at(w: Vector3) -> void:
-	_set_state(State.DRINK)
-	_goal = w
-
-
 func _arrived(r: float) -> bool:
 	return Vector2(global_position.x - _goal.x, global_position.z - _goal.z).length() < r
 
@@ -1198,216 +923,6 @@ func _water_near() -> Vector3:
 				return world.ground_point(x, z)
 		r += 10.0
 	return Vector3.INF
-
-
-## Herd mates look up at a threat one of them noticed (defensive herds turn to face it, prey get ready to run).
-func _herd_alert(source: Node3D) -> void:
-	for a: Animal in _herd_members():
-		if a != self and a.state in [State.IDLE, State.GRAZE, State.WANDER, State.REST, State.DRINK] \
-				and a.global_position.distance_to(global_position) < 35.0:
-			a.threat = source
-			a.last_known = source.global_position if source else a.last_known
-			a.awareness = maxf(a.awareness, 0.5)
-			a._set_state(State.ALERT)
-
-
-func _think_predator(_dt: float, p: Node3D, stim: float) -> void:
-	var d := p.global_position.distance_to(global_position) if p else INF
-	var near_fire := _fire_near(p.global_position if p else global_position)
-	var may_engage := _uptime >= calm_until
-	if _fighting_other(p) and state in [State.CHASE, State.ATTACK, State.THREAT]:
-		_retarget()
-		# Fighting a person or another beast: distances and fire are measured at them, not at the player.
-		d = threat.global_position.distance_to(global_position)
-		near_fire = _fire_near(threat.global_position)
-		if _foe_down():
-			if threat is Animal and is_instance_valid(threat):
-				_carcass = threat as Animal   # the loser is eaten
-				_set_state(State.FEED)
-			else:
-				hungry = false
-				calm_until = _uptime + 90.0
-				_set_state(State.IDLE)
-			return
-		if _foe_out() and d > 6.0:
-			_won()   # it ran and no one else is on it: let it go
-			return
-	if state == State.CHASE:
-		if _faceoff_t > 0.0 and d < 2.6:
-			_faceoff_t = 0.0   # the rival came on: no more sizing up
-		_waiting = _herd_members().size() > 1 and not _may_strike()
-	match state:
-		State.PATROL, State.IDLE:
-			var rival := _find_rival() if may_engage else null
-			if rival:
-				_challenge(rival)
-				return
-			var prey := _find_prey()
-			var person := _find_person() if may_engage else null
-			var carcass := _find_carcass() if hungry else null
-			var lead := leader()
-			if hungry and prey:
-				_start_hunt(prey)
-			elif carcass:
-				_carcass = carcass
-				_set_state(State.FEED)
-			elif person:
-				threat = person
-				_set_state(State.CHASE)
-			elif may_engage and awareness > 0.4:
-				_set_state(State.SUSPICIOUS)
-			elif lead != self and global_position.distance_to(lead.global_position) > 25.0 and state == State.IDLE:
-				_goal = lead.global_position + Vector3(rng.randf_range(-6, 6), 0, rng.randf_range(-6, 6))
-				state = State.PATROL  # keep the goal: walk back to the pack
-				state_time = 0.0
-			elif state == State.PATROL and (global_position.distance_to(_goal) < 2.0 or state_time > 40.0):
-				_set_state(State.IDLE)
-			elif state == State.IDLE and state_time > rng.randf_range(4.0, 9.0) and (hungry or mind.fatigue < 0.75):
-				_set_state(State.PATROL)   # a tired, fed predator lies up instead of roaming
-		State.SUSPICIOUS:
-			if awareness > 0.65:
-				_set_state(State.INVESTIGATE)
-			elif awareness < 0.2 and state_time > 5.0:
-				_set_state(State.PATROL)
-		State.INVESTIGATE:
-			if stim > 0.35 and d < 22.0 and _wants_to_attack(p) and not near_fire:
-				threat = p
-				_pack_call(p)
-				var only_territory := not hungry and not _is_night() and health >= max_health
-				if only_territory and d > 6.0:
-					_set_state(State.THREAT)   # a bear or a cat warns an intruder before it charges
-				else:
-					_set_state(State.STALK if d > 14.0 else State.CHASE)
-			elif global_position.distance_to(last_known) < 2.5 or state_time > 18.0:
-				_set_state(State.PATROL)
-		State.STALK:
-			if threat == null or not is_instance_valid(threat) or (threat is Animal and (threat as Animal).is_dead()):
-				_set_state(State.PATROL)
-				return
-			var dt := threat.global_position.distance_to(global_position)
-			var sprint := float(def.get("pounce", 14.0))
-			if threat is Animal:
-				if dt < sprint or (threat as Animal).state in [State.ALERT, State.FLEE]:
-					_set_state(State.HUNT_PREY)
-				elif dt > 70.0 or state_time > 45.0:
-					_set_state(State.PATROL)
-			else:
-				if _fire_near(threat.global_position):
-					calm_until = _uptime + 30.0
-					_set_state(State.PATROL)
-				elif dt < sprint * 0.85 or awareness > 0.95 and dt < sprint * 1.5:
-					_set_state(State.CHASE)
-				elif dt > 50.0 or state_time > 40.0:
-					_set_state(State.PATROL)
-		State.CHASE:
-			if threat == null or not is_instance_valid(threat):
-				_set_state(State.PATROL)
-			elif (state_time > float(def.give_up) and not _locked()) or d > 45.0 or (threat == p and p and p.get("dead") == true):
-				calm_until = _uptime + 60.0
-				_set_state(State.PATROL)
-			elif near_fire and d < float(def.fire_fear):
-				calm_until = _uptime + 30.0
-				_set_state(State.FLEE)
-			elif reach_dist(threat) <= minf(combat.max_reach(), _engage_d) and _attack_cd <= 0.0 and not _waiting and _regroup_t <= 0.0 and _faceoff_t <= 0.0 and combat.ready_to_strike():
-				_set_state(State.ATTACK)
-		State.ATTACK:
-			if _windup < 0.0 and state_time > float(_attack.get("hold", 0.9)) and grip.on == null:
-				if threat is Animal and is_instance_valid(threat) and (threat as Animal).is_prey():
-					_set_state(State.HUNT_PREY)
-				else:
-					_set_state(State.CHASE if threat else State.PATROL)
-		State.HUNT_PREY:
-			if threat == null or not is_instance_valid(threat) or state_time > 35.0:
-				_set_state(State.PATROL)
-			elif threat is Animal and (threat as Animal).is_dead():
-				_carcass = threat
-				_set_state(State.FEED)
-			elif reach_dist(threat) <= minf(combat.max_reach(), _engage_d) and _attack_cd <= 0.0:
-				if _anim and _anim.has_animation("attack"):
-					if combat.ready_to_strike():
-						_set_state(State.ATTACK)   # a real move on the prey: the leap, the snap, the go at the legs
-				else:
-					_bite(threat as Animal)
-			elif awareness > 0.7 and may_engage and d < 15.0 and _wants_to_attack(p):
-				threat = p  # someone right next to the chase draws the attack
-				_set_state(State.CHASE)
-		State.FEED:
-			if _carcass == null or not is_instance_valid(_carcass) or _carcass.butchered:
-				hungry = false
-				_set_state(State.PATROL)
-			elif _uptime > _feed_until:
-				hungry = false
-				mind.eat()
-				calm_until = _uptime + 60.0
-				_set_state(State.PATROL)
-			elif p and stim > 0.15 and d < 12.0:
-				# someone comes for the kill: fire drives it off, otherwise it guards the carcass
-				if near_fire:
-					calm_until = _uptime + 30.0
-					_set_state(State.FLEE)
-				else:
-					threat = p
-					_set_state(State.CHASE if d < 5.0 else State.THREAT)
-		State.THREAT:
-			_think_threat(p, d, 5.5, 16.0, State.FEED if _carcass and is_instance_valid(_carcass) else State.PATROL)
-		State.FLEE:
-			if state_time > 14.0:
-				_set_state(State.RECOVER)
-		State.RECOVER:
-			if state_time > 10.0:
-				home = global_position
-				_set_state(State.PATROL)
-
-
-## Warning display (a growl, a stamp, the head low): charge if the intruder comes closer or stays, calm down
-## and go back to `back_to` if it backs off.
-func _think_threat(p: Node3D, d: float, close: float, leave: float, back_to: State) -> void:
-	if p == null or p.get("dead") == true:
-		_set_state(back_to)
-	elif _fire_near(p.global_position) and d < float(def.get("fire_fear", 6.0)):
-		calm_until = _uptime + 30.0
-		_set_state(State.FLEE)
-	elif d < close and state_time > 0.5:
-		threat = p
-		calm_until = 0.0
-		_set_state(State.CHASE)
-	elif d > leave and state_time > 1.0:
-		_set_state(back_to)
-	elif state_time > THREAT_TIME and d < close * 1.6:
-		threat = p
-		_set_state(State.CHASE)
-	elif state_time > THREAT_TIME * 2.5:
-		_set_state(back_to)
-
-
-func _start_hunt(prey: Animal) -> void:
-	threat = prey
-	_set_state(State.STALK)
-	_pack_call(prey)
-
-
-## Pack mates nearby join the hunt (or the fight).
-func _pack_call(target: Node3D) -> void:
-	for m: Animal in _herd_members():
-		if m == self or m.global_position.distance_to(global_position) > 80.0:
-			continue
-		if m.state in [State.PATROL, State.IDLE, State.SUSPICIOUS, State.INVESTIGATE]:
-			m.threat = target
-			m.hungry = m.hungry or target is Animal
-			m.last_known = target.global_position
-			m._set_state(State.STALK)
-
-
-## A bite on prey: real damage (it bleeds and runs), not an instant kill. A kill is the predator's.
-func _bite(prey: Animal) -> void:
-	_attack_cd = float(def.attack_cooldown) * 0.8
-	_bite_anim_t = 0.45
-	voice(&"attack", 0.8)
-	var at := prey.global_position + Vector3.UP * float(prey.def.get("height", 1.0)) * 0.6
-	prey.take_damage(float(def.damage) * 1.5 * attack_bonus, self, at)
-	attack_bonus = 1.0
-	if prey.is_dead() and prey.killed_by != &"player":
-		prey.killed_by = species
 
 
 ## A carcass worth eating within smelling distance (not another predator, not yet butchered).
@@ -1436,78 +951,6 @@ func _wants_to_attack(p: Node3D) -> bool:
 	return hungry or night or weak or intruder or health < max_health or mind.wants_revenge(_uptime)
 
 
-func _think_defensive(_dt: float, p: Node3D, stim: float) -> void:
-	var d := p.global_position.distance_to(global_position) if p else INF
-	var foe := p
-	if _fighting_other(p) and state in [State.CHASE, State.ATTACK, State.THREAT]:
-		_retarget()
-		foe = threat
-		d = threat.global_position.distance_to(global_position)
-		if _foe_down():
-			_set_state(State.RECOVER)
-			return
-		if _foe_out() and d > 6.0:
-			_won()
-			return
-	if state == State.CHASE:
-		if _faceoff_t > 0.0 and d < 2.6:
-			_faceoff_t = 0.0   # the rival came on: no more sizing up
-		_waiting = _herd_members().size() > 1 and not _may_strike()
-	var charge := float(def.get("charge_range", 8.0))
-	var may_engage := _uptime >= calm_until
-	match state:
-		State.IDLE, State.GRAZE, State.WANDER, State.REST, State.DRINK:
-			var beast := _predator_near() if may_engage and health > max_health * 0.5 else null
-			if beast and beast.global_position.distance_to(global_position) < charge * 1.3:
-				# a big herbivore does not run from a wolf or a cat: it turns on it
-				threat = beast
-				_set_state(State.THREAT)
-				_herd_alert(beast)
-			elif awareness > mind.alert_threshold(0.5 if state == State.REST else 0.35, _uptime):
-				threat = p
-				_set_state(State.ALERT)
-				_herd_alert(p)
-			else:
-				_herd_routine()
-		State.ALERT:
-			var fire := _fire_near(p.global_position if p else global_position)
-			if mind.fear > 0.85 and health < max_health * 0.5:
-				threat = p
-				_alarm_herd(p)   # badly hurt and frightened: the herd runs instead of standing its ground
-				_set_state(State.FLEE)
-			elif may_engage and mind.wants_revenge(_uptime) and d < charge * 2.0 and stim > 0.1 and not fire:
-				threat = p
-				_set_state(State.CHASE)   # it remembers who hurt it: no warning this time
-			elif may_engage and d < charge * 1.6 and stim > 0.1 and not fire:
-				threat = p
-				_set_state(State.THREAT)
-			elif awareness < 0.15 and state_time > 5.0:
-				_set_state(State.GRAZE)
-		State.THREAT:
-			_think_threat(foe, d, charge, charge * 2.2, State.ALERT)
-		State.CHASE:
-			if threat == null or not is_instance_valid(threat) or (threat == p and p and p.get("dead") == true):
-				_set_state(State.GRAZE)
-			elif (state_time > float(def.get("give_up", 10.0)) and not _locked()) or d > charge * 3.0:
-				calm_until = _uptime + 45.0
-				_set_state(State.RECOVER)
-			elif _fire_near(threat.global_position if threat and is_instance_valid(threat) else global_position) and d < float(def.get("fire_fear", 6.0)):
-				calm_until = _uptime + 30.0
-				_set_state(State.FLEE)
-			elif reach_dist(threat) <= minf(combat.max_reach(), _engage_d) and _attack_cd <= 0.0 and not _waiting and _faceoff_t <= 0.0 and combat.ready_to_strike():
-				_set_state(State.ATTACK)
-		State.ATTACK:
-			if _windup < 0.0 and state_time > float(_attack.get("hold", 1.2)):
-				_set_state(State.CHASE if threat else State.GRAZE)
-		State.FLEE:
-			if state_time > 10.0:
-				_set_state(State.RECOVER)
-		State.RECOVER:
-			if state_time > 12.0:
-				home = global_position
-				_set_state(State.GRAZE)
-
-
 func _fire_near(pos: Vector3) -> bool:
 	if world == null:
 		return false
@@ -1533,40 +976,6 @@ func _find_prey() -> Animal:
 		if score < best_d:
 			best = a
 			best_d = score
-	return best
-
-
-## A tribesperson walking up close (prey animals don't let hunters stroll in).
-func _person_close(radius: float) -> HumanNPC:
-	for n: HumanNPC in get_tree().get_nodes_in_group("npc"):
-		if not n.is_dead() and n.global_position.distance_to(global_position) < radius:
-			return n
-	return null
-
-
-## A person worth attacking: wolves and cats on a hungry day or at night go for someone alone and away from
-## the fire. Bears (territorial, not hunters) only answer people who come too close.
-func _find_person() -> HumanNPC:
-	var night: bool = world.day_night.is_night() if world else false
-	var hunts := bool(def.get("hunts", true))
-	var best: HumanNPC = null
-	var best_d := float(def.sight) * (0.6 if night else 0.45)
-	for n: HumanNPC in get_tree().get_nodes_in_group("npc"):
-		if n.is_dead():
-			continue
-		var d := n.global_position.distance_to(global_position)
-		var intruder := d < float(def.get("territory", 0.0))
-		if d >= best_d or not (intruder or (hunts and (hungry or night))) or _fire_near(n.global_position):
-			continue
-		var company := 0
-		for m: HumanNPC in get_tree().get_nodes_in_group("npc"):
-			if m != n and not m.is_dead() and m.armed and m.global_position.distance_to(n.global_position) < 8.0:
-				company += 1
-		if company >= 2 and max_health < 200.0 and not intruder:
-			continue  # a wolf won't take on an armed group
-		if _line_of_sight(n.global_position + Vector3.UP):
-			best = n
-			best_d = d
 	return best
 
 

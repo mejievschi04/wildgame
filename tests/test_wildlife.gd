@@ -82,7 +82,7 @@ func test_predator_gives_up_and_retreats() -> void:
 	wolf.threat = s.player
 	wolf._set_state(Animal.State.CHASE)
 	wolf.state_time = float(wolf.def.give_up) + 1.0
-	wolf._think_predator(0.1, s.player, 0.0)
+	wolf.brain.think_predator(0.1, s.player, 0.0)
 	check(wolf.state == Animal.State.PATROL, "wolf gives up a long chase (no permanent aggro)")
 	check(wolf.calm_until > wolf._uptime, "and stays calm for a while")
 	wolf.take_damage(wolf.max_health * 0.7, s.player)
@@ -282,13 +282,13 @@ func test_mammoth_defends_itself() -> void:
 	s.player.global_position = m.global_position + Vector3(0, 0, 6)
 	m.awareness = 1.0
 	m._set_state(Animal.State.ALERT)
-	m._think_defensive(0.1, s.player, 1.0)
+	m.brain.think_defensive(0.1, s.player, 1.0)
 	check(m.state == Animal.State.THREAT, "a mammoth first warns a player who comes too close")
 	m.state_time = Animal.THREAT_TIME + 0.1
-	m._think_defensive(0.1, s.player, 1.0)
+	m.brain.think_defensive(0.1, s.player, 1.0)
 	check(m.state == Animal.State.CHASE, "and charges if the player stays")
 	m.state_time = float(m.def.give_up) + 1.0
-	m._think_defensive(0.1, s.player, 1.0)
+	m.brain.think_defensive(0.1, s.player, 1.0)
 	check(m.state == Animal.State.RECOVER and m.calm_until > m._uptime, "then calms down (no permanent aggro)")
 	var far := _spawn(s, &"mammoth", Vector3(0, 0, -40))
 	await tree.physics_frame

@@ -109,5 +109,13 @@ against the JSON):
   presentation and persistence. A one-off split tool (tokenizer that prefixes the owner's members, checks name
   clashes) did the mechanical moves; every step was benched and tested.
 
-Next in stage 2 (same method: move a cohesive part out, bench, test):
-- `AnimalStamina` (new, stage 5 uses it) and the brain (`_think_*`) last, as it touches everything.
+- **`world/animal_stamina.gd`** (`AnimalStamina`, `Animal.stamina`): per-species pool and rates (profile group
+  "Stamina"); running, blows, dodges and holds spend it, walking and standing win it back. Tracked and shown in the
+  arena label (`st %`, `WINDED`); no effect on behaviour until stage 5.
+- **`world/animal_brain.gd`** (`AnimalBrain`, `Animal.brain`): `think` and the prey / predator / threat / defensive
+  decisions, hunting and the pack call, rivals (find, challenge, let go), herd routine, flee line, turn-taking
+  (`may_strike`). Queries other code shares (leader, herd, fire, water, prey, perception) stay on Animal.
+
+Stage 2 is done: `animal.gd` 2904 → 1137 lines (body setup, perception, damage and death, shared queries, physics
+loop, presentation, persistence). Components reach the animal through `a`; the fight and fall state stays on the
+Animal so every component reads the same truth.

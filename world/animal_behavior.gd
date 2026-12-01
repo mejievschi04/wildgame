@@ -53,7 +53,7 @@ func think(a: Animal, dt: float, p: Node3D, stim: float) -> bool:
 		if a.state in [S.RECOVER, S.GRAZE, S.IDLE, S.FLEE]:
 			a.fighting = false
 		else:
-			a._think_defensive(dt, p, stim)
+			a.brain.think_defensive(dt, p, stim)
 			return true
 	if has("sprint_limit") and _sprint_spent(a):
 		return true
