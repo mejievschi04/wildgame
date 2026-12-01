@@ -8,6 +8,8 @@ extends CanvasLayer
 ##
 ## While it is open the player is a spectator (Player.spectating: nothing perceives or hunts them), the wildlife
 ## director and raids are off, and every fighter is removed again on restart or close.
+## In the Arena scene (scenes/arena.tscn: empty flat ground, no world, full frame rate) it opens by itself on the
+## arena's centre, and F9 instead hands control to the player: you step into the fight and the fighters stay.
 
 const MATCHES := [
 	{"name": "Wolves x3 vs Bear", "a": [["wolf", 3]], "b": [["bear", 1]], "mode": "fight"},
@@ -49,13 +51,15 @@ var _flung := 0.0       # the fastest any fighter was thrown (m/s): a blow must 
 ## The current match's outcome once decided ("" while it is on): who won, how long it took, the blows.
 var result := ""
 var _was := {}
+var _last_pos := {}  # DEV trace: where each fighter was last frame
+var _empty := false  # in the Arena scene's empty world (ArenaWorld)
 
 
 func _ready() -> void:
 	layer = 50
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_label = Label.new()
-	_label.position = Vector2(16, 60)
+	_label.position = Vector2(16, 92)  # below the PerfMonitor overlay
 	_label.add_theme_font_size_override("font_size", 15)
 	_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_label.add_theme_constant_override("outline_size", 5)
@@ -75,6 +79,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if k == KEY_F9:
 		if active:
 			close()
+		elif _empty and _cam and is_instance_valid(_cam) and is_instance_valid(_session):
+			_resume()
 		else:
 			open()
 		get_viewport().set_input_as_handled()
@@ -97,14 +103,16 @@ func open() -> bool:
 	if _session == null or _session.world == null:
 		return false
 	var w := _session.world
-	_site = _find_site(w, _session.player.global_position)
+	_empty = w is ArenaWorld
+	_site = (w as ArenaWorld).center if _empty else _find_site(w, _session.player.global_position)
 	_was = {"wildlife": w.wildlife.enabled, "raids": w.raids.enabled}
 	w.wildlife.enabled = false
 	w.raids.enabled = false
 	_session.player.spectating = true
 	_session.player.set_process_unhandled_input(false)
+	_session.player.input_enabled = false  # Space / Q / E steer the camera, not the player
 	if _session.hud:
-		_session.hud.visible = false
+		_session.hud.suppressed = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_cam = Camera3D.new()
 	_cam.fov = 55.0
@@ -117,7 +125,36 @@ func open() -> bool:
 	return true
 
 
-func close() -> void:
+## Back to the spectator camera in the Arena scene, the match going on as it was.
+func _resume() -> void:
+	_session.player.spectating = true
+	_session.player.set_process_unhandled_input(false)
+	_session.player.input_enabled = false
+	if _session.hud:
+		_session.hud.suppressed = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_cam.make_current()
+	active = true
+	visible = true
+	_update_label()
+
+
+## Closes the arena. In the Arena scene (unless `full`) only the camera goes back to the player: the fighters stay
+## and you are in the fight.
+func close(full := false) -> void:
+	if _empty and not full and _cam and is_instance_valid(_cam) and _session and is_instance_valid(_session):
+		_session.player.spectating = false
+		_session.player.set_process_unhandled_input(true)
+		_session.player.input_enabled = true
+		if _session.hud:
+			_session.hud.suppressed = false
+		_session.player.camera.make_current()
+		_session.player.capture_mouse()
+		Engine.time_scale = 1.0
+		_slow = false
+		active = false
+		visible = false
+		return
 	_clear()
 	if _session and is_instance_valid(_session):
 		var w := _session.world
@@ -125,13 +162,15 @@ func close() -> void:
 		w.raids.enabled = bool(_was.get("raids", true))
 		_session.player.spectating = false
 		_session.player.set_process_unhandled_input(true)
+		_session.player.input_enabled = not _session.player.dead
 		if _session.hud:
-			_session.hud.visible = true
+			_session.hud.suppressed = false
 		_session.player.camera.make_current()
 		_session.player.capture_mouse()
-	if _cam:
+	if _cam and is_instance_valid(_cam):
 		_cam.queue_free()
-		_cam = null
+	_cam = null
+	_empty = false
 	Engine.time_scale = 1.0
 	_slow = false
 	active = false
@@ -195,14 +234,27 @@ func _judge(delta: float) -> void:
 		if is_instance_valid(n) and n is CharacterBody3D:
 			var v := Vector2((n as CharacterBody3D).velocity.x, (n as CharacterBody3D).velocity.z).length()
 			if v > 12.0 and OS.get_environment("SHOT_TRACE") != "":
-				print("FLUNG ", n.name, " ", n.get_class(), " v=", (n as CharacterBody3D).velocity, " push=", n.get("_push_v"),
-					" st=", n.get("state"), " dead=", n.call("is_dead"))
+				print("FLUNG ", n.get("species"), " pos=", n.global_position, " moved=", n.global_position.distance_to(_last_pos.get(n, n.global_position)), " v=", (n as CharacterBody3D).velocity, " push=", n.get("_push_v"),
+					" st=", n.get("state"), " dead=", n.call("is_dead"), " spd=", n.get("_speed"), " air=", n.get("_air"),
+					" tumble=", n.get("_tumble"), " grip=", n.get("_grip_on"), " held=", n.get("held_by"), " t=", snappedf(_now() - _t0, 0.01))
+			if v > 30.0 and OS.get_environment("SHOT_TRACE") != "":
+				for o in _cast:
+					if is_instance_valid(o) and o is Animal:
+						var oa := o as Animal
+						print("  CAST ", oa.species, " pos=", oa.global_position, " layer=", oa.collision_layer, " tumble=", oa._tumble,
+							" rag=", oa._ragdoll != null, " air=", oa._air, " grip=", oa._grip_on != null, " held=", oa.held_by.size(),
+							" apart=", oa._apart.size(), " excl=", oa.get_collision_exceptions().size(), " st=", Animal.State.keys()[oa.state],
+							" stag=", snappedf(oa._stagger_t, 0.01), " anim=", oa._cur_anim)
 			_flung = maxf(_flung, v)
+			_last_pos[n] = n.global_position
 			var rag = n.get("_ragdoll")
 			if rag and rag.has_method("pelvis_position"):
 				for b in rag.bones:  # a ragdoll's bones: how fast the dead were thrown (gone once it is frozen)
 					if is_instance_valid(b) and b is RigidBody3D:
 						_flung = maxf(_flung, (b as RigidBody3D).linear_velocity.length())
+						if (b as RigidBody3D).linear_velocity.length() > 25.0 and OS.get_environment("SHOT_TRACE") != "":
+							print("RAG FLUNG ", n.get("species"), " ", b.name, " v=", (b as RigidBody3D).linear_velocity,
+								" t=", snappedf(_now() - _t0, 0.01), " tumble=", n.get("_tumble"))
 	var hunt := String(MATCHES[match_i].mode) == "hunt"
 	for k in 2:
 		var side: Array[Node3D] = _side_a if k == 0 else _side_b
@@ -425,7 +477,8 @@ func _process(delta: float) -> void:
 
 
 func _update_label() -> void:
-	var t := "BEAST ARENA  (F9 close, 1-9 0 - = match, R restart, Q/E turn, wheel zoom, Space slow-mo)\n"
+	var t := "BEAST ARENA  (%s, 1-9 0 - = match, R restart, Q/E turn, wheel zoom, Space slow-mo)\n" \
+		% ("F9 step in and fight yourself, Esc menu" if _empty else "F9 close")
 	for i in MATCHES.size():
 		t += ("> " if i == match_i else "   ") + "%d  %s\n" % [i + 1, MATCHES[i].name]
 	if result != "":

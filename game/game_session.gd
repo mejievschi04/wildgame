@@ -23,7 +23,7 @@ var _opening: CanvasLayer
 
 
 func _ready() -> void:
-	world = ForestWorld.new()
+	world = _make_world()
 	world.name = "World"
 	add_child(world)
 	player = Player.new()
@@ -50,6 +50,11 @@ func _ready() -> void:
 		_guide_to_cache()
 		player.capture_mouse()
 	AutoShot.attach_if_requested(self)
+
+
+## The world this session plays in (the Beast Arena session gives an empty one).
+func _make_world() -> ForestWorld:
+	return ForestWorld.new()
 
 
 func _start_new() -> void:

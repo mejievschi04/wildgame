@@ -231,6 +231,9 @@ func _ready() -> void:
 	collision_layer = Animal.LAYER_CREATURE
 	collision_mask = 1 | 32  # 32: doorway slabs that stop soldiers and let the player through
 	floor_snap_length = 0.5
+	platform_floor_layers = 1   # only the ground carries a body (not a beast or a man it stands against)
+	platform_wall_layers = 0
+	platform_on_leave = CharacterBody3D.PLATFORM_ON_LEAVE_DO_NOTHING
 	add_to_group("npc")
 	add_to_group("interactable")
 	var cs := CollisionShape3D.new()

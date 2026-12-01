@@ -83,6 +83,7 @@ var skel: Skeleton3D
 var sim: PhysicalBoneSimulator3D
 var bones: Array[PhysicalBone3D] = []
 var _root_bone := -1  # the body's root bone (hips / pelvis)
+var unscale: RagdollUnscale = null
 
 
 ## Builds the ragdoll on `skeleton` from `spec` (HUMAN), skipping bones in `skip` (severed ones stay hidden), and
@@ -120,6 +121,18 @@ static func go_limp(skeleton: Skeleton3D, spec: Array, skip: PackedStringArray =
 		for k in range(i + 1, r.bones.size()):
 			r.bones[i].add_collision_exception_with(r.bones[k])
 	r._root_bone = skeleton.find_bone(String(spec[0][0]))
+	if absf(scale - 1.0) > 0.05:  # a scaled rig: take the simulator's scale back out of the bones (RagdollUnscale)
+		var fix := RagdollUnscale.new()
+		fix.name = "RagdollUnscale"
+		var order := r.bones.duplicate()
+		order.sort_custom(func(x: PhysicalBone3D, y: PhysicalBone3D) -> bool:
+			return skeleton.find_bone(x.bone_name) < skeleton.find_bone(y.bone_name))  # parents before children
+		for pb: PhysicalBone3D in order:
+			fix.bodies.append(pb)
+			fix.ids.append(skeleton.find_bone(pb.bone_name))
+		skeleton.add_child(fix)
+		skeleton.move_child(fix, r.sim.get_index() + 1)
+		r.unscale = fix
 	r.sim.physical_bones_start_simulation()
 	for b in r.bones:
 		b.linear_velocity = carry
@@ -186,15 +199,17 @@ static func _make_bone(sim: PhysicalBoneSimulator3D, bone: String, tip: Vector3,
 func freeze() -> void:
 	if sim == null or not is_instance_valid(sim):
 		return
-	var to_skel := skel.global_transform.affine_inverse()
 	var held := {}  # bone → skeleton-space transform where its body lies now
 	for b in bones:
 		var bi := skel.find_bone(b.bone_name)
 		if bi >= 0:
-			held[bi] = to_skel * b.global_transform * b.body_offset.affine_inverse()
+			held[bi] = RagdollUnscale.bone_pose(skel, b)  # (right for scaled rigs too)
 	sim.physical_bones_stop_simulation()
 	sim.queue_free()
 	sim = null
+	if unscale and is_instance_valid(unscale):
+		unscale.queue_free()
+	unscale = null
 	bones.clear()
 	# parents first: a bone with a body takes the body's place, the others ride on their parent with their own pose
 	var now := {}

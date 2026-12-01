@@ -30,6 +30,7 @@ const BEAST_DAMAGE := 0.7       # their blows on each other count for this much�
 const BEAST_HIT_CAP := 0.25     # …and none takes more than this share of the victim's health
 const STRIKERS := 2             # at most this many of a pack go in on one foe at once; the rest circle, waiting
 const STRIKE_TOL := 0.22        # m: a blow lands when its leading part comes this close to the body
+const STRIKE_WINDOW := 0.26     # s from the measured instant of the blow that it is live (the swing carries on)
 const DODGE_SPEED := 3.6        # m/s of the hop aside from a blow it saw coming (~0.7 m: enough to make it miss)
 
 var species: StringName
@@ -115,7 +116,7 @@ var _last_clip := ""
 var _waiting := false  # its pack already has enough teeth on the foe: it circles and waits its turn
 var _display_t := 0.0  # >0: the winner's display (roar, horn up) over a beaten rival
 ## Fight tallies, read by the Beast Arena: blows started, blows that landed, blows dodged.
-var tally := {"strikes": 0, "landed": 0, "dodged": 0}
+var tally := {"strikes": 0, "landed": 0, "dodged": 0, "grips": 0}
 ## Its species' way of fighting (data/animals.json "fight", see "fight styles" below).
 var fight: Dictionary = {}
 var _faceoff_t := 0.0  # >0: squaring up to a rival before the rush
@@ -188,6 +189,11 @@ func _ready() -> void:
 	collision_mask = 1 | 32 | LAYER_CREATURE  # 32: doorway slabs that stop creatures and let the player through; bodies block each other
 	floor_snap_length = 0.6
 	floor_max_angle = deg_to_rad(55.0)
+	# only the ground carries it: standing against another beast that moved (a body set where its ragdoll lay) must
+	# not hand it that body's speed (a bison took 390 m/s off a cat rising beside it)
+	platform_floor_layers = 1
+	platform_wall_layers = 0
+	platform_on_leave = CharacterBody3D.PLATFORM_ON_LEAVE_DO_NOTHING
 	add_to_group("animal")
 	var r := float(def.get("radius", 0.35))
 	var length := float(def.get("length", 1.3))
@@ -424,7 +430,10 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 	if _posture and health > 0.0:
 		var from := source.global_position if source else at - Vector3.FORWARD
 		_posture.hit(at - from, clampf(amount * mult / maxf(max_health * 0.2, 1.0), 0.3, 1.0))
-	if health > 0.0 and circles():
+	if _grip_on != null and (amount * mult > max_health * 0.08 or not (source is Animal or source is HumanNPC) \
+			or source == _grip_on):
+		_release_grip()   # struck hard (or bitten back by what it holds): it lets go
+	if health > 0.0 and circles() and held_by.is_empty() and _grip_on == null:
 		_backstep_t = 0.3  # springs back out of reach (after the shove, see _physics_work)
 		_windup = -1.0
 		_lunge = {}
@@ -758,6 +767,228 @@ func _challenge(rival: Animal) -> void:
 		rival._pack_call(self)
 
 
+# ---------------------------------------------------------------- the grip
+# A bite that takes hold (moves with "grip": [min s, max s]): the jaws stay locked on the spot they took, and the
+# biter hangs on — dragged and swung round with the body under it, worrying it (the clip held at the bite, the head
+# shaking) and tearing a little every half second. The two bodies stop shoving each other apart while it holds. It
+# lets go when its time is up, when it is struck hard, thrown or knocked off its feet, or the body under it falls
+# or dies. A held beast is slowed by the weight on it (a wolf on a bear's flank, a cat on a bison's neck) and does
+# not spring away: it turns on whoever holds it.
+
+const GRIP_TICK := 0.5    # s between tears
+const GRIP_TEAR := 0.22   # each tear: this × the bite's damage
+const GRIP_SHAKE := 0.05  # s either side of the bite the held clip swings through (worrying the hold)
+
+var _live_t := 0.0             # >0: its blow is live (STRIKE_WINDOW)
+var _live_on: Node3D = null
+var _live_dmg := 0.0
+var _live_hit: Array[Node3D] = []
+var _grip_on: Node3D = null
+var _grip_t := 0.0
+var _grip_spot := Vector3.ZERO  # the bite, in the frame of the body it holds
+var _grip_at := Vector3.ZERO    # where it stands, in that frame
+var _grip_yaw := 0.0            # which way it faces, against that body
+var _grip_tick := 0.0
+var _grip_age := 0.0
+## Beasts hanging on it now.
+var held_by: Array[Animal] = []
+
+
+## Takes hold of `victim` with the blow that just landed, if the move grips. false: no hold.
+func _grip(victim: Node3D) -> bool:
+	var g: Array = _attack.get("grip", [])
+	if g.size() < 2 or _grip_on != null or not is_instance_valid(victim) or victim.call("is_dead"):
+		return false
+	if victim is Animal:
+		var va := victim as Animal
+		if va._grip_on == self or va._tumble != Tumble.NONE or va._ragdoll != null or va._air > 0.05:
+			return false   # (jaws locked on each other: one holds, not both; a body in the air or down is mauled)
+	elif not (victim is HumanNPC):
+		return false
+	_grip_on = victim
+	_grip_t = rng.randf_range(float(g[0]), float(g[1]))
+	var inv := victim.global_transform.affine_inverse()
+	var jaws := strike_point()
+	var sunk := -contact_gap(jaws, victim)   # the run-in may have carried the jaws inside the body: back out to its skin
+	var stand := global_position - facing_of(self) * clampf(sunk, 0.0, 0.8)
+	_grip_spot = inv * (jaws - facing_of(self) * clampf(sunk, 0.0, 0.8))
+	_grip_at = inv * stand
+	_grip_yaw = wrapf(rotation.y - victim.rotation.y, -PI, PI)
+	_grip_tick = GRIP_TICK * 0.6
+	_grip_age = 0.0
+	add_collision_exception_with(victim)
+	victim.add_collision_exception_with(self)
+	if victim is Animal:
+		var held := victim as Animal
+		held.held_by.append(self)
+		held._backstep_t = 0.0   # held: it cannot spring away
+		held._backstep_in = -1.0
+	_backstep_in = -1.0
+	_backstep_t = 0.0
+	_combo_left = 0
+	_lunge = {}
+	_speed = 0.0
+	_push_v = Vector3.ZERO
+	tally.grips += 1
+	voice(&"growl", 1.0)
+	return true
+
+
+## Lets go (`spring`: a wolf or a cat springs back out of reach as it does).
+func _release_grip(spring := true) -> void:
+	var v := _grip_on
+	_grip_on = null
+	_grip_t = 0.0
+	if is_instance_valid(v):
+		_apart[v] = 0.0   # the bodies part when they are clear (_update_apart), not with a jolt now
+		if v is Animal:
+			(v as Animal).held_by.erase(self)
+	if _anim:
+		_anim.speed_scale = 1.0
+	_cur_anim = ""
+	if spring and not is_dead() and circles() and _stagger_t <= 0.0:
+		_backstep_t = 0.35
+		_engage_d = _pick_engage()
+
+
+## Hanging on: kept on the bite as the body under it moves and turns, worrying it and tearing. false: not holding.
+func _hold_grip(delta: float) -> bool:
+	var v := _grip_on
+	if v == null:
+		return false
+	var lost: bool = not is_instance_valid(v) or v.call("is_dead") or is_dead() or state != State.ATTACK \
+		or _stagger_t > 0.0 or _tumble != Tumble.NONE
+	if not lost and v is Animal:
+		var va := v as Animal
+		lost = va._tumble != Tumble.NONE or va._ragdoll != null or va._air > 0.05
+	_grip_t -= delta
+	if lost or _grip_t <= 0.0:
+		_release_grip()
+		return false
+	var want := v.global_transform * _grip_at
+	var to := want - global_position
+	to.y = 0.0
+	if to.length() > 2.5:   # torn loose
+		_release_grip()
+		return false
+	rotation.y = lerp_angle(rotation.y, v.rotation.y + _grip_yaw, 1.0 - exp(-14.0 * delta))
+	var vel := to / maxf(delta, 0.001)
+	if _grip_age > 0.2 and vel.length() > 10.0:
+		# the body under it wheeled or lunged harder than it can hang on: shaken off, carried on a little
+		_release_grip()
+		_push_v = vel.limit_length(4.0)
+		return false
+	vel = vel.limit_length(10.0)
+	velocity.x = vel.x
+	velocity.z = vel.z
+	_speed = 0.0
+	_push_v = Vector3.ZERO
+	move_and_slide()
+	_grip_age += delta
+	_grip_tick -= delta
+	if _grip_tick <= 0.0:
+		_grip_tick = GRIP_TICK * rng.randf_range(0.8, 1.25)
+		var spot := v.global_transform * _grip_spot
+		var dmg := float(def.damage) * float(_attack.get("damage", 1.0)) * GRIP_TEAR
+		if _posture:
+			_posture.hit(Vector3(rng.randf_range(-1.0, 1.0), 0.0, rng.randf_range(-0.3, 0.3)), 0.45)   # a wrench of the head
+		if v is Animal:
+			var va2 := v as Animal
+			if not va2.is_prey():
+				dmg = minf(dmg * BEAST_DAMAGE, va2.max_health * BEAST_HIT_CAP * 0.5)
+			va2.take_damage(dmg, self, spot)
+		elif v is HumanNPC:
+			(v as HumanNPC).take_damage(dmg, self, spot)
+	return true
+
+
+## Held in the bite: the clip stays on the instant its jaws met the body, swinging a little either side.
+func _animate_grip() -> void:
+	var clip := String(_attack.get("clip", "attack"))
+	if not _anim.has_animation(clip):
+		return
+	if _cur_anim != clip:
+		_play(clip, false)
+	var at := float(_attack.get("windup", 0.4)) + GRIP_SHAKE * sin(_grip_age * 17.0) * minf(_grip_age * 4.0, 1.0)
+	_anim.speed_scale = 0.0
+	_anim.seek(clampf(at, 0.0, _anim.get_animation(clip).length), true)
+
+
+## Bodies it stands inside of (getting up where it fell, letting go of a hold): they pass through each other until
+## they are clear, instead of the physics prising them apart in one frame (a bison jumped 3.7 m off a cat rising
+## under it). other → seconds it has been kept apart.
+var _apart: Dictionary = {}
+
+
+func _keep_apart(other: Node3D) -> void:
+	if other == self or not is_instance_valid(other) or not other is CollisionObject3D:
+		return
+	add_collision_exception_with(other)
+	(other as CollisionObject3D).add_collision_exception_with(self)
+	_apart[other] = 0.0
+
+
+## Starts keeping apart from every body its own overlaps (on getting up).
+func _unpile() -> void:
+	for group: StringName in [&"animal", &"npc"]:
+		for n: Node in get_tree().get_nodes_in_group(group):
+			if n != self and n is Node3D and not n.call("is_dead") and not _clear_of(n as Node3D):
+				_keep_apart(n as Node3D)
+
+
+func _clear_of(n: Node3D) -> bool:
+	var other_len := float((n as Animal).def.get("length", 1.2)) if n is Animal else 0.5
+	var other_r := _body_r(n)
+	var to := n.global_position - global_position
+	# (the capsules sit off the body's origin: half lengths and both radii is clear whichever way they lie)
+	return Vector2(to.x, to.z).length() > (float(def.get("length", 1.2)) + other_len) * 0.5 \
+		+ float(def.get("radius", 0.4)) + other_r + 0.1
+
+
+func _update_apart(delta: float) -> void:
+	for n: Node3D in _apart.keys():
+		_apart[n] = float(_apart[n]) + delta
+		if not is_instance_valid(n):
+			_apart.erase(n)
+		elif n == _grip_on:
+			continue
+		elif _clear_of(n):
+			remove_collision_exception_with(n)
+			(n as CollisionObject3D).remove_collision_exception_with(self)
+			_apart.erase(n)
+
+
+## Held in a bite: after a moment it wheels on the one holding it — a swat, a bite back, a hook of the horns. A blow
+## from it that lands breaks the hold (take_damage).
+func _answer_hold() -> void:
+	if held_by.is_empty() or is_prey() or is_dead() or state == State.ATTACK or _grip_on != null \
+			or _stagger_t > 0.0 or _tumble != Tumble.NONE:
+		return
+	var g: Animal = held_by[0]
+	if not is_instance_valid(g) or g._grip_on != self or g._grip_age < 0.35 or _attack_cd > 0.3:
+		return
+	threat = g
+	last_known = g.global_position
+	_faceoff_t = 0.0
+	_regroup_t = 0.0
+	_backstep_t = 0.0
+	_waiting = false
+	_set_state(State.ATTACK)
+
+
+## How much the beasts hanging on it hold it back (1: free).
+func _held_drag() -> float:
+	if held_by.is_empty():
+		return 1.0
+	var weight_on := 0.0
+	for a in held_by.duplicate():
+		if not is_instance_valid(a) or a._grip_on != self:
+			held_by.erase(a)
+			continue
+		weight_on += HitPhysics.species_mass(a.species)
+	return clampf(1.0 - 1.5 * weight_on / HitPhysics.species_mass(species), 0.25, 1.0)
+
+
 # ---------------------------------------------------------------- fight styles
 # Each species fights its own way (data/animals.json "fight" and per-move keys; docs/COMBAT.md):
 #   fight.faceoff s   rivals square up first: a display, then pacing side by side, eyes locked, before the rush
@@ -1027,6 +1258,7 @@ func _get_up() -> void:
 	_tumble = Tumble.RISING
 	_tumble_t = rise
 	collision_layer = LAYER_CREATURE
+	_unpile()
 	if _posture:
 		_posture.active = true
 
@@ -1310,6 +1542,8 @@ func die(cause: StringName) -> void:
 	if is_dead():
 		return
 	killed_by = cause
+	if _grip_on != null:
+		_release_grip(false)
 	state = State.DEAD
 	health = 0.0
 	velocity = Vector3.ZERO
@@ -1477,7 +1711,7 @@ func _physics_work(delta: float) -> void:
 	_run_t = _run_t + delta if state == State.FLEE else maxf(_run_t - delta * 0.3, 0.0)
 	if _backstep_in >= 0.0:
 		_backstep_in -= delta
-		if _backstep_in < 0.0:
+		if _backstep_in < 0.0 and held_by.is_empty():
 			_backstep_t = 0.42
 	_drive_posture()
 	_lookup_t = maxf(_lookup_t - delta, 0.0)
@@ -1493,8 +1727,12 @@ func _physics_work(delta: float) -> void:
 		_think(THINK_INTERVAL)
 		_think_t = THINK_INTERVAL
 		PerfMonitor.add_usec(&"a_think", int(Time.get_ticks_usec() - t_think))
+	_answer_hold()
+	if not _apart.is_empty():
+		_update_apart(delta)
 	_update_attack(delta)
-	_move(delta)
+	if not _hold_grip(delta):
+		_move(delta)
 	behavior.physics(self, delta)
 	_animate()
 	_leave_tracks(delta)
@@ -1841,7 +2079,7 @@ func _think_predator(_dt: float, p: Node3D, stim: float) -> void:
 			elif reach_dist(threat) <= minf(_reach(), _engage_d) and _attack_cd <= 0.0 and not _waiting and _regroup_t <= 0.0 and _faceoff_t <= 0.0 and _ready_to_strike():
 				_set_state(State.ATTACK)
 		State.ATTACK:
-			if _windup < 0.0 and state_time > float(_attack.get("hold", 0.9)):
+			if _windup < 0.0 and state_time > float(_attack.get("hold", 0.9)) and _grip_on == null:
 				if threat is Animal and is_instance_valid(threat) and (threat as Animal).is_prey():
 					_set_state(State.HUNT_PREY)
 				else:
@@ -2149,10 +2387,15 @@ func _update_attack(delta: float) -> void:
 			var aim := near_spot(threat) - global_position
 			aim.y = 0.0
 			aim = aim.normalized() if aim.length() > 0.05 else facing_of(self)
+			var side := float(spec[3]) if spec.size() > 3 else 0.0
+			if threat is Animal and side == 0.0 and facing_of(threat).dot(-aim) > 0.6:
+				# head on: it goes past the face for the neck and shoulder (two cats meeting skull to skull read as one)
+				side = rng.randf_range(18.0, 28.0) * (1.0 if rng.randf() < 0.5 else -1.0)
+				aim = aim.rotated(Vector3.UP, deg_to_rad(side))
 			var gap := contact_gap(strike_landing(String(_attack.clip), aim, 0.0, null), threat) - 0.05
 			var dist := clampf(gap, 0.0, float(spec[2]))
 			if dist > 0.05:
-				_lunge = {"start": float(spec[0]), "end": float(spec[1]), "side": float(spec[3]) if spec.size() > 3 else 0.0,
+				_lunge = {"start": float(spec[0]), "end": float(spec[1]), "side": side,
 					"speed": dist / maxf(float(spec[1]) - float(spec[0]), 0.05)}
 		_cur_anim = ""  # the same move twice in a row starts over
 		_play(String(_attack.clip), false)
@@ -2182,27 +2425,59 @@ func _update_attack(delta: float) -> void:
 					tally.landed += 1
 					p.take_hit(damage, species, float(_attack.get("bleed", def.get("bleed_chance", 0.0))), global_position, self)
 			elif (threat is HumanNPC or threat is Animal) and is_instance_valid(threat):
-				var main := threat
-				var landed := _strike_body(main, damage, reach, arc)
-				if _attack.get("sweep", false):
-					# a trunk or a slam takes everyone in its arc, not just the one it aimed at
-					for n: Node3D in _foes_around(reach + 1.5):
-						if n != main:
-							_strike_body(n, damage * 0.7, reach, arc)
-				if landed:
-					_on_landed(main)
-				else:
-					_combo_left = 0
+				# the blow is live for a moment: it lands if the teeth, a paw or the horns pass through the body while
+				# the clip carries them on (a bear's swat comes down onto a wolf after the paw's highest point)
+				_live_t = STRIKE_WINDOW
+				_live_on = threat
+				_live_dmg = damage
+				_live_hit = []
+				if circles():
+					_backstep_in = maxf(_backstep_in, STRIKE_WINDOW + 0.02)
+	if _live_t > 0.0:
+		_live_blow(delta)
+
+
+## A blow in its live moment (see STRIKE_WINDOW): each frame, does it touch the foe (and, for a sweep, anyone beside)?
+func _live_blow(delta: float) -> void:
+	_live_t -= delta
+	var last := _live_t <= 0.0
+	var main := _live_on
+	if state != State.ATTACK or _stagger_t > 0.0 or main == null or not is_instance_valid(main):
+		_live_t = 0.0
+		_combo_left = 0
+		return
+	if not main in _live_hit and _strike_body(main, _live_dmg, 0.0, 0.0, last):
+		_live_hit.append(main)
+		_on_landed(main)
+		_grip(main)
+		if not _attack.get("sweep", false):
+			_live_t = 0.0
+			return
+	if _attack.get("sweep", false):
+		# a trunk or a slam takes everyone it passes through, not just the one it aimed at
+		for n: Node3D in _foes_around(float(_attack.range) + 2.0):
+			if not n in _live_hit and _strike_body(n, _live_dmg * 0.7, 0.0, 0.0, false):
+				_live_hit.append(n)
+	if last:
+		_live_t = 0.0
+		if _live_hit.is_empty():
+			_combo_left = 0
 
 
 ## Lands this blow on `n` (a person or a beast) if the part it leads with — the teeth, the paw, the trunk, the horns,
 ## where the clip has them at this instant — touches `n`'s body. A blow that meets air does nothing. (`_reach`,
 ## `_arc`: unused, kept for callers.)
-func _strike_body(n: Node3D, damage: float, _reach: float = 0.0, _arc: float = 0.0) -> bool:
+func _strike_body(n: Node3D, damage: float, _reach: float = 0.0, _arc: float = 0.0, report := true) -> bool:
 	if not is_instance_valid(n) or n.call("is_dead"):
 		return false
-	var at := strike_point()
-	if contact_gap(at, n) > STRIKE_TOL:
+	var at := _touching(n)
+	if at == Vector3.INF:
+		at = strike_point()
+		if report and OS.get_environment("SHOT_" + "TRACE") != "":
+			var to_n := n.global_position - global_position
+			print("MISS %s %s gap=%.2f cc=%.2f ang=%.0f bone=%s at_local=%s" % [species, _attack.get("clip", ""), contact_gap(at, n),
+				Vector2(to_n.x, to_n.z).length(), rad_to_deg(facing_of(self).signed_angle_to(Vector3(to_n.x, 0, to_n.z), Vector3.UP)),
+				STRIKES.get(species, {}).get(String(_attack.get("clip", "")), {}).get("bone", "?"), global_transform.affine_inverse() * at])
 		return false
 	var to := n.global_position - global_position
 	to.y = 0.0
@@ -2210,7 +2485,7 @@ func _strike_body(n: Node3D, damage: float, _reach: float = 0.0, _arc: float = 0
 	tally.landed += 1
 	if n is HumanNPC:
 		(n as HumanNPC).take_damage(damage, self, at)
-		if is_instance_valid(n):
+		if is_instance_valid(n) and not _attack.has("grip"):
 			(n as HumanNPC).hit_impulse(_strike_momentum(), to)
 		return true
 	var other := n as Animal
@@ -2219,10 +2494,24 @@ func _strike_body(n: Node3D, damage: float, _reach: float = 0.0, _arc: float = 0
 		damage = minf(damage * BEAST_DAMAGE, other.max_health * BEAST_HIT_CAP)
 	other.take_damage(damage, self, at)
 	if is_instance_valid(other):
-		other.hit_impulse(_strike_momentum(), to)
+		if not _attack.has("grip"):   # a bite that takes hold drags the body, it does not shove it away
+			other.hit_impulse(_strike_momentum(), to)
 		if other.is_dead() and other.killed_by != &"player":
 			other.killed_by = species
 	return true
+
+
+## Where its blow touches `n` (the part the move leads with first, else any other striking part: the other paw,
+## the jaw, a hoof), INF if nothing does.
+func _touching(n: Node3D) -> Vector3:
+	var lead := strike_point()
+	if contact_gap(lead, n) <= STRIKE_TOL:
+		return lead
+	for b: String in STRIKE_PARTS:
+		var p := part_pos(b)
+		if p != Vector3.INF and contact_gap(p, n) <= STRIKE_TOL:
+			return p
+	return Vector3.INF
 
 
 ## Those fighting it within `r` m: beasts set on it, people whose foe it is.
@@ -2398,6 +2687,8 @@ func _desired() -> Dictionary:
 		speed = -float(def.walk) * 1.8
 	if _limp_t > 0.0 and speed > 0.0:
 		speed *= 0.6   # bitten in the legs
+	if not held_by.is_empty():
+		speed *= _held_drag()   # dragging the ones hanging on it (pulling back against a hold, too)
 	dir.y = 0.0
 	return behavior.desired(self, {"dir": dir.normalized() if dir.length() > 0.01 else Vector3.ZERO, "speed": speed})
 
@@ -2497,6 +2788,9 @@ func _snap_ground() -> void:
 
 func _animate() -> void:
 	if _anim == null:
+		return
+	if _grip_on != null:
+		_animate_grip()
 		return
 	if _bite_anim_t > 0.0:
 		_play("attack", false)

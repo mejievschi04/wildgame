@@ -66,6 +66,7 @@ func _build_column() -> void:
 	mp.disabled = true
 	mp.tooltip_text = Loc.t("MP_LATER")
 	rows.add_child(mp)
+	rows.add_child(_row("damage", Loc.t("MENU_ARENA"), Loc.t("MENU_ARENA_SUB"), Game.enter_arena))
 	rows.add_child(_row("credits", Loc.t("MENU_CREDITS"), "", _show_credits))
 	rows.add_child(_row("power", Loc.t("MENU_QUIT"), "", Game.quit))
 

@@ -881,7 +881,8 @@ func _process(delta: float) -> void:
 				" rag=", ("none" if _beast._ragdoll == null else ("sim " + str((_beast._ragdoll.pelvis_position() - _beast.global_position).snappedf(0.01)) if _beast._ragdoll.sim else "frozen")))
 	if scenario == "arena" and session and _n == 20:  # SHOT_MATCH=1..9: a Beast Arena match (debug/beast_arena.gd)
 		var arena := get_node("/root/BeastArena")
-		arena.open()
+		if not arena.active:  # the Arena scene (scenes/arena.tscn) opens it by itself
+			arena.open()
 		if _env("bench") != "":  # SHOT_BENCH=1,2,5: run those matches one after another, print results, quit
 			var list: Array = []
 			for s in _env("bench").split(","):
@@ -913,6 +914,52 @@ func _process(delta: float) -> void:
 			print(line)
 			b.queue_free()
 		get_tree().quit()
+	if scenario == "arena" and session and _n == 21 and _env("dist") != "":  # SHOT_DIST: arena camera distance
+		get_node("/root/BeastArena")._dist = float(_env("dist"))
+	if scenario == "arena" and session and _env("limp") != "":  # SHOT_LIMP=frame: the first beast goes limp then; traced
+		var arena3 := get_node("/root/BeastArena")
+		var first: Animal = null
+		for f: Node in arena3._cast:
+			if is_instance_valid(f) and f is Animal:
+				first = f
+				break
+		if first and _n == int(_env("limp")):
+			print("LIMP start ", first.species, " ok=", first._ragdoll_fall(Vector3(1.5, 0, 0), 3.0, 2.0))
+		if first and first._ragdoll and _n % 3 == 0:
+			var rg: Ragdoll = first._ragdoll
+			var pel := rg.pelvis_position()
+			var far := 0.0
+			var fast := 0.0
+			var line := ""
+			for bb in rg.bones:
+				far = maxf(far, bb.global_position.distance_to(pel))
+				fast = maxf(fast, bb.linear_velocity.length())
+			var sk := first._skeleton()
+			var ext := 0.0
+			for bi in sk.get_bone_count():
+				ext = maxf(ext, (sk.global_transform * sk.get_bone_global_pose(bi).origin).distance_to(pel))
+			print("LIMP f", _n, " pel=", pel - first.global_position, " far_body=%.2f fast=%.2f far_bone=%.2f" % [far, fast, ext])
+			if _n % 15 == 0:
+				var big := ""
+				for bi in sk.get_bone_count():
+					var sc := sk.get_bone_global_pose(bi).basis.get_scale()
+					var rs := sk.get_bone_global_rest(bi).basis.get_scale()
+					if sc.x > rs.x * 1.5 or sc.x < rs.x * 0.6:
+						big += " %s(%.2f/%.2f)" % [sk.get_bone_name(bi), sc.x, rs.x]
+				print("LIMP scales skel=", sk.global_transform.basis.get_scale(), " mods=", sk.get_children().map(func(c): return c.name), " off:", big)
+	if scenario == "arena" and session and _n > 20 and _env("gaps") != "" and _n % int(_env("gaps")) == 0:
+		# SHOT_GAPS=n: every n frames each beast's contact with its foe (snout gap, centre distance, shove, spring-back)
+		for f: Node in get_node("/root/BeastArena")._cast:
+			if is_instance_valid(f) and f is Animal and not (f as Animal).is_dead():
+				var an := f as Animal
+				var th := an.threat
+				var ok := th != null and is_instance_valid(th)
+				print("GAP f%d %s st=%s anim=%s wind=%.2f nose=%.2f strike=%.2f cc=%.2f push=%.2f back=%.2f stag=%.2f spd=%.2f land=%d/%d grip=%.2f held=%d" % [_n,
+					an.species, Animal.State.keys()[an.state], an._cur_anim, an._windup,
+					an.nose_gap(th) if ok else -1.0, Animal.contact_gap(an.strike_point(), th) if ok else -1.0,
+					th.global_position.distance_to(an.global_position) if ok else -1.0,
+					an._push_v.length(), an._backstep_t, an._stagger_t, an._speed, an.tally.landed, an.tally.strikes,
+					an._grip_t if an._grip_on else 0.0, an.held_by.size()])
 	if scenario == "arena" and session and _n > 20 and _n % 30 == 0 and _env("quiet") == "":
 		var arena2 := get_node("/root/BeastArena")
 		print("ARENA f", _n, " ", arena2._label.text.get_slice("\n\n", 1).replace("\n", " | "))

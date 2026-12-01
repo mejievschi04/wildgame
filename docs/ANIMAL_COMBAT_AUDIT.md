@@ -1,0 +1,79 @@
+# Animal combat — Stage 1 audit (2026-12-01)
+
+Audit of the existing wildlife and combat code against the "Advanced Animal Combat & Wildlife Interaction System"
+spec (stages 1–10). Status: **have** = works today, **part** = exists but short of the spec, **none** = missing.
+
+## Where things live today
+| Area | File(s) | Notes |
+|---|---|---|
+| Animal body, states, movement, attacks, fights | `world/animal.gd` (~2800 lines) | one class does controller, brain, combat, animation and grip; the spec's split is not there yet |
+| Needs / temperament / fear / memory | `world/animal_mind.gd` | hunger, thirst, fatigue, fear, bold/curious/aggressive, grudges, danger spots |
+| Species habits (stalk, ambush, freeze, forage, drag, ring) | `world/animal_behavior.gd` | per-species overrides of think/desired/animate |
+| Spawning, population, director | `world/wildlife.gd` | habitat, cooldowns, `enabled` |
+| Simulation LOD | `world/sim_bubble.gd` | beasts > 120 m from the player stop processing (except while hunting) |
+| Posture, flinch, head look | `world/beast_posture.gd` (SkeletonModifier3D) | procedural: head low, snarl, watch foe, hit snap |
+| Impact physics | `core/hit_physics.gd` | momentum → push by mass, stagger threshold, MAX_PUSH 7 m/s |
+| Ragdolls | `core/ragdoll.gd`, `core/ragdoll_unscale.gd`, `core/pose_hold.gd` | jointed rigs go limp when thrown/borne down and get up from the pose |
+| Species data | `data/animals.json` | stats, `fight` style, per-move `attacks` (clip, windup, lunge, pin, toss, grip …) |
+| Test arena | `scenes/arena.tscn`, `world/arena_world.gd`, `debug/beast_arena.gd` | empty flat world, 12 matches, bench, judged result |
+
+## Species and clips on the rigs
+| Species | Clips (s) | Missing for the spec |
+|---|---|---|
+| deer | alert 2.0, attack 1.1, death 1.5, graze 10.7, idle 5.3, run 0.5, walk 1.0 | hit reactions, kick/antler defence, fawn |
+| megaloceros | as deer + x/attack_antler 1.1, x/attack_hooves 1.2 | hit reactions |
+| wolf | alert, attack 0.9, attack_hamstring 0.8, attack_leap 1.2, attack_snap 0.6, death, graze, idle, run, walk | hit reactions, strafe/circle walk, shake-off, limp, pant, lie/rest |
+| lion | alert, attack 1.0, death, graze, idle, run, walk, x/attack_pounce 1.3, x/attack_swipe 1.0 | hit reactions, crouch/stalk walk, strafe |
+| smilodon | as lion + x/attack_stab 1.1 | hit reactions, crouch/stalk walk |
+| bear | alert 4.0, attack 1.7, death, graze, idle, run, walk, x/attack_bite 0.9, x/attack_slam 1.6 | **rear up on hind legs**, hit reactions, strafe |
+| rhino / bison | alert, attack 1.4, death, graze, idle 15.8, run, walk, x/attack_hook 1.1, x/attack_ram 1.0 | hit reactions; rigs have no joint hierarchy (no ragdoll) |
+| mammoth | alert, attack 1.3, attack_stomp 1.8, attack_thrust 1.2, attack_trunk 1.0, death, graze, idle, run, walk | hit reactions, calf |
+| crocodile | — | **species does not exist** (model, rig, clips, water AI) |
+
+Missing on every rig: directional hit reactions (front/left/right/rear), stagger/stumble, get-up (we play `death`
+backwards), turn-in-place, strafe/circle locomotion, limp, exhausted/panting idle, lie-down rest, drink, eat at a
+carcass, paired (attacker+victim) clips. The `x/` clips are authored in `tools/gen_animal_attacks.gd`; wolf and
+mammoth extras come from `tools/blender/rig_wolf.py` via fauna_lib.
+
+## Spec checklist
+| § | Requirement | Status | What exists / what is missing |
+|---|---|---|---|
+| 2 | 21 behaviour states | part | 23 states, but no explicit Circling/Dodging/Defending/Staggered/Injured/Retreating/Exhausted/Dying states: they are flags and timers (`_orbit`, `_dodge_t`, `_stagger_t`, `_limp_t`, `_regroup_t`, `_tumble`) |
+| 2 | Utility AI + HSM | part | flat FSM + weighted move choice (`_move_weight`); needs/fear in AnimalMind; no utility scorer for fight / threaten / flee / avoid |
+| 2 | Stamina | **none** | AnimalMind has fatigue (sleep need), no fight stamina |
+| 2 | Protect young / territory | part / none | no young animals; `territory` only a spawn radius |
+| 3 | Pre-fight behaviour | part | face-off display, pacing, head watch, snarl, threat display, outmatched rival runs (`_challenge`); no feints, no weighing of odds |
+| 4 | Attacks by position/distance | part | moves chosen by `when` (down/flank/far) and where the measured strike lands; combos, counters, dodges, pins, tosses, hamstring cripple, sweep |
+| 5 | AnimationTree / blending | part | AnimationPlayer with cross-fades, procedural posture/flinch modifiers; no AnimationTree, no BlendSpace, no root motion, no foot IK |
+| 5 | Damage only in the active contact window | **have (new)** | each attack clip is measured per species (`STRIKES`); the blow is live for 0.26 s from that instant and lands only if teeth/paw/horn/hoof touch the body |
+| 6 | Attacker/victim sync, paired animations | part (new) | **grip**: a landed bite takes hold, the biter is carried with the victim's body, worries it, tears every 0.5 s, victim slowed and answers; no paired clips |
+| 7 | Mass, inertia, impact by mass | part | `HitPhysics` push by mass, stagger, toss by mass ratio, pin by mass ratio; turn rate per species; no per-species stability/acceleration profile |
+| 7 | Ragdoll | **have (fixed today)** | lion/smilodon/bear/wolf/mammoth rigs; the bought rigs (×0.0095) rendered 100× too big while limp — fixed by `RagdollUnscale` |
+| 8 | Anatomical hitboxes, Area3D/ShapeCast | part | analytic body (trunk segment + head/neck + leg capsule, `contact_gap`) and bone-based hit regions (`BodyRegions`); no Area3D/ShapeCast, no line-of-sight check for blows |
+| 8 | No overlapping bodies | part (new) | creature capsules collide; grips and getting-up keep bodies apart until clear (`_keep_apart`) instead of a one-frame pop |
+| 9 | Species behaviour | part | per-species `fight` styles; habits in AnimalBehavior; bear never rears up (no clip), no crocodile |
+| 10 | Pack coordinator | part | max 2 strikers, leader holds the eye, others flank, `_waiting` turn-taking; no role reservation, no blocking the escape |
+| 11 | Wounds and fatigue | part | limp after hamstring, flee line by health and pack morale; no stamina, no injured locomotion |
+| 12 | Terrain / environment | part | ground alignment, slide on slopes; no foot IK, no obstacle check before special moves, no water fighting, no dust/splash |
+| 13 | Independent ecosystem | part | hunting, rival fights, feeding, herd alarm, wildlife director |
+| 14 | Performance | part | think every 0.1 s, SimBubble distance LOD; no animation LOD, no spatial partitioning (group scans every think), no pooling |
+| 15 | Modular architecture, Godot Resources | **none** | single class, JSON data |
+| 16 | Debug overlay, test arena | part | arena label (state, hp, target distance, fall state), AutoShot traces; no in-world overlay of hitboxes, roles, LOD, decision reasons |
+
+## Plan (spec §17), adapted
+1. **Audit** — this file.
+2. **Architecture** — split `animal.gd` without changing behaviour: `AnimalCombat` (attacks, live window, grip,
+   contact), `AnimalStamina`, species/attack data as `Resource`s (`AnimalSpeciesProfile`, `AnimalAttackDefinition`)
+   generated from `animals.json` so the Inspector can edit them. Each split verified by the arena bench.
+3. **Wolf vs deer** — hunt, chase, deer evasion and fatigue, grip on the haunch, drag down.
+4. **Contact and sync** — started: live window, grip, keep-apart; next: victim reaction by impact direction,
+   line-of-sight for blows, obstacle checks before leaps.
+5. **Impact, wounds, stamina** — stamina pool per species, injured locomotion, exhaustion.
+6. **Pack** — role reservation (lead, flanks, chaser, cut-off), slot positions round the prey.
+7. **Big beasts** — bear rear-up (needs a clip), mammoth charge and group defence, rhino/bison.
+8. **Ecosystem** — territory, young, reaction to other animals' sounds.
+9. **VFX/audio** — dust, splash, impact sounds by attack (the user supplies sounds).
+10. **Optimisation + soak tests** — spatial grid, animation LOD, 30-minute arena soak for leaks and FPS.
+
+Needs art (cannot be made well in code): directional hit reactions, bear rear-up, strafe/circle walks, limp,
+panting, lie-down, paired clips, a crocodile model and rig.

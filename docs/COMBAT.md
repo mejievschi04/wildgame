@@ -126,3 +126,35 @@ gore toggle, corpse dismemberment, block/parry/NPC guard, limp + blood trail.
 - Ragdolls for humans only; animals still play a death clip. Lion, smilodon, bear, bison, rhino and megaloceros have
   one attack clip each (wolf and mammoth have four): more moves need clips authored in Blender. Detached parts are rigid bodies with box colliders.
 - Animals take hit-location damage and bleed, but are not dismembered.
+
+## Beast Arena scene (`scenes/arena.tscn`, main menu → «Арена»)
+The arena on its own empty world (`world/arena_world.gd`: flat ground under a fixed midday sky; no terrain bake,
+forest, grass, water, mountains or camps), so fights run at full frame rate. It opens straight into the spectator
+camera on the arena's centre. **F9** hands control to the player (you step into the fight, the fighters stay), F9 again
+back to watching; Esc is the pause menu. No saving. AutoShot: `godot --path . scenes/arena.tscn -- --autoshot=out.png
+--shot-scenario=arena` with SHOT_MATCH / SHOT_BENCH as before.
+
+## Contact (2026-12-01) — blows that touch, bites that hold
+- **Live window**: a beast's blow is not one frame. From the measured instant of the clip (`STRIKES`) it is live for
+  `STRIKE_WINDOW` (0.26 s) and lands the first frame any striking part — the leading one, else teeth/jaw/head, a paw
+  or front hoof — touches the foe's body (`_touching`, `contact_gap`). A bear's swat used to be checked only when the
+  paw was at its highest (1.3 m, above a wolf): 0 of 5 landed; now it lands when the paw comes down on the wolf. A
+  sweep hits each body it passes through once. Nothing lands through air.
+- **Grip** (`"grip": [min s, max s]` on bite moves: wolf bite/leap/hamstring, lion and smilodon bite/pounce/stab,
+  bear bite): a bite that lands takes hold. The biter is kept on the spot it took (in the victim's frame, backed out
+  to its skin), carried and swung round with the body, the clip held at the bite with a shaking worry, tearing every
+  0.5 s (`GRIP_TEAR`). The bite drags instead of shoving (no `hit_impulse`). The held beast is slowed by the weight on
+  it (`_held_drag`), cannot spring away, and after ~0.35 s wheels on whoever holds it (`_answer_hold`); a blow from it,
+  any hard blow, a stagger, a throw, a fall or the victim wheeling faster than 10 m/s breaks the hold. Head-on lunges
+  between beasts go past the face for the neck and shoulder (18–28° aside) so two cats do not meet skull in skull.
+- **No pops**: bodies that end up inside each other (letting go of a hold, getting up where a ragdoll lay) pass
+  through each other until clear (`_keep_apart`, `_update_apart`) instead of being prised apart in one frame. Beasts
+  and people take speed only from the ground (`platform_floor_layers = 1`): a bison took 390 m/s off a cat rising
+  beside it.
+- **Ragdolls on the bought rigs** (×0.0095): the simulator read every bone back with the body offset in metres —
+  each bone ~20 m off and ×105, a limp lion filled the screen. `RagdollUnscale` (after the simulator) puts the bones
+  where their bodies are; `Ragdoll.freeze()` uses the same reading.
+- Dev traces (AutoShot arena): SHOT_GAPS=n (snout gap, shove, grip, held), SHOT_LIMP=frame (force a ragdoll),
+  SHOT_TRACE=1 (MISS lines, FLUNG with every fighter's state), SHOT_DIST (camera). Bench headless:
+  `SHOT_BENCH=1,2,…,12 godot --headless --path . scenes/arena.tscn -- --autoshot=x.png --shot-scenario=arena
+  --shot-frames=99999`.
