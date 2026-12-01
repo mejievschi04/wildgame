@@ -162,6 +162,8 @@ func desired() -> Dictionary:
 				speed = minf(speed + pace, maxf(speed, run * 1.4))   # (…but no leap is faster than its body can go)
 				if a.threat and is_instance_valid(a.threat) and a.contact_gap(a.combat.strike_point(), a.threat) <= 0.05:
 					speed = 0.0   # landed on it: no further, whatever the run-in left of the planned distance
+					if not a._halt and a._speed > 4.0:
+						DustFx.puff(a.world, a.global_position, 0.35)   # the feet planted hard at the end of the leap
 					a._halt = true
 			elif a.state == Animal.State.ATTACK and a._backstep_t <= 0.0 and a.threat and is_instance_valid(a.threat):
 				var tv := _fleeing_velocity(a.threat)

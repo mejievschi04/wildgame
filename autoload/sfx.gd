@@ -150,10 +150,11 @@ const CAPTIONS := {
 ## mammoth_stamp.wav; "any_<event>" serves every species without its own. Found at start-up, no code changes needed.
 ## Without a file nothing is heard, but the subtitle still says what the animal did (see play_animal).
 const ANIMAL_DIR := "res://assets/audio/animals"
-const ANIMAL_EVENTS := [&"howl", &"growl", &"roar", &"stamp", &"alarm", &"call", &"attack", &"hurt", &"death", &"eat"]
+const ANIMAL_EVENTS := [&"howl", &"growl", &"roar", &"stamp", &"alarm", &"call", &"attack", &"hurt", &"death", &"eat", &"bite", &"strike", &"fall", &"step"]
 ## How far each event carries (m) and how loud it is — howls and roars are heard across a valley.
 const ANIMAL_RANGE := {&"howl": 400.0, &"roar": 250.0, &"call": 90.0, &"alarm": 80.0, &"growl": 35.0, &"stamp": 45.0,
-	&"attack": 40.0, &"hurt": 50.0, &"death": 50.0, &"eat": 15.0}
+	&"attack": 40.0, &"hurt": 50.0, &"death": 50.0, &"eat": 15.0,
+	&"bite": 30.0, &"strike": 40.0, &"fall": 45.0, &"step": 35.0}
 ## Events worth a subtitle (the quiet ones aren't).
 const ANIMAL_CAPTIONED := [&"howl", &"roar", &"growl", &"stamp", &"alarm", &"call"]
 const POOL_3D := 16
@@ -284,6 +285,12 @@ func play_animal(species: StringName, event: StringName, pos: Vector3, volume_db
 	if dist > range:
 		return
 	var list: Array = animal_sounds.get("%s_%s" % [species, event], animal_sounds.get("any_%s" % event, []))
+	if list.is_empty() and IMPACT_STAND_IN.has(event):
+		# no recording yet: a stand-in from the game's own sounds, lower for a heavier animal
+		var st: Array = IMPACT_STAND_IN[event]
+		var heavy := clampf(HitPhysics.species_mass(species) / 600.0, 0.0, 1.0)
+		_play_pitched(StringName(st[0]), pos, volume_db + float(st[1]), lerpf(1.15, 0.7, heavy), range)
+		return
 	if not list.is_empty():
 		var p := _pool3d[_next3d]
 		_next3d = (_next3d + 1) % POOL_3D
@@ -297,6 +304,27 @@ func play_animal(species: StringName, event: StringName, pos: Vector3, volume_db
 	if event in ANIMAL_CAPTIONED and bool(Settings.get_value("accessibility", "subtitles")):
 		caption.emit(Loc.t("CAPTION_ANIMAL", {"animal": Loc.t("ANIMAL_%s" % String(species).to_upper()),
 			"sound": Loc.t("ANIMAL_SOUND_%s" % String(event).to_upper())}))
+
+
+## Impact events with no recording fall back to these (stream, dB): drop <species>_bite / _strike / _fall / _step
+## files into assets/audio/animals to replace them.
+const IMPACT_STAND_IN := {&"bite": [&"chop", -6.0], &"strike": [&"axe_chop", -3.0], &"fall": [&"tree_landing", -9.0],
+	&"step": [&"step_grass", -4.0]}
+
+
+func _play_pitched(name: StringName, pos: Vector3, volume_db: float, pitch: float, range: float) -> void:
+	var s: AudioStream = streams.get(name)
+	if s == null:
+		return
+	var p := _pool3d[_next3d]
+	_next3d = (_next3d + 1) % POOL_3D
+	p.stream = s
+	p.global_position = pos
+	p.volume_db = volume_db
+	p.max_distance = range
+	p.unit_size = range * 0.12
+	p.pitch_scale = pitch * (1.0 + randf_range(-0.07, 0.07))
+	p.play()
 
 
 func ui_click() -> void:

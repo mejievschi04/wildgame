@@ -21,6 +21,13 @@ Species: deer, roe, reindeer, megaloceros, horse, boar, hare, fox, wolf, lion, b
 | hurt   | when wounded                                                          | 50 m        |
 | death  | when killed                                                           | 50 m        |
 | eat    | predators feeding at a kill                                           | 15 m        |
+| bite   | teeth going in (a bite that lands, each tear while it holds on)       | 30 m        |
+| strike | a paw, horns, tusks or hooves landing on a body                       | 40 m        |
+| fall   | a body hitting the ground (thrown, borne down, bowled over)           | 45 m        |
+| step   | heavy footfalls of the big beasts at a run (mammoth, rhino, bison, bear) | 35 m     |
+
+bite / strike / fall / step have stand-ins from the game's own sounds (pitched down for heavier animals) until
+recordings are dropped in.
 
 Without a recording nothing plays, but the loud events still show a subtitle when subtitles are on.
 Licensing: CC0, public domain, CC-BY (credit in docs/ASSET_CREDITS.md), bought sounds, or a short cut from the Sonniss GDC bundle. Sonniss files stay inside the game and are not shipped again as a sound library.

@@ -1170,6 +1170,13 @@ func _leave_tracks(delta: float) -> void:
 	if _step_accum >= 1.1:
 		_step_accum = 0.0
 		world.tracks.add(species, str(def.get("track", "hoof")), global_position, rotation.y)
+		var running := _speed > float(def.walk) * 1.6
+		if running and world.submersion_depth(global_position + Vector3.UP * 0.05) > 0.02:
+			DustFx.puff(world, global_position, 0.4 + HitPhysics.species_mass(species) / 3000.0)   # (a splash)
+		elif running and HitPhysics.species_mass(species) >= 500.0:
+			# the big beasts' stride: the ground takes it
+			DustFx.puff(world, global_position, 0.3 + HitPhysics.species_mass(species) / 4000.0)
+			Sfx.play_animal(species, &"step", global_position, -2.0)
 
 
 # ---------------------------------------------------------------- persistence (carcasses only)

@@ -223,3 +223,18 @@ crocodile (model, rig, clips — the species does not exist).
   the wolves give the kill up within ~4 s; "Herd hears a fight" — 4–5 of 5 deer grazing 35 m off are alarmed or run.
 The player is weighed by the existing perception (sight, smell, hearing, fire, grudges); a beast fighting another
 still turns on the player when the player hurts it (take_damage sets its threat).
+
+## Stage 9 — dust, splashes, impact sounds (2026-12-01)
+- **Impact sounds**: new animal events `bite` (teeth going in, each tear of a grip), `strike` (paw, horns, tusks or
+  hooves landing), `fall` (a body hitting the ground), `step` (the big beasts' stride at a run). Drop
+  `<species>_<event>_NN.wav` into assets/audio/animals (README updated); until then stand-ins from the game's own
+  sounds play, pitched down for heavier animals (`Sfx.IMPACT_STAND_IN`).
+- **Dust** (`world/dust_fx.gd`, `DustFx.puff`): one pool of 14 one-shot emitters per world, reused round-robin
+  (nothing created mid-fight), only within 70 m of the camera, at most 3 a frame; earth-coloured, lit, fading. On
+  falls (when the limp body reaches the ground, a collapse, a landing from a toss), feet planted at the end of a
+  leap, and under mammoths, rhinos, bison and bears at a run.
+- **Splashes**: the same call over water makes a splash (WaterFx.disturb) — animals running through water, falls in
+  it.
+- Grass already parts round animals (meadow_grass "movers").
+To check in stage 10: a limp lion lying on its side looked darker than it should on part of its body (shadow, or the
+ragdoll's bone bases).

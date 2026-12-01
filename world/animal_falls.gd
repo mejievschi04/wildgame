@@ -38,6 +38,7 @@ func ragdoll_fall(v: Vector3, down: float, spin: float) -> bool:
 		for b in a._ragdoll.bones:
 			b.linear_velocity += v
 	a._tumble = Animal.Tumble.LIMP
+	thud(0.35)   # (when the limp body reaches the ground)
 	a._tumble_t = down
 	a._stagger_t = maxf(a._stagger_t, 0.1)
 	a._pinned_t = maxf(a._pinned_t, down)
@@ -148,6 +149,7 @@ func fall(drop: float, lie: float) -> void:
 	if a._model:
 		a._model.position = Vector3.ZERO
 	a._tumble = Animal.Tumble.DOWN
+	thud(drop)
 	a._tumble_t = drop + lie
 	a._lie_for = lie
 	a._stagger_t = maxf(a._stagger_t, 0.1)
@@ -183,6 +185,7 @@ func update_tumble(delta: float) -> bool:
 			_roll(a._spin * a._spin_side * clampf(a._air_time / a._air_total, 0.0, 1.0))
 			if a._air <= 0.0 and a._air_time > 0.05:
 				_roll(0.0)
+				thud(0.0)
 				a._tumble = Animal.Tumble.DOWN
 				a._tumble_t = 0.2 + a._lie_for   # the clip settles just after it hits the ground
 				a._pinned_t = maxf(a._pinned_t, a._tumble_t)
@@ -218,3 +221,19 @@ func _roll(angle: float) -> void:
 	var mid := Vector3.UP * float(a.def.get("height", 1.0)) * 0.5
 	a._model.basis = r.scaled(s)
 	a._model.position = mid - r * mid
+
+
+## The body hits the ground in `delay` s: a puff of dust (a splash in water) and the thump, both by its weight.
+func thud(delay: float) -> void:
+	if not a.is_inside_tree():
+		return
+	if delay > 0.0:
+		a.get_tree().create_timer(delay).timeout.connect(func() -> void:
+			if is_instance_valid(a):
+				thud(0.0))
+		return
+	var at := a._ragdoll.pelvis_position() if a._ragdoll else a.global_position
+	if a.world:
+		at.y = a.world.height_at(at.x, at.z)
+	DustFx.puff(a.world, at, 0.6 + HitPhysics.species_mass(a.species) / 1500.0)
+	Sfx.play_animal(a.species, &"fall", at)

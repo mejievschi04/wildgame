@@ -133,6 +133,7 @@ func hold(delta: float) -> bool:
 
 func _tear(v: Node3D) -> void:
 	var spot := v.global_transform * _spot
+	Sfx.play_animal(a.species, &"bite", spot, -4.0)
 	var dmg := float(a.def.get("damage", 10.0)) * float(a._attack.get("damage", 1.0)) * TEAR
 	if a._posture:
 		a._posture.hit(Vector3(a.rng.randf_range(-1.0, 1.0), 0.0, a.rng.randf_range(-0.3, 0.3)), 0.45)   # a wrench of the head

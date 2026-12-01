@@ -387,6 +387,10 @@ func strike_body(n: Node3D, damage: float, _reach: float = 0.0, _arc: float = 0.
 	to.y = 0.0
 	to = to.normalized() if to.length() > 0.01 else AnimalAnatomy.facing_of(a)
 	a.tally.landed += 1
+	# teeth go in, or a paw, horns or hooves land: the sound where it lands
+	var lead := String(AnimalAnatomy.STRIKES.get(a.species, {}).get(String(a._attack.get("clip", "")), {}).get("bone", ""))
+	var bite := a.is_predator() and lead in ["snout4", "snout", "jaw", "head"]
+	Sfx.play_animal(a.species, &"bite" if bite else &"strike", at)
 	if n is HumanNPC:
 		(n as HumanNPC).take_damage(damage, a, at)
 		if is_instance_valid(n) and not a._attack.has("grip"):
