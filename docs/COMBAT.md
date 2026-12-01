@@ -194,3 +194,17 @@ its tone; dead (people) the tone fades over 1.2 s to 30 %. Measured on a forced 
   a lying lion). `Ragdoll.pose_of`: each bone is its pose at the fall turned by the body's turn since, so mirroring
   and scale stay as they were.
 - Arena matches 15 "Smilodon hunts deer", 16 "Lion hunts deer" (bench). Traces: MOUNT / BUCKED / DISMOUNT.
+
+## No swings at the air; falls that end (2026-12-01)
+- **Blows that land** (user: "nu mai vreau atacuri pe lângă"). 67 of ~200 beast blows used to miss in a 14-match
+  bench — mostly bears, mammoths and rhinos, the foe 30–180° off by the time the blow came (wolves circling).
+  Now: through its windup the attacker turns 3× faster onto its foe and steps in so the blow arrives where the foe
+  is (motion warping), and keeps stepping in through the live window (follow-through); a blow whose foe got well
+  off to one side (> ~41°), behind or out of reach before it lands is **called off** (no swing at the air — it
+  squares up again); contact tolerance 0.3 m (fur and hide). Testing each match on its own: 0–2 misses a match
+  out of 10–30 blows — the foe leaping away at the last instant.
+- **A fallen beast that rocked and could not get up** (a firm back on round capsules rolled like a log): once on the
+  ground (1 s) its bodies are damped and its tone drops to 35 %; it comes to rest and gets up.
+- **A risen bear trailing its tail and hind paws 4.7 m behind it**: getting up shifted the skeleton's root to keep
+  the lying pose in place and no clip moves the root back. Every bone now returns to how it stood before the fall
+  under the fading hold (`AnimalFalls._before`).

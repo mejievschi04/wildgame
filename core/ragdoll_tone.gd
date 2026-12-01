@@ -19,6 +19,9 @@ var ragdoll: Ragdoll
 var alive := true
 var _muscle := 1.0
 var _t := 0.0
+var _settled := false
+const SETTLE_AFTER := 1.0   # s after going limp: it is on the ground by then
+const LYING := 0.35         # × tone once it lies on the ground
 
 
 func _physics_process(delta: float) -> void:
@@ -29,6 +32,15 @@ func _physics_process(delta: float) -> void:
 		_muscle = maxf(_muscle - delta / DEAD_FADE, DEAD_FLOOR)
 	_t += delta
 	var into := smoothstep(0.0, INTO_LIE, _t)
+	if _t > SETTLE_AFTER and not _settled:
+		# down on the ground: friction and its own weight take the motion out of it (a firm back on round capsules
+		# otherwise rocked side to side like a log for seconds)
+		_settled = true
+		_muscle *= LYING   # lying still, the muscles let go most of the way (a stiff body on the ground rocked)
+		for b in r.bones:
+			if is_instance_valid(b):
+				b.linear_damp = maxf(b.linear_damp, 2.5)
+				b.angular_damp = maxf(b.angular_damp, 8.0)
 	for i in r.bones.size():
 		var pi := r.tone_parent[i]
 		var t := r.tone[i] * _muscle

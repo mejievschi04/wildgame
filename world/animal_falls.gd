@@ -8,6 +8,7 @@ extends RefCounted
 ## stagger are the entry points other code calls.
 
 var a: Animal
+var _before: Array = []   # [position, rotation] per bone, as it stood when it went limp
 
 
 func _init(owner: Animal) -> void:
@@ -30,6 +31,9 @@ func ragdoll_fall(v: Vector3, down: float, spin: float) -> bool:
 	if a._flinch_tw and a._flinch_tw.is_valid():
 		a._flinch_tw.kill()
 	if a._ragdoll == null:
+		_before.clear()   # the skeleton as it stood: bones no clip moves (the root) go back to it when it is up
+		for i in sk.get_bone_count():
+			_before.append([sk.get_bone_pose_position(i), sk.get_bone_pose_rotation(i)])
 		a._ragdoll = Ragdoll.go_limp(sk, a._rag_spec, PackedStringArray(), v, not a.is_dead(), a._anim, "death")
 		var axis := a.facing_of(a) * (1.0 if a.rng.randf() < 0.5 else -1.0)
 		for b in a._ragdoll.bones:
@@ -97,6 +101,13 @@ func get_up() -> void:
 	sk.add_child(a._hold)
 	a._hold.capture(sk)
 	a._hold.influence = 1.0
+	if _before.size() == sk.get_bone_count():
+		# under the held lying pose, every bone goes back to how it stood before the fall: the clip takes the bones it
+		# moves, and the ones it does not (the root, shifted to keep the lying body in place) come home as the hold
+		# fades — left shifted, a risen bear trailed its tail and hind paws metres behind it
+		for i in _before.size():
+			sk.set_bone_pose_position(i, _before[i][0])
+			sk.set_bone_pose_rotation(i, _before[i][1])
 	var length := a._anim.get_animation("death").length if a._anim and a._anim.has_animation("death") else 1.0
 	var rise := clampf(length / 1.6, 0.6, 1.4)
 	a.create_tween().tween_property(a._hold, "influence", 0.0, rise * 0.8).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)

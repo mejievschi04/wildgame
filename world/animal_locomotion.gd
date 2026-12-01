@@ -169,6 +169,14 @@ func desired() -> Dictionary:
 					if not a._halt and a._speed > 4.0:
 						DustFx.puff(a.world, a.global_position, 0.35)   # the feet planted hard at the end of the leap
 					a._halt = true
+			elif a.state == Animal.State.ATTACK and a._backstep_t <= 0.0 and a.threat and is_instance_valid(a.threat) \
+					and (a._windup > 0.0 or a._live_t > 0.0) and _fleeing_velocity(a.threat).length() <= 2.5:
+				# winding up on a foe that shifts, and through the blow itself: it steps in so the blow lands where the
+				# foe is (follow-through), not where it was
+				var gap := a.contact_gap(a.combat.strike_landing(String(a._attack.get("clip", "")), a.facing_of(a), 0.0, null), a.threat) \
+					if a._windup > 0.0 else a.contact_gap(a.combat.strike_point(), a.threat)
+				if gap > 0.1:
+					speed = clampf(gap / maxf(a._windup if a._windup > 0.0 else a._live_t, 0.12), 0.0, run * 1.1)
 			elif a.state == Animal.State.ATTACK and a._backstep_t <= 0.0 and a.threat and is_instance_valid(a.threat):
 				var tv := _fleeing_velocity(a.threat)
 				if tv.length() > 2.5:
@@ -205,7 +213,9 @@ func move(delta: float) -> void:
 		a._avoid_t = 0.0
 	if dir != Vector3.ZERO:
 		var target_yaw := atan2(-dir.x, -dir.z)
-		a.rotation.y = rotate_toward(a.rotation.y, target_yaw, float(a.def.turn) * delta)
+		# winding up a blow it keeps its body on the target (motion warping): a foe that steps aside is followed
+		var turn := float(a.def.turn) * (3.0 if a.state == Animal.State.ATTACK and a._windup > 0.0 else 1.0)
+		a.rotation.y = rotate_toward(a.rotation.y, target_yaw, turn * delta)
 	if absf(a._recoil_v) > 0.01:
 		a.rotation.y += a._recoil_v * delta   # twisted away from a blow
 		a._recoil_v *= exp(-10.0 * delta)

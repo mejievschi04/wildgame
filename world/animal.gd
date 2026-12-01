@@ -29,7 +29,7 @@ const LAYER_CREATURE := 16
 const BEAST_DAMAGE := 0.7       # their blows on each other count for this much…
 const BEAST_HIT_CAP := 0.25     # …and none takes more than this share of the victim's health
 const STRIKERS := 2             # at most this many of a pack go in on one foe at once; the rest circle, waiting
-const STRIKE_TOL := 0.22        # m: a blow lands when its leading part comes this close to the body
+const STRIKE_TOL := 0.3         # m: a blow lands when its leading part comes this close to the body (fur and hide)
 const STRIKE_WINDOW := 0.26     # s from the measured instant of the blow that it is live (the swing carries on)
 const DODGE_SPEED := 3.6        # m/s of the hop aside from a blow it saw coming (~0.7 m: enough to make it miss)
 

@@ -301,6 +301,15 @@ func update(delta: float) -> void:
 			(a.threat as Animal).combat.see_strike(a, a._windup, String(a._attack.clip))
 	if a._windup >= 0.0:
 		a._windup -= delta
+		if a._windup > 0.0 and a._windup < 0.32 and _out_of_reach():
+			# the foe got away (behind it, or out of reach) before the blow: it does not strike at the air — it
+			# breaks off the move and squares up again
+			a._windup = -1.0
+			a._lunge = {}
+			a._attack_cd = 0.25
+			a.tally.strikes -= 1
+			a._set_state(Animal.State.CHASE if not (a.threat is Animal and (a.threat as Animal).is_prey()) else Animal.State.HUNT_PREY)
+			return
 		if a._windup < 0.0:
 			a._attack_cd = float(a.def.get("attack_cooldown", 2.0)) * float(a._attack.get("cooldown", 1.0)) * _fatigue_cooldown()
 			if a.stamina.winded() and a.threat is Animal and not (a.threat as Animal).is_prey():
@@ -338,6 +347,25 @@ func update(delta: float) -> void:
 					a._backstep_in = maxf(a._backstep_in, Animal.STRIKE_WINDOW + 0.02)
 	if a._live_t > 0.0:
 		_live_blow(delta)
+
+
+## Its blow cannot land now: the foe is behind it, or further than the strike carries even with what is left of
+## its lunge (the player is judged by the old reach and arc).
+func _out_of_reach() -> bool:
+	var t := a.threat
+	if t == null or not is_instance_valid(t) or t == a._player():
+		return false
+	var to := t.global_position - a.global_position
+	to.y = 0.0
+	if to.length() > 0.05 and AnimalAnatomy.facing_of(a).dot(to.normalized()) < 0.75 \
+			and AnimalAnatomy.contact_gap(strike_point(), t) > Animal.STRIKE_TOL:
+		return true   # well off to one side or behind it, and not already under its teeth or horns
+	var left := 0.0
+	if not a._lunge.is_empty():
+		left = float(a._lunge.speed) * maxf(float(a._lunge.end) - maxf(a.state_time, float(a._lunge.start)), 0.0)
+	var gap := AnimalAnatomy.contact_gap(strike_landing(String(a._attack.get("clip", "")), AnimalAnatomy.facing_of(a),
+		left, t), t)
+	return gap > 1.0
 
 
 ## A blow in its live moment (see STRIKE_WINDOW): each frame, does it touch the foe (and, for a sweep, anyone beside)?

@@ -927,6 +927,16 @@ func _process(delta: float) -> void:
 				break
 		if first and _n == int(_env("limp")):
 			print("LIMP start ", first.species, " ok=", first.falls.ragdoll_fall(Vector3(1.5, 0, 0), 3.0, 2.0))
+		if first and _n % 15 == 0 and _n > int(_env("limp")):
+			var skb := first._skeleton()
+			var worst := 0.0
+			var wname := ""
+			for bi3 in skb.get_bone_count():
+				var d3 := (skb.global_transform * skb.get_bone_global_pose(bi3).origin).distance_to(first.global_position)
+				if d3 > worst:
+					worst = d3
+					wname = skb.get_bone_name(bi3)
+			print("BONES f", _n, " ", first.species, " farthest=", wname, " %.2f m" % worst, " tumble=", first._tumble, " t=", snappedf(first._tumble_t, 0.01), " rest=", first.falls.ragdoll_resting() if first._ragdoll else false, " dead=", first.is_dead())
 		if first and first._ragdoll and _n % 3 == 0:
 			var rg: Ragdoll = first._ragdoll
 			var pel := rg.pelvis_position()
