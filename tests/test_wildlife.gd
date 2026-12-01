@@ -299,12 +299,12 @@ func test_mammoth_defends_itself() -> void:
 	m.threat = s.player
 	s.player.global_position = m.global_position + Vector3(0, 0, 2.0)
 	for i in 60:
-		near[String(m._pick_attack().clip)] = true
+		near[String(m.combat.pick_attack().clip)] = true
 	check(near.size() >= 3, "a mammoth up close varies its attacks (%s)" % [near.keys()])
 	s.player.global_position = m.global_position + Vector3(0, 0, 3.5)
 	var stomped := false
 	for i in 60:
-		stomped = stomped or m._pick_attack().clip == "attack_stomp"
+		stomped = stomped or m.combat.pick_attack().clip == "attack_stomp"
 	check(not stomped, "the stomp is only drawn when the target is close enough for it")
 	await _teardown(s)
 

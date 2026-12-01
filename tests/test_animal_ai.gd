@@ -418,21 +418,21 @@ func test_wolf_attack_moves() -> void:
 	var s: GameSession = await _boot()
 	var wolf := await _held(s, &"wolf", s.player.global_position + Vector3(0, 0, -200))
 	wolf.threat = s.player
-	check(wolf._reach() > float(wolf.def.attack_range) + 1.0, "a wolf can start an attack from leaping distance")
+	check(wolf.combat.max_reach() > float(wolf.def.attack_range) + 1.0, "a wolf can start an attack from leaping distance")
 	s.player.global_position = wolf.global_position + Vector3(0, 0, 1.2)
 	var near := {}
 	for i in 80:
-		near[String(wolf._pick_attack().clip)] = true
+		near[String(wolf.combat.pick_attack().clip)] = true
 	check(near.size() >= 3, "up close it mixes its attacks (%s)" % [near.keys()])
 	s.player.global_position = wolf.global_position + Vector3(0, 0, 3.0)
 	var far := {}
 	for i in 40:
-		far[String(wolf._pick_attack().clip)] = true
+		far[String(wolf.combat.pick_attack().clip)] = true
 	check(far.keys() == ["attack_leap"], "from a few metres off it leaps (%s)" % [far.keys()])
 	var tear: Dictionary = {}
 	s.player.global_position = wolf.global_position + Vector3(0, 0, 1.2)
 	for i in 200:
-		var m := wolf._pick_attack()
+		var m := wolf.combat.pick_attack()
 		if m.clip == "attack_hamstring":
 			tear = m
 			break
@@ -440,7 +440,7 @@ func test_wolf_attack_moves() -> void:
 	# the leap carries it to just short of its target, so it lands where it jumped instead of sliding back
 	s.player.global_position = wolf.global_position + Vector3(0, 0, 3.0)
 	wolf._set_state(Animal.State.ATTACK)
-	wolf._update_attack(0.01)
+	wolf.combat.update(0.01)
 	eq(String(wolf._attack.clip), "attack_leap", "from 3 m the attack is a leap")
 	var travel := float(wolf._lunge.get("speed", 0.0)) * (float(wolf._lunge.get("end", 0.0)) - float(wolf._lunge.get("start", 0.0)))
 	check(travel > 1.8 and travel < 2.4, "the leap covers the gap and stops short of the target (%.2f m)" % travel)
@@ -457,16 +457,16 @@ func test_beast_fight_styles() -> void:
 	bear.threat = wolf
 	bear._attack = {"clip": "x/attack_slam", "damage": 1.7, "pin": 1.2}
 	var hp := wolf.health
-	check(bear._strike_body(wolf, 32.0 * 1.7, 3.0, 0.3), "the bear's slam reaches the wolf in front of it")
+	check(bear.combat.strike_body(wolf, 32.0 * 1.7, 3.0, 0.3), "the bear's slam reaches the wolf in front of it")
 	check(hp - wolf.health <= wolf.max_health * Animal.BEAST_HIT_CAP * 2.3, "one slam takes at most a quarter (%.0f)" % (hp - wolf.health))
 	# the slam pins a lighter foe: off its feet, and the bear goes straight back in
-	bear._on_landed(wolf)
+	bear.combat.on_landed(wolf)
 	bear._combo_left = 0   # (a chained combo would favour its quick follow-up instead)
 	check(wolf._pinned_t > 0.0 and wolf._stagger_t > 0.0, "the slam pins the wolf")
-	check(bear._foe_is_down(), "the bear sees its foe is down")
+	check(bear.combat.foe_is_down(), "the bear sees its foe is down")
 	var down_bite := 0
 	for i in 60:
-		if bear._pick_attack().clip == "x/attack_bite":
+		if bear.combat.pick_attack().clip == "x/attack_bite":
 			down_bite += 1
 	check(down_bite > 35, "on a pinned foe it goes for the maul bite (%d/60)" % down_bite)
 	# horns toss a much lighter body up into an arc, never to the sky
@@ -475,7 +475,7 @@ func test_beast_fight_styles() -> void:
 	rhino.rotation.y = 0.0
 	rhino.threat = wolf2
 	rhino._attack = {"clip": "x/attack_ram", "damage": 1.3, "toss": 6.0}
-	rhino._on_landed(wolf2)
+	rhino.combat.on_landed(wolf2)
 	check(wolf2._air_v > 3.0 and wolf2._air_v <= 7.0, "the ram tosses the wolf (%.1f m/s up)" % wolf2._air_v)
 	wolf2.set_physics_process(true)
 	var peak := 0.0
@@ -487,7 +487,7 @@ func test_beast_fight_styles() -> void:
 	var mam := await _held(s, &"mammoth", base + Vector3(-12, 0, 0))
 	var bison := await _held(s, &"bison", base + Vector3(-12, 0, -3.0))
 	bison._attack = {"toss": 5.0}
-	bison._on_landed(mam)
+	bison.combat.on_landed(mam)
 	eq(mam._air_v, 0.0, "nothing tosses a mammoth")
 	# a pack sends no more than two in at once
 	var pack: Array[Animal] = []

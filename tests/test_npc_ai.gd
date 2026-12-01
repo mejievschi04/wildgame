@@ -154,7 +154,7 @@ func test_wolf_bites_people_and_spears_hurt_beasts() -> void:
 	wolf._set_state(Animal.State.ATTACK)
 	var hp := n.health
 	for i in 60:
-		wolf._update_attack(1.0 / 30.0)
+		wolf.combat.update(1.0 / 30.0)
 	check(n.health < hp, "the wolf's bite hurts the hunter (%.0f → %.0f)" % [hp, n.health])
 	var deer := _beast(s, &"deer", n.global_position + n.global_transform.basis.z * 1.6)
 	n._face(deer.global_position)

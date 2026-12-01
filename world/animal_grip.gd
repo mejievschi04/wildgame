@@ -47,7 +47,7 @@ func take(victim: Node3D) -> bool:
 	on = victim
 	time_left = a.rng.randf_range(float(g[0]), float(g[1]))
 	var inv := victim.global_transform.affine_inverse()
-	var jaws := a.strike_point()
+	var jaws := a.combat.strike_point()
 	var f := Animal.facing_of(a)
 	var sunk := clampf(-Animal.contact_gap(jaws, victim), 0.0, 0.8)   # the run-in may have sunk the jaws: back to the skin
 	_spot = inv * (jaws - f * sunk)
@@ -87,7 +87,7 @@ func release(spring := true) -> void:
 	a._cur_anim = ""
 	if spring and not a.is_dead() and a.circles() and a._stagger_t <= 0.0:
 		a._backstep_t = 0.35
-		a._engage_d = a._pick_engage()
+		a._engage_d = a.combat.pick_engage()
 
 
 ## Hanging on: kept on the bite as the body under it moves and turns, worrying it and tearing. false: not holding

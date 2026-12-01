@@ -95,7 +95,12 @@ against the JSON):
 - **`world/animal_grip.gd`** (`AnimalGrip`, one per animal as `Animal.grip`): taking hold, hanging on, tearing,
   the held clip, the victim's drag and answer, keeping overlapping bodies apart.
 
+- **`world/animal_combat.gd`** (`AnimalCombat`, `Animal.combat`): move choice (`pick_attack`, `ready_to_strike`,
+  `pick_engage`, `max_reach`), the attack and its live window (`update`, `strike_body`, `touching`), what a landed
+  blow does (`on_landed`: pin, toss, cripple, combo, grip), counters, seeing a blow coming (`see_strike`), where a
+  strike lands (`strike_point`, `strike_landing`). The fight state (`_attack`, `_windup`, `_lunge`, cooldowns) stays
+  on the Animal, which movement, animation and the brain also read. `animal.gd`: 2904 → 2166 lines.
+
 Next in stage 2 (same method: move a cohesive part out, bench, test):
-- `AnimalCombat`: attack choice, live window, strikes, fight styles (pin/toss/cripple/combo/counter), dodges.
 - `AnimalLocomotion`: desired direction/speed, movement, falls and get-up.
 - `AnimalStamina` (new, stage 5 uses it) and the brain (`_think_*`) last, as it touches everything.

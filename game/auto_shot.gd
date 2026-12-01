@@ -956,7 +956,7 @@ func _process(delta: float) -> void:
 				var ok := th != null and is_instance_valid(th)
 				print("GAP f%d %s st=%s anim=%s wind=%.2f nose=%.2f strike=%.2f cc=%.2f push=%.2f back=%.2f stag=%.2f spd=%.2f land=%d/%d grip=%.2f held=%d" % [_n,
 					an.species, Animal.State.keys()[an.state], an._cur_anim, an._windup,
-					an.nose_gap(th) if ok else -1.0, Animal.contact_gap(an.strike_point(), th) if ok else -1.0,
+					an.nose_gap(th) if ok else -1.0, Animal.contact_gap(an.combat.strike_point(), th) if ok else -1.0,
 					th.global_position.distance_to(an.global_position) if ok else -1.0,
 					an._push_v.length(), an._backstep_t, an._stagger_t, an._speed, an.tally.landed, an.tally.strikes,
 					an.grip.time_left if an.grip.on else 0.0, an.grip.held_by.size()])

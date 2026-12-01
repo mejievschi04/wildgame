@@ -416,7 +416,7 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 	else:
 		_alarm_herd(source)
 		_set_state(State.FLEE)
-	_counter(source)
+	combat.counter(source)
 
 
 ## A blow's momentum `j` (N·s) along `dir`: shoves the body by its mass, and a hard shove staggers a living one
@@ -526,18 +526,6 @@ func part_pos(bone: String) -> Vector3:
 	return sk.global_transform * sk.get_bone_global_pose(bi).origin if bi >= 0 else Vector3.INF
 
 
-## Where the blow of `clip` lands if it struck now facing `f`, the move carrying it on up to `lunge` m to close the
-## gap (the snout, paw or trunk, from the clip as measured).
-func strike_landing(clip: String, f: Vector3, lunge: float, target: Node3D) -> Vector3:
-	var e: Dictionary = AnimalAnatomy.STRIKES.get(species, {}).get(clip, {})
-	var at: Vector3 = e.get("at", Vector3(0, float(def.get("height", 1.0)) * 0.6, -float(def.get("length", 1.2)) * 0.5))
-	var right := f.cross(Vector3.UP)
-	var p := global_position + right * at.x + Vector3.UP * at.y + f * (-at.z)
-	if lunge > 0.0 and target:
-		p += f * clampf(contact_gap(p, target) - 0.05, 0.0, lunge)
-	return p
-
-
 ## The tip of its snout (where its teeth, horns or trunk are).
 func nose() -> Vector3:
 	var g: Dictionary = AnimalAnatomy.BODY.get(species, {})
@@ -575,22 +563,6 @@ func reach_dist(n: Node3D) -> float:
 	return Vector2(to.x, to.z).length() + 0.3 - AnimalAnatomy.body_radius(n)
 
 
-## A blow is coming (`by` started `clip`, landing in `windup` s). A wolf or a cat that sees it would land on it may
-## spring aside just before — a short hop, not a teleport, and not again straight after.
-func see_strike(by: Animal, windup: float, clip: String = "") -> void:
-	var agile := float(fight.get("dodge", 0.0))
-	if agile <= 0.0 or is_dead() or _stagger_t > 0.0 or _dodge_in >= 0.0 or windup < 0.3 \
-			or (state == State.ATTACK and _windup >= 0.0) or _uptime < _dodge_ready:
-		return
-	if clip != "" and contact_gap(by.strike_landing(clip, facing_of(by), 0.0, self), self) > 0.4:
-		return   # it would miss anyway: no need
-	var heavier := HitPhysics.species_mass(by.species) / HitPhysics.species_mass(species)
-	if rng.randf() < agile * (0.08 + 0.17 * clampf((heavier - 0.8) / 4.0, 0.0, 1.0)):
-		_dodge_in = maxf(windup - 0.2, 0.05)
-		_dodge_from = by
-		_dodge_ready = _uptime + 3.0
-
-
 ## The rival broke and ran and nobody else is on it: it lets it go with a display (roar, horn thrown up) and
 ## settles down.
 func _won() -> void:
@@ -609,12 +581,6 @@ func _foe_down() -> bool:
 	if threat is Animal:
 		return (threat as Animal).is_dead()
 	return false
-
-
-## The weight behind a strike (N·s): the animal's own mass coming in at a lunge's speed, so a bear's swat throws a
-## wolf aside and a wolf's bite barely rocks a bear (HitPhysics turns it into a shove by the victim's mass).
-func _strike_momentum() -> float:
-	return HitPhysics.species_mass(species) * 1.6 * float(_attack.get("damage", 1.0))
 
 
 ## Another beast it will not suffer near it: a predator of another kind (wolves and a cat, a bear and wolves)
@@ -660,6 +626,8 @@ var _live_dmg := 0.0
 var _live_hit: Array[Node3D] = []
 ## Its jaws locked on a body, and the beasts hanging on it (AnimalGrip).
 var grip := AnimalGrip.new(self)
+## How it fights: moves, the blow, what a landed blow does (AnimalCombat).
+var combat := AnimalCombat.new(self)
 
 
 # ---------------------------------------------------------------- fight styles
@@ -683,84 +651,6 @@ func square_up(foe: Node3D) -> void:
 	calm_until = 0.0
 	_set_state(State.CHASE)
 	_faceoff_t = float(fight.get("faceoff", 0.0)) * rng.randf_range(0.8, 1.3) if foe is Animal else 0.0
-
-
-## How much it wants move `m` right now (its weight, bent by the situation).
-func _move_weight(m: Dictionary) -> float:
-	var w := float(m.get("weight", 1.0))
-	match String(m.get("when", "")):
-		"down":
-			w *= 6.0 if _foe_is_down() else 0.15
-		"flank":
-			w *= 3.0 if _at_flank() else 0.5
-		"far":
-			var d := reach_dist(threat) if threat and is_instance_valid(threat) else 0.0
-			w *= 3.0 if d > 3.0 else 0.4
-	if _combo_left > 0:
-		w *= 5.0 if m.get("combo", false) else 0.3
-	return w
-
-
-## Its foe is off its feet (pinned, tossed, staggered): time for the maul.
-func _foe_is_down() -> bool:
-	if threat is Animal and is_instance_valid(threat):
-		return (threat as Animal)._pinned_t > 0.0 or (threat as Animal)._air > 0.05
-	if threat is HumanNPC and is_instance_valid(threat):
-		return (threat as HumanNPC)._stagger_t > 0.3
-	return false
-
-
-## It stands at its foe's side or behind it (out of the line of its head).
-func _at_flank() -> bool:
-	if threat == null or not is_instance_valid(threat):
-		return false
-	var from := global_position - threat.global_position
-	from.y = 0.0
-	return from.length() > 0.01 and facing_of(threat).dot(from.normalized()) < 0.25
-
-
-## What a landed blow does beyond the damage: pin, toss, cripple, and whether it chains straight into the next.
-func _on_landed(victim: Node3D) -> void:
-	if not is_instance_valid(victim) or victim.call("is_dead"):
-		_combo_left = 0
-		return
-	var mine := HitPhysics.species_mass(species)
-	var theirs := HitPhysics.species_mass((victim as Animal).species) if victim is Animal else HitPhysics.HUMAN_MASS
-	var pin := float(_attack.get("pin", 0.0))
-	if pin > 0.0 and theirs < mine * 1.3 and victim.has_method("knock_down"):
-		victim.call("knock_down", pin * clampf(mine / theirs, 0.6, 1.4), self)
-		_attack_cd = minf(_attack_cd, 0.3)   # and straight onto it
-		_backstep_in = -1.0
-		_backstep_t = 0.0
-		_engage_d = minf(_engage_d, 1.6)
-	var toss := float(_attack.get("toss", 0.0))
-	if toss > 0.0 and theirs < mine * 0.6 and victim.has_method("toss"):
-		victim.call("toss", toss * clampf(1.0 - theirs / mine, 0.35, 1.0))
-	var cripple := float(_attack.get("cripple", 0.0))
-	if cripple > 0.0 and victim is Animal:
-		(victim as Animal)._limp_t = maxf((victim as Animal)._limp_t, cripple)
-	if _combo_left > 0:
-		_combo_left -= 1
-	elif rng.randf() < float(fight.get("combo", 0.0)):
-		_combo_left = int(fight.get("combo_len", 1))
-	if _combo_left > 0:
-		_attack_cd = minf(_attack_cd, 0.12)   # the next blow follows at once, no stepping back
-		_backstep_in = -1.0
-		_backstep_t = 0.0
-
-
-## A blow from `source` at its side or back: a bear or a bull may wheel round on it at once.
-func _counter(source: Node3D) -> void:
-	var p := float(fight.get("counter", 0.0))
-	if p <= 0.0 or is_dead() or source == null or not is_instance_valid(source) or source.is_in_group("player") \
-			or _stagger_t > 0.0 or state != State.CHASE or (state == State.ATTACK and _windup >= 0.0):
-		return
-	if source.global_position.distance_to(global_position) > _reach() + 0.5 or rng.randf() > p:
-		return
-	threat = source
-	_faceoff_t = 0.0
-	_attack_cd = 0.0
-	_set_state(State.ATTACK)
 
 
 ## Borne to the ground by a pounce or a slam: off its feet for `seconds` — the body goes down under physics where
@@ -1045,125 +935,6 @@ func _roll(angle: float) -> void:
 	_model.position = mid - r * mid
 
 
-## Its moves (the species' list, or its one plain attack), each complete with the defaults.
-func _moves() -> Array[Dictionary]:
-	var base := {"clip": "attack", "windup": float(def.attack_windup), "damage": 1.0,
-		"range": float(def.attack_range), "arc": 0.4}
-	var list: Array = def.get("attacks", [])
-	if list.is_empty():
-		list = [base]
-	var out: Array[Dictionary] = []
-	for m: Dictionary in list:
-		if _anim == null or _anim.has_animation(String(m.clip)):
-			out.append(base.merged(m, true))
-	return out
-
-
-## How close (reach_dist) it must be for move `m`'s blow to land: where its striking part is when the blow lands
-## (measured from the clip), plus the lunge that carries it in.
-func _move_reach(m: Dictionary) -> float:
-	var e: Dictionary = AnimalAnatomy.STRIKES.get(species, {}).get(String(m.clip), {})
-	var fwd := -float((e.at as Vector3).z) if e.has("at") else float(m.get("range", def.attack_range)) - 0.3
-	var lunge := float((m.lunge as Array)[2]) if m.has("lunge") else 0.0
-	return fwd + lunge + 0.3
-
-
-## Situation, beyond where the blow lands: what the move is for (see _move_weight), whether it beats a blow
-## already coming, the side the foe is on, the foe's size, and not the same move every time.
-func _situation(m: Dictionary) -> float:
-	var w := _move_weight(m)
-	var foe := threat as Animal
-	if foe and is_instance_valid(foe) and foe.state == State.ATTACK and foe._windup > 0.0 and foe.threat == self:
-		# it is winding up at us: a quick blow gets in first, a slow one walks into it
-		w *= 2.5 if float(m.windup) < foe._windup - 0.05 else 0.5
-	var e: Dictionary = AnimalAnatomy.STRIKES.get(species, {}).get(String(m.clip), {})
-	var side := float((e.at as Vector3).x) if e.has("at") else 0.0
-	if threat and is_instance_valid(threat):
-		var to := near_spot(threat) - global_position
-		to.y = 0.0
-		var f := facing_of(self)
-		var across := f.cross(Vector3.UP).dot(to.normalized()) if to.length() > 0.05 else 0.0   # + right, - left
-		if absf(across) > 0.45:
-			# the foe is off to one side: a hook or a swipe that way, not a bite at the air in front
-			w *= 2.5 if absf(side) > 0.15 and signf(side) == signf(across) else 0.6
-		elif absf(side) > 0.25:
-			w *= 0.6   # straight ahead: the bite or the ram, not a sideways swipe
-	if foe and is_instance_valid(foe):
-		var ratio := HitPhysics.species_mass(foe.species) / HitPhysics.species_mass(species)
-		if ratio > 2.5 and m.has("lunge") and float((m.lunge as Array)[2]) > 1.5:
-			w *= 0.4   # no leaping onto a mammoth's back: it goes for the legs and the flanks
-	if String(m.clip) == _last_clip:
-		w *= 0.5
-	return w
-
-
-## The move to strike with now, if one fits: each move's blow is placed where it would land (aimed at the foe's
-## nearest part, the lunge closing what it can), and only those that would meet the body are taken, drawn by their
-## situation. Empty when none would reach.
-func _choose_move() -> Dictionary:
-	if threat == null or not is_instance_valid(threat):
-		return {}
-	var aim := near_spot(threat) - global_position
-	aim.y = 0.0
-	aim = aim.normalized() if aim.length() > 0.05 else facing_of(self)
-	var pool: Array[Dictionary] = []
-	var scores: Array[float] = []
-	var total := 0.0
-	for m in _moves():
-		var lunge := float((m.lunge as Array)[2]) if m.has("lunge") else 0.0
-		var gap := contact_gap(strike_landing(String(m.clip), aim, lunge, threat), threat)
-		var fit := 1.0
-		if gap > STRIKE_TOL:
-			fit = exp(-pow((gap - STRIKE_TOL) / 0.25, 2.0))
-		elif gap < -0.8:
-			fit = 0.4   # too close for it: the blow would end inside the body
-		if fit < 0.5:
-			continue
-		var s := fit * _situation(m)
-		pool.append(m)
-		scores.append(s)
-		total += s
-	if pool.is_empty():
-		return {}
-	var pick := rng.randf() * total
-	for i in pool.size():
-		pick -= scores[i]
-		if pick <= 0.0:
-			return pool[i]
-	return pool[-1]
-
-
-## Plans its next move by the situation and returns the distance (reach_dist) to close to for it, so a wolf
-## sometimes leaps from out of reach, sometimes slips in close to snap or go for the legs.
-func _pick_engage() -> float:
-	var pool := _moves()
-	var total := 0.0
-	for m in pool:
-		total += _situation(m)
-	var pick := rng.randf() * total
-	for m in pool:
-		pick -= _situation(m)
-		if pick <= 0.0:
-			return _move_reach(m) - 0.15
-	return _move_reach(pool[-1]) - 0.15 if not pool.is_empty() else float(def.attack_range)
-
-
-## In reach and a move fits: it picks it and goes in. If none fits yet it closes a little more.
-func _ready_to_strike() -> bool:
-	_queued = _choose_move()
-	if _queued.is_empty():
-		_engage_d = maxf(_engage_d - 0.25, 0.5)
-		return false
-	return true
-
-
-## The live position of the part its current blow leads with (the clip's teeth, paw, trunk or horns).
-func strike_point() -> Vector3:
-	var e: Dictionary = AnimalAnatomy.STRIKES.get(species, {}).get(String(_attack.get("clip", "")), {})
-	var p := part_pos(String(e.get("bone", "")))
-	return p if p != Vector3.INF else nose()
-
-
 ## Wolves and cats fight by darting in and out; the heavy beasts (bear, bison, rhino, mammoth) stand their ground.
 func circles() -> bool:
 	return is_predator() and HitPhysics.species_mass(species) < 300.0
@@ -1403,7 +1174,7 @@ func _physics_work(delta: float) -> void:
 	grip.answer()
 	if not grip.apart.is_empty():
 		grip.update_apart(delta)
-	_update_attack(delta)
+	combat.update(delta)
 	if not grip.hold(delta):
 		_move(delta)
 	behavior.physics(self, delta)
@@ -1749,7 +1520,7 @@ func _think_predator(_dt: float, p: Node3D, stim: float) -> void:
 			elif near_fire and d < float(def.fire_fear):
 				calm_until = _uptime + 30.0
 				_set_state(State.FLEE)
-			elif reach_dist(threat) <= minf(_reach(), _engage_d) and _attack_cd <= 0.0 and not _waiting and _regroup_t <= 0.0 and _faceoff_t <= 0.0 and _ready_to_strike():
+			elif reach_dist(threat) <= minf(combat.max_reach(), _engage_d) and _attack_cd <= 0.0 and not _waiting and _regroup_t <= 0.0 and _faceoff_t <= 0.0 and combat.ready_to_strike():
 				_set_state(State.ATTACK)
 		State.ATTACK:
 			if _windup < 0.0 and state_time > float(_attack.get("hold", 0.9)) and grip.on == null:
@@ -1763,9 +1534,9 @@ func _think_predator(_dt: float, p: Node3D, stim: float) -> void:
 			elif threat is Animal and (threat as Animal).is_dead():
 				_carcass = threat
 				_set_state(State.FEED)
-			elif reach_dist(threat) <= minf(_reach(), _engage_d) and _attack_cd <= 0.0:
+			elif reach_dist(threat) <= minf(combat.max_reach(), _engage_d) and _attack_cd <= 0.0:
 				if _anim and _anim.has_animation("attack"):
-					if _ready_to_strike():
+					if combat.ready_to_strike():
 						_set_state(State.ATTACK)   # a real move on the prey: the leap, the snap, the go at the legs
 				else:
 					_bite(threat as Animal)
@@ -1935,7 +1706,7 @@ func _think_defensive(_dt: float, p: Node3D, stim: float) -> void:
 			elif _fire_near(threat.global_position if threat and is_instance_valid(threat) else global_position) and d < float(def.get("fire_fear", 6.0)):
 				calm_until = _uptime + 30.0
 				_set_state(State.FLEE)
-			elif reach_dist(threat) <= minf(_reach(), _engage_d) and _attack_cd <= 0.0 and not _waiting and _faceoff_t <= 0.0 and _ready_to_strike():
+			elif reach_dist(threat) <= minf(combat.max_reach(), _engage_d) and _attack_cd <= 0.0 and not _waiting and _faceoff_t <= 0.0 and combat.ready_to_strike():
 				_set_state(State.ATTACK)
 		State.ATTACK:
 			if _windup < 0.0 and state_time > float(_attack.get("hold", 1.2)):
@@ -2045,188 +1816,6 @@ func _alarm_herd(source: Node3D) -> void:
 
 # ---------------------------------------------------------------- attack
 
-func _update_attack(delta: float) -> void:
-	if state != State.ATTACK:
-		_windup = -1.0
-		return
-	if _windup < 0.0 and state_time < 0.05:
-		_attack = _pick_attack()
-		_windup = float(_attack.windup)
-		_lunge = {}
-		if _attack.has("lunge") and threat and is_instance_valid(threat):
-			# [start s, end s, max metres, side degrees]: it travels so that the part it strikes with (where the clip
-			# will have it when the blow lands) arrives on the body's surface — never past it, never into it
-			var spec: Array = _attack.lunge
-			var aim := near_spot(threat) - global_position
-			aim.y = 0.0
-			aim = aim.normalized() if aim.length() > 0.05 else facing_of(self)
-			var side := float(spec[3]) if spec.size() > 3 else 0.0
-			if threat is Animal and side == 0.0 and facing_of(threat).dot(-aim) > 0.6:
-				# head on: it goes past the face for the neck and shoulder (two cats meeting skull to skull read as one)
-				side = rng.randf_range(18.0, 28.0) * (1.0 if rng.randf() < 0.5 else -1.0)
-				aim = aim.rotated(Vector3.UP, deg_to_rad(side))
-			var gap := contact_gap(strike_landing(String(_attack.clip), aim, 0.0, null), threat) - 0.05
-			var dist := clampf(gap, 0.0, float(spec[2]))
-			if dist > 0.05:
-				_lunge = {"start": float(spec[0]), "end": float(spec[1]), "side": side,
-					"speed": dist / maxf(float(spec[1]) - float(spec[0]), 0.05)}
-		_cur_anim = ""  # the same move twice in a row starts over
-		_play(String(_attack.clip), false)
-		voice(&"attack", 0.8)
-		tally.strikes += 1
-		if threat is Animal and is_instance_valid(threat):
-			(threat as Animal).see_strike(self, _windup, String(_attack.clip))
-	if _windup >= 0.0:
-		_windup -= delta
-		if _windup < 0.0:
-			_attack_cd = float(def.attack_cooldown) * float(_attack.get("cooldown", 1.0))
-			if circles():
-				# bite and pull back out of reach once the clip has landed (wolves and cats never stand in the swing)
-				var clip_len := _anim.get_animation(String(_attack.clip)).length if _anim and _anim.has_animation(String(_attack.clip)) else 0.6
-				_backstep_in = clampf((clip_len - float(_attack.windup)) * 0.45, 0.08, 0.35)
-				_engage_d = _pick_engage()
-				if rng.randf() < 0.5:
-					_orbit = -_orbit  # and come round the other way next time
-			var reach := float(_attack.range) + 0.5
-			var arc := float(_attack.arc)
-			var damage := float(def.damage) * float(_attack.damage) * attack_bonus
-			attack_bonus = 1.0
-			var p := _player()
-			if p and threat == p and p.global_position.distance_to(global_position) <= reach:
-				var dir := (p.global_position - global_position).normalized()
-				if (-global_transform.basis.z).dot(dir) > arc and p.has_method("take_hit"):
-					tally.landed += 1
-					p.take_hit(damage, species, float(_attack.get("bleed", def.get("bleed_chance", 0.0))), global_position, self)
-			elif (threat is HumanNPC or threat is Animal) and is_instance_valid(threat):
-				# the blow is live for a moment: it lands if the teeth, a paw or the horns pass through the body while
-				# the clip carries them on (a bear's swat comes down onto a wolf after the paw's highest point)
-				_live_t = STRIKE_WINDOW
-				_live_on = threat
-				_live_dmg = damage
-				_live_hit = []
-				if circles():
-					_backstep_in = maxf(_backstep_in, STRIKE_WINDOW + 0.02)
-	if _live_t > 0.0:
-		_live_blow(delta)
-
-
-## A blow in its live moment (see STRIKE_WINDOW): each frame, does it touch the foe (and, for a sweep, anyone beside)?
-func _live_blow(delta: float) -> void:
-	_live_t -= delta
-	var last := _live_t <= 0.0
-	var main := _live_on
-	if state != State.ATTACK or _stagger_t > 0.0 or main == null or not is_instance_valid(main):
-		_live_t = 0.0
-		_combo_left = 0
-		return
-	if not main in _live_hit and _strike_body(main, _live_dmg, 0.0, 0.0, last):
-		_live_hit.append(main)
-		_on_landed(main)
-		grip.take(main)
-		if not _attack.get("sweep", false):
-			_live_t = 0.0
-			return
-	if _attack.get("sweep", false):
-		# a trunk or a slam takes everyone it passes through, not just the one it aimed at
-		for n: Node3D in _foes_around(float(_attack.range) + 2.0):
-			if not n in _live_hit and _strike_body(n, _live_dmg * 0.7, 0.0, 0.0, false):
-				_live_hit.append(n)
-	if last:
-		_live_t = 0.0
-		if _live_hit.is_empty():
-			_combo_left = 0
-
-
-## Lands this blow on `n` (a person or a beast) if the part it leads with — the teeth, the paw, the trunk, the horns,
-## where the clip has them at this instant — touches `n`'s body. A blow that meets air does nothing. (`_reach`,
-## `_arc`: unused, kept for callers.)
-func _strike_body(n: Node3D, damage: float, _reach: float = 0.0, _arc: float = 0.0, report := true) -> bool:
-	if not is_instance_valid(n) or n.call("is_dead"):
-		return false
-	var at := _touching(n)
-	if at == Vector3.INF:
-		at = strike_point()
-		if report and OS.get_environment("SHOT_" + "TRACE") != "":
-			var to_n := n.global_position - global_position
-			print("MISS %s %s gap=%.2f cc=%.2f ang=%.0f bone=%s at_local=%s" % [species, _attack.get("clip", ""), contact_gap(at, n),
-				Vector2(to_n.x, to_n.z).length(), rad_to_deg(facing_of(self).signed_angle_to(Vector3(to_n.x, 0, to_n.z), Vector3.UP)),
-				AnimalAnatomy.STRIKES.get(species, {}).get(String(_attack.get("clip", "")), {}).get("bone", "?"), global_transform.affine_inverse() * at])
-		return false
-	var to := n.global_position - global_position
-	to.y = 0.0
-	to = to.normalized() if to.length() > 0.01 else facing_of(self)
-	tally.landed += 1
-	if n is HumanNPC:
-		(n as HumanNPC).take_damage(damage, self, at)
-		if is_instance_valid(n) and not _attack.has("grip"):
-			(n as HumanNPC).hit_impulse(_strike_momentum(), to)
-		return true
-	var other := n as Animal
-	if not other.is_prey():
-		# beast on beast: an exchange of blows, never one swat ending it
-		damage = minf(damage * BEAST_DAMAGE, other.max_health * BEAST_HIT_CAP)
-	other.take_damage(damage, self, at)
-	if is_instance_valid(other):
-		if not _attack.has("grip"):   # a bite that takes hold drags the body, it does not shove it away
-			other.hit_impulse(_strike_momentum(), to)
-		if other.is_dead() and other.killed_by != &"player":
-			other.killed_by = species
-	return true
-
-
-## Where its blow touches `n` (the part the move leads with first, else any other striking part: the other paw,
-## the jaw, a hoof), INF if nothing does.
-func _touching(n: Node3D) -> Vector3:
-	var lead := strike_point()
-	if contact_gap(lead, n) <= STRIKE_TOL:
-		return lead
-	for b: String in AnimalAnatomy.STRIKE_PARTS:
-		var p := part_pos(b)
-		if p != Vector3.INF and contact_gap(p, n) <= STRIKE_TOL:
-			return p
-	return Vector3.INF
-
-
-## Those fighting it within `r` m: beasts set on it, people whose foe it is.
-func _foes_around(r: float) -> Array[Node3D]:
-	var out: Array[Node3D] = []
-	for n: Node in get_tree().get_nodes_in_group("animal"):
-		var a := n as Animal
-		if a and a != self and not a.is_dead() and a.threat == self and a.global_position.distance_to(global_position) < r:
-			out.append(a)
-	for n: Node in get_tree().get_nodes_in_group("npc"):
-		var h := n as HumanNPC
-		if h and not h.is_dead() and h.foe == self and h.global_position.distance_to(global_position) < r:
-			out.append(h)
-	return out
-
-
-## How close it has to be to start an attack: the longest reach among its moves, as measured from the clips (a wolf
-## can leap from further than it can bite).
-func _reach() -> float:
-	var r := 0.0
-	for m in _moves():
-		r = maxf(r, _move_reach(m))
-	return r if r > 0.0 else float(def.attack_range)
-
-
-## The move it strikes with: the one it chose because it fits where the foe is now (_ready_to_strike), else the
-## best fit there is. Moves in data/animals.json "attacks": {clip, windup (seconds to the blow), damage (× damage),
-## arc, weight, cooldown (× attack_cooldown), bleed, lunge [start, end, max m, side deg] (carries it in, up to the
-## body), hold (seconds before it may break off), when/combo/pin/toss/cripple/sweep (fight styles)}. Where each one
-## reaches is measured from its clip (AnimalAnatomy.STRIKES), not written by hand.
-func _pick_attack() -> Dictionary:
-	var m := _queued
-	_queued = {}
-	if m.is_empty():
-		m = _choose_move()
-	if m.is_empty():
-		var all := _moves()
-		m = all[rng.randi() % all.size()] if not all.is_empty() else {"clip": "attack", "windup": float(def.attack_windup),
-			"damage": 1.0, "range": float(def.attack_range), "arc": 0.4}
-	_last_clip = String(m.clip)
-	return m
-
 
 # ---------------------------------------------------------------- locomotion
 
@@ -2291,7 +1880,7 @@ func _desired() -> Dictionary:
 				var near := near_spot(threat)
 				dir = near - global_position
 				var d := Vector2(dir.x, dir.z).length() + 0.3 - AnimalAnatomy.body_radius(threat)
-				var strike_at := minf(_reach(), _engage_d)   # (where its blows reach, as its clips have them)
+				var strike_at := minf(combat.max_reach(), _engage_d)   # (where its blows reach, as its clips have them)
 				speed = run * mind.stamina() if d > strike_at else 0.0
 				if circles() and d < strike_at + 3.0:
 					speed *= clampf((d - strike_at) / 3.0, 0.35, 1.0)  # gathers itself for the strike, no overrun
@@ -2339,7 +1928,7 @@ func _desired() -> Dictionary:
 			if threat and is_instance_valid(threat):
 				dir = threat.global_position - global_position
 				var dp := dir.length()
-				speed = run if dp > minf(_reach() * 0.8, _engage_d) else walk
+				speed = run if dp > minf(combat.max_reach() * 0.8, _engage_d) else walk
 				if dp < 12.0 and dp > 3.0:
 					speed = run * 1.1   # the final rush: a hunter closes faster than it can keep up for long
 		State.ALERT, State.SUSPICIOUS, State.ATTACK:
@@ -2352,7 +1941,7 @@ func _desired() -> Dictionary:
 					and state_time >= float(_lunge.start) and state_time <= float(_lunge.end):
 				dir = dir.rotated(Vector3.UP, deg_to_rad(float(_lunge.side)))
 				speed = float(_lunge.speed)   # the lunge or leap carries it in (it lands where it jumped)
-				if threat and is_instance_valid(threat) and contact_gap(strike_point(), threat) <= 0.05:
+				if threat and is_instance_valid(threat) and contact_gap(combat.strike_point(), threat) <= 0.05:
 					speed = 0.0   # landed on it: no further, whatever the run-in left of the planned distance
 					_halt = true
 	if _backstep_t > 0.0 and state in [State.CHASE, State.ATTACK] and threat and is_instance_valid(threat):
