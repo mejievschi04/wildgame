@@ -25,6 +25,9 @@ const MATCHES := [
 	{"name": "Mammoth vs Wolves x4", "a": [["wolf", 4]], "b": [["mammoth", 1]], "mode": "fight"},
 	{"name": "Rhino vs Wolves x3", "a": [["wolf", 3]], "b": [["rhino", 1]], "mode": "fight"},
 	{"name": "Bear vs Smilodon", "a": [["bear", 1]], "b": [["smilodon", 1]], "mode": "fight"},
+	# ecosystem (stage 8): nobody is set on anybody — the animals find each other (bench only: SHOT_BENCH=13,14)
+	{"name": "Bear takes the wolves' kill", "a": [["wolf", 3]], "b": [["bear", 1]], "mode": "kill"},
+	{"name": "Herd hears a fight", "a": [["wolf", 2]], "b": [["bear", 1]], "mode": "listen"},
 ]
 signal bench_done
 
@@ -55,6 +58,9 @@ var result := ""
 var _was := {}
 var _last_pos := {}  # DEV trace: where each fighter was last frame
 var _rocks: Node3D = null
+var _bystanders: Array[Node3D] = []
+var _alarmed := {}   # bystanders that were alarmed or ran at any time
+var _fought := true   # someone has fought (a staged kill starts quiet: no "broke off" before anyone comes)
 var _empty := false  # in the Arena scene's empty world (ArenaWorld)
 
 
@@ -234,8 +240,13 @@ func start(i: int) -> void:
 	match_i = i
 	var m: Dictionary = MATCHES[i]
 	var w := _session.world
+	var mode := String(m.mode)
 	var a := _spawn_side(m.a, _site + Vector3(-GAP * 0.5, 0, 0))
-	var b := _spawn_side(m.b, _site + Vector3(GAP * 0.5, 0, 0))
+	var b := _spawn_side(m.b, _site + Vector3(GAP * (2.0 if mode == "kill" else 0.5), 0, 0))
+	_bystanders.clear()
+	_alarmed.clear()
+	if mode == "listen":   # a herd grazing 35 m off: does it hear the fight and go?
+		_bystanders = _spawn_side([["deer", 5]], _site + Vector3(0, 0, 35))
 	for n in a:
 		_face(n, _site + Vector3(GAP, 0, 0))
 	for n in b:
@@ -244,8 +255,12 @@ func start(i: int) -> void:
 	await get_tree().process_frame
 	if match_i != i:
 		return
-	_set_on(a, b, String(m.mode))
-	_set_on(b, a, "answer" if String(m.mode) == "hunt" else String(m.mode))
+	if mode == "kill":
+		_stage_kill(a, b)
+	else:
+		_set_on(a, b, mode)
+		_set_on(b, a, "answer" if mode == "hunt" else mode)
+	_fought = mode != "kill"
 	_side_a = a
 	_side_b = b
 	_t0 = _now()
@@ -257,6 +272,24 @@ func start(i: int) -> void:
 		_hp0[n] = float(n.get("health"))
 	result = ""
 	_update_label()
+
+
+## A kill (a dead deer) with the wolves eating at it, and a hungry bear 22 m off, set on no one: it smells it.
+func _stage_kill(wolves: Array[Node3D], bears: Array[Node3D]) -> void:
+	var deer: Animal = _session.world.wildlife.spawn(&"deer", _site + Vector3(-GAP * 0.5 + 1.5, 0.3, 0))
+	_cast.append(deer)
+	deer.die(&"wolf")
+	for n in wolves:
+		var wolf := n as Animal
+		wolf.hungry = true
+		wolf._carcass = deer
+		wolf._set_state(Animal.State.FEED)
+	for n in bears:
+		var bear := n as Animal
+		bear.hungry = true
+		bear.mind.hunger = 0.9
+		bear.calm_until = 0.0
+		bear._set_state(Animal.State.PATROL)
 
 
 func _now() -> float:
@@ -319,7 +352,12 @@ func _judge(delta: float) -> void:
 			if hunt and k == 1 and is_instance_valid(n) and not n.call("is_dead"):
 				standing = true
 		_out[k] = 0.0 if standing else _out[k] + delta
-	_calm_t = _calm_t + delta if calm else 0.0
+	if not calm:
+		_fought = true
+	for n in _bystanders:
+		if is_instance_valid(n) and (n as Animal).state in [Animal.State.FLEE, Animal.State.ALERT, Animal.State.RECOVER]:
+			_alarmed[n] = true
+	_calm_t = _calm_t + delta if calm and _fought else 0.0
 	var t := _now() - _t0
 	var winner := ""
 	if hunt and _dead(_side_b) > 0:
@@ -340,6 +378,8 @@ func _judge(delta: float) -> void:
 	var who := "draw / broke off" if winner == "-" else ("A wins" if winner == "A" else "B wins")
 	result = "%s: %s in %.0f s, fastest throw %.1f m/s | A %s | B %s" % [m.name, who, t, _flung,
 		_side_summary(_side_a), _side_summary(_side_b)]
+	if not _bystanders.is_empty():
+		result += " | herd: %d of %d alarmed or fled" % [_alarmed.size(), _bystanders.size()]
 	print("ARENA RESULT ", result)
 
 

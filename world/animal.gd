@@ -886,6 +886,25 @@ func voice(event: StringName, cooldown := 4.0) -> void:
 		return
 	_voice_next[event] = _uptime + cooldown
 	Sfx.play_animal(species, event, global_position + Vector3.UP * float(def.get("height", 1.0)) * 0.8)
+	_carry(event)
+
+
+## How far a voice carries, × the listener's hearing (data "hearing", m).
+const VOICE_REACH := {&"roar": 2.0, &"hurt": 1.4, &"attack": 1.0, &"stamp": 1.0, &"growl": 0.8, &"eat": 0.45}
+
+
+## Every animal within earshot hears it (AnimalBrain.hear): a roar from 80 m, the crunch of a kill from 15.
+func _carry(event: StringName) -> void:
+	var loud := float(VOICE_REACH.get(event, 0.0))
+	if loud <= 0.0:
+		return
+	for n: Node in get_tree().get_nodes_in_group("animal"):
+		var o := n as Animal
+		if o == null or o == self or o.is_dead():
+			continue
+		var reach := float(o.def.get("hearing", 30.0)) * loud
+		if o.global_position.distance_squared_to(global_position) < reach * reach:
+			o.brain.hear(event, global_position, self)
 
 
 ## A predator that is hunting (or simply close) and that this animal notices: a stalking one only from close up,

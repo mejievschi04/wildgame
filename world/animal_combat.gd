@@ -422,9 +422,9 @@ func touching(n: Node3D) -> Vector3:
 func foes_around(r: float) -> Array[Node3D]:
 	var out: Array[Node3D] = []
 	for n: Node in a.get_tree().get_nodes_in_group("animal"):
-		var a := n as Animal
-		if a and a != a and not a.is_dead() and a.threat == a and a.global_position.distance_to(a.global_position) < r:
-			out.append(a)
+		var o := n as Animal
+		if o and o != a and not o.is_dead() and o.threat == a and o.global_position.distance_to(a.global_position) < r:
+			out.append(o)
 	for n: Node in a.get_tree().get_nodes_in_group("npc"):
 		var h := n as HumanNPC
 		if h and not h.is_dead() and h.foe == a and h.global_position.distance_to(a.global_position) < r:

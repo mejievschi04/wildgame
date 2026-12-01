@@ -206,3 +206,20 @@ crouch_stalk + sprint_limit + day_rest; bear forage + mock charges; rhino blind/
 mammoth ring; deer freeze + zigzag; megaloceros at bay.
 Needs art: bear rearing on its hind legs (no clip; a procedural lift would read as fake), deer kick clip, a
 crocodile (model, rig, clips — the species does not exist).
+
+## Stage 8 — an ecosystem without the player (2026-12-01)
+- **Voices carry** (`Animal._carry`, `AnimalBrain.hear`): a roar, growl, cry of pain, attack, stamp or the sound of
+  eating reaches every animal within its hearing × the voice's reach (roar ×2 … eating ×0.45). Prey looks up at a
+  predator's voice (or one of its own kind crying out) and bolts when it is under 18 m; a hungry predator goes to see
+  an animal in pain or one eating (a kill to take); a herd's bulls turn to a predator they hear.
+- **A fight over a kill** (`AnimalBrain._take_kill`): a predator that comes for a carcass another kind is eating
+  challenges them if its pack weighs at least 0.8× theirs, else leaves it; a pack defending a kill against a beast
+  3× its weight gives it up at once (a kill is not worth dying over).
+- **Territory** (`find_rival`): a bear, lion or smilodon (data `territory`) challenges another predator it can see
+  within 4× that radius of its home ground, not only one that walks right up to it.
+- Fixed on the way: the stage-2 brain/locomotion/combat split had loop variables named `a` shadowing the owner `a`
+  (find_rival never found a rival in the open world, herd alerts, separation, foes around a sweep, retargeting).
+- Arena (bench only, SHOT_BENCH=13,14): "Bear takes the wolves' kill" — a hungry bear 22 m off smells it, challenges,
+  the wolves give the kill up within ~4 s; "Herd hears a fight" — 4–5 of 5 deer grazing 35 m off are alarmed or run.
+The player is weighed by the existing perception (sight, smell, hearing, fire, grudges); a beast fighting another
+still turns on the player when the player hurts it (take_damage sets its threat).

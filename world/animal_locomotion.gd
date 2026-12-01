@@ -15,10 +15,10 @@ func _init(owner: Animal) -> void:
 ## Keeps a little space from herd mates (running herds don't pile into one another).
 func separation() -> Vector3:
 	var push := Vector3.ZERO
-	for a: Animal in a._herd_members():
-		if a == a:
+	for o: Animal in a._herd_members():
+		if o == a:
 			continue
-		var off := a.global_position - a.global_position
+		var off := a.global_position - o.global_position
 		off.y = 0.0
 		var d := off.length()
 		var r := float(a.def.get("radius", 0.4)) * 4.0 + 1.0
@@ -240,8 +240,8 @@ func move(delta: float) -> void:
 ## Steers around obstacles, water and the map edge using a few probes.
 func _avoid(dir: Vector3) -> Vector3:
 	var options := [0.0, 0.6, -0.6, 1.2, -1.2, 2.0, -2.0]
-	for a: float in options:
-		var cand := dir.rotated(Vector3.UP, a)
+	for ang: float in options:
+		var cand := dir.rotated(Vector3.UP, ang)
 		if _clear(cand):
 			return cand
 	return dir.rotated(Vector3.UP, PI)

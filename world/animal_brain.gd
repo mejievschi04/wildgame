@@ -40,11 +40,11 @@ func _retarget() -> void:
 				best = h
 				best_d = dh
 	for n: Node in a.get_tree().get_nodes_in_group("animal"):
-		var a := n as Animal
-		if a and a != a and not a.is_dead() and a.threat == a and a.state in [Animal.State.CHASE, Animal.State.ATTACK]:
-			var da := a.global_position.distance_to(a.global_position)
+		var o := n as Animal
+		if o and o != a and not o.is_dead() and o.threat == a and o.state in [Animal.State.CHASE, Animal.State.ATTACK]:
+			var da := o.global_position.distance_to(a.global_position)
 			if da < best_d:
-				best = a
+				best = o
 				best_d = da
 	if best and (best_d * 2.0 < cur or _foe_out()):
 		a.threat = best
@@ -58,8 +58,8 @@ func _locked() -> bool:
 	if a.threat == null or not is_instance_valid(a.threat) or a.threat.global_position.distance_to(a.global_position) > 15.0:
 		return false
 	if a.threat is Animal:
-		var a := a.threat as Animal
-		return not a.is_dead() and a.threat == a and a.state in [Animal.State.CHASE, Animal.State.ATTACK, Animal.State.THREAT]
+		var o := a.threat as Animal
+		return not o.is_dead() and o.threat == a and o.state in [Animal.State.CHASE, Animal.State.ATTACK, Animal.State.THREAT]
 	if a.threat is HumanNPC:
 		return not (a.threat as HumanNPC).is_dead() and (a.threat as HumanNPC).foe == a
 	return false
@@ -92,6 +92,8 @@ func _not_worth_it() -> bool:
 	pack_mass = maxf(pack_mass, HitPhysics.species_mass(a.species))
 	if HitPhysics.species_mass(foe.species) < pack_mass * GIVE_UP_RATIO:
 		return false
+	if a._carcass and is_instance_valid(a._carcass):
+		return true   # a kill is not worth dying over: the pack leaves it to the bear
 	var foe_fit := foe.health / maxf(foe.max_health, 1.0)
 	var own_fit := a.health / maxf(a.max_health, 1.0)
 	return (engaged > 25.0 and foe_fit > 0.6) or (own_fit < 0.5 and foe_fit > 0.5) or (engaged > 45.0 and foe_fit > 0.35)
@@ -104,6 +106,72 @@ func give_up() -> void:
 	a.grip.release()
 	a._set_state(Animal.State.FLEE)   # (a short run: FLEE ends when it is clear, then it settles)
 	engaged = 0.0
+
+
+## It heard `src` (`event`: roar, growl, hurt, attack, stamp, eat) at `at`. Prey looks up at a predator's voice
+## and bolts when it is close; a hungry predator goes to see a hurt animal or one eating (a kill to take); a herd's
+## bulls turn to a predator they hear.
+func hear(event: StringName, at: Vector3, src: Animal) -> void:
+	if a.is_dead() or src == a or a.state in [Animal.State.FLEE, Animal.State.DEAD] or a.grip.on != null:
+		return
+	var d := at.distance_to(a.global_position)
+	var calm := a.state in [Animal.State.IDLE, Animal.State.GRAZE, Animal.State.WANDER, Animal.State.REST,
+		Animal.State.DRINK, Animal.State.PATROL]
+	if a.is_prey():
+		if src.is_predator() or (event == &"hurt" and src.is_prey()):
+			a.awareness = maxf(a.awareness, 0.6)
+			a.last_known = at
+			if src.is_predator() and d < 18.0:
+				a.threat = src
+				a.mind.scare(0.4)
+				a._set_state(Animal.State.FLEE)
+			elif calm:
+				a._set_state(Animal.State.ALERT)
+	elif a.is_predator():
+		if calm and a.hungry and a.threat == null and ((event == &"hurt" and src.is_prey()) or event == &"eat") \
+				and src.species != a.species:
+			a.last_known = at
+			a._set_state(Animal.State.INVESTIGATE)   # goes to see: a hurt animal, or a kill to take
+	elif src.is_predator() and d < 30.0 and calm:
+		a.threat = src
+		a.last_known = at
+		a.awareness = maxf(a.awareness, 0.6)
+		a._set_state(Animal.State.ALERT)
+
+
+## Another kind is eating the carcass it came for: strong enough (with its pack) against them, it drives them off
+## the kill (a bear takes the wolves' deer); otherwise it leaves it to them. True: it handled it.
+func _take_kill(carcass: Animal) -> bool:
+	var owner := feeder_of(carcass)
+	if owner == null or owner.species == a.species:
+		return false
+	if pack_weight(a) >= pack_weight(owner) * 0.8:
+		challenge(owner)
+		a.voice(&"roar", 3.0)
+	else:
+		a.calm_until = a._uptime + 30.0   # not worth the fight: it goes on its way
+		a._set_state(Animal.State.PATROL)
+	return true
+
+
+## Who is eating `carcass` (the strongest of them), or null.
+func feeder_of(carcass: Animal) -> Animal:
+	var best: Animal = null
+	for n: Node in a.get_tree().get_nodes_in_group("animal"):
+		var o := n as Animal
+		if o and o != a and not o.is_dead() and o.state == Animal.State.FEED and o._carcass == carcass \
+				and (best == null or HitPhysics.species_mass(o.species) > HitPhysics.species_mass(best.species)):
+			best = o
+	return best
+
+
+## The weight of a pack (or a lone animal) together.
+static func pack_weight(o: Animal) -> float:
+	var w := 0.0
+	for m: Animal in o._herd_members():
+		if is_instance_valid(m) and not m.is_dead() and m.global_position.distance_to(o.global_position) < 25.0:
+			w += HitPhysics.species_mass(m.species)
+	return maxf(w, HitPhysics.species_mass(o.species))
 
 
 ## Its foe is beaten: down, or running from it.
@@ -160,14 +228,19 @@ func _foe_down() -> bool:
 ## (_think_defensive).
 func find_rival() -> Animal:
 	var near := float(a.def.get("rival_range", 9.0))
+	# a territorial beast (bear, lion, smilodon) will not suffer another predator it sees on its ground
+	var ground := float(a.def.get("territory", 0.0)) * 4.0
 	var best: Animal = null
-	var best_d := near
-	for a: Animal in a.get_tree().get_nodes_in_group("animal"):
-		if a == a or a.is_dead() or a.species == a.species or not a.is_predator() or a.state == Animal.State.FLEE:
+	var best_d := maxf(near, float(a.def.get("sight", 30.0)) if ground > 0.0 else near)
+	for o: Animal in a.get_tree().get_nodes_in_group("animal"):
+		if o == a or o.is_dead() or o.species == a.species or not o.is_predator() or o.state == Animal.State.FLEE:
 			continue
-		var d := a.global_position.distance_to(a.global_position)
-		if d < best_d and (d < 5.0 or a._line_of_sight(a.global_position + Vector3.UP * 0.6)):
-			best = a
+		var d := o.global_position.distance_to(a.global_position)
+		var trespass := ground > 0.0 and o.global_position.distance_to(a.home) < ground
+		if d > near and not trespass:
+			continue
+		if d < best_d and (d < 5.0 or a._line_of_sight(o.global_position + Vector3.UP * 0.6)):
+			best = o
 			best_d = d
 	return best
 
@@ -341,13 +414,13 @@ func _drink_at(w: Vector3) -> void:
 
 ## Herd mates look up at a threat one of them noticed (defensive herds turn to face it, prey get ready to run).
 func _herd_alert(source: Node3D) -> void:
-	for a: Animal in a._herd_members():
-		if a != a and a.state in [Animal.State.IDLE, Animal.State.GRAZE, Animal.State.WANDER, Animal.State.REST, Animal.State.DRINK] \
-				and a.global_position.distance_to(a.global_position) < 35.0:
-			a.threat = source
-			a.last_known = source.global_position if source else a.last_known
-			a.awareness = maxf(a.awareness, 0.5)
-			a._set_state(Animal.State.ALERT)
+	for o: Animal in a._herd_members():
+		if o != a and o.state in [Animal.State.IDLE, Animal.State.GRAZE, Animal.State.WANDER, Animal.State.REST, Animal.State.DRINK] \
+				and o.global_position.distance_to(a.global_position) < 35.0:
+			o.threat = source
+			o.last_known = source.global_position if source else o.last_known
+			o.awareness = maxf(o.awareness, 0.5)
+			o._set_state(Animal.State.ALERT)
 
 
 func think_predator(_dt: float, p: Node3D, stim: float) -> void:
@@ -390,6 +463,8 @@ func think_predator(_dt: float, p: Node3D, stim: float) -> void:
 			var lead := a.leader()
 			if a.hungry and prey:
 				start_hunt(prey)
+			elif carcass and _take_kill(carcass):
+				return
 			elif carcass:
 				a._carcass = carcass
 				a._set_state(Animal.State.FEED)
