@@ -3,33 +3,108 @@
 [ext_resource type="Script" path="res://core/animal_attack_definition.gd" id="1_2ipay"]
 [ext_resource type="Script" path="res://core/animal_species_profile.gd" id="2_cjpkb"]
 
-[sub_resource type="Resource" id="Resource_b6e2j"]
+[sub_resource type="Resource" id="Resource_down"]
 script = ExtResource("1_2ipay")
 windup = 0.4
-weight = 3.0
+weight = 3
 when = "down"
 target = "neck"
-lunge = PackedFloat64Array()
 grip = Vector2(1, 2)
 
-[sub_resource type="Resource" id="Resource_lg2s0"]
+[sub_resource type="Resource" id="Resource_swr"]
 script = ExtResource("1_2ipay")
-clip = "x/attack_swipe"
-windup = 0.42
+clip = "x/swipe_right"
+windup = 0.46
 damage = 0.8
-reach = 2.1
-arc = 0.3
-weight = 3.0
-cooldown = 0.8
-hold = 0.9
-lunge = PackedFloat64Array()
+reach = 2
+arc = 0.2
+weight = 2
+cooldown = 0.6
+hold = 0.6
 bleed = 0.8
 combo = true
 
-[sub_resource type="Resource" id="Resource_cyf2d"]
+[sub_resource type="Resource" id="Resource_swl"]
 script = ExtResource("1_2ipay")
-clip = "x/attack_pounce"
-windup = 0.72
+clip = "x/swipe_left"
+windup = 0.46
+damage = 0.8
+reach = 2
+arc = 0.2
+weight = 2
+cooldown = 0.6
+hold = 0.6
+bleed = 0.8
+combo = true
+
+[sub_resource type="Resource" id="Resource_dsw"]
+script = ExtResource("1_2ipay")
+clip = "x/double_swipe"
+windup = 0.42
+damage = 0.7
+reach = 2
+arc = 0.2
+weight = 1
+cooldown = 1.1
+hold = 1.1
+bleed = 0.8
+
+[sub_resource type="Resource" id="Resource_bf"]
+script = ExtResource("1_2ipay")
+clip = "x/bite_front"
+windup = 0.42
+damage = 1
+reach = 2
+arc = 0.4
+weight = 1.5
+cooldown = 0.9
+hold = 0.75
+bleed = 0.6
+lunge = PackedFloat64Array(0.14, 0.42, 0.6, 0)
+
+[sub_resource type="Resource" id="Resource_bl"]
+script = ExtResource("1_2ipay")
+clip = "x/bite_left"
+windup = 0.42
+damage = 0.9
+reach = 2
+arc = 0.2
+weight = 1.2
+cooldown = 0.9
+hold = 0.75
+bleed = 0.6
+lunge = PackedFloat64Array(0.14, 0.42, 0.5, 0)
+
+[sub_resource type="Resource" id="Resource_br"]
+script = ExtResource("1_2ipay")
+clip = "x/bite_right"
+windup = 0.42
+damage = 0.9
+reach = 2
+arc = 0.2
+weight = 1.2
+cooldown = 0.9
+hold = 0.75
+bleed = 0.6
+lunge = PackedFloat64Array(0.14, 0.42, 0.5, 0)
+
+[sub_resource type="Resource" id="Resource_run"]
+script = ExtResource("1_2ipay")
+clip = "x/running_attack"
+windup = 0.3
+damage = 1.2
+reach = 2.4
+arc = 0.4
+weight = 1
+cooldown = 1.2
+hold = 0.7
+bleed = 0.7
+lunge = PackedFloat64Array(0.05, 0.3, 2.0, 0)
+
+[sub_resource type="Resource" id="Resource_pnc"]
+script = ExtResource("1_2ipay")
+clip = "x/pounce_start"
+windup = 0.5
 damage = 1.5
 reach = 4.2
 arc = 0.7
@@ -39,10 +114,34 @@ target = "neck"
 mount = true
 cooldown = 1.4
 hold = 1.25
-stop = 1.0
-lunge = PackedFloat64Array(0.38, 0.72, 3.4, 0)
+lunge = PackedFloat64Array(0.5, 1.0, 5.5, 0)
 pin = 1.3
 grip = Vector2(1.2, 2.2)
+
+[sub_resource type="Resource" id="Resource_rear"]
+script = ExtResource("1_2ipay")
+clip = "x/rear_up"
+windup = 0.55
+damage = 0.9
+reach = 2
+arc = 0.4
+weight = 1
+cooldown = 1.3
+hold = 0.9
+bleed = 0.7
+
+[sub_resource type="Resource" id="Resource_grab"]
+script = ExtResource("1_2ipay")
+clip = "x/grapple_start"
+windup = 0.36
+damage = 0.6
+reach = 2
+arc = 0.4
+weight = 0.9
+target = "neck"
+cooldown = 1.3
+hold = 0.9
+lunge = PackedFloat64Array(0, 0.36, 0.8, 0)
 
 [resource]
 script = ExtResource("2_cjpkb")
@@ -81,7 +180,7 @@ attack_cooldown = 1.8
 bleed_chance = 0.7
 pounce = 10.0
 max_prey_health = 250.0
-attacks = Array[ExtResource("1_2ipay")]([SubResource("Resource_b6e2j"), SubResource("Resource_lg2s0"), SubResource("Resource_cyf2d")])
+attacks = Array[ExtResource("1_2ipay")]([SubResource("Resource_down"), SubResource("Resource_swr"), SubResource("Resource_swl"), SubResource("Resource_dsw"), SubResource("Resource_bf"), SubResource("Resource_bl"), SubResource("Resource_br"), SubResource("Resource_run"), SubResource("Resource_pnc"), SubResource("Resource_rear"), SubResource("Resource_grab")])
 stamina_regen = 9.0
 run_cost = 12.0
 strike_cost = 12.0

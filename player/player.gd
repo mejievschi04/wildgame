@@ -1099,10 +1099,6 @@ func swing(heavy: bool = false) -> void:
 	_tween_pose(tw, mv.strike, strike, Tween.TRANS_CUBIC if big else Tween.TRANS_QUAD, Tween.EASE_IN)
 	tw.tween_callback(func() -> void:
 		var hit := _resolve_swing()
-		if not hit:
-			var held := inventory.hand.get_data() if inventory.hand else null
-			if held and held.has_tag(&"tool_axe"):
-				Sfx.play(&"axe_glance", global_position + Vector3.UP, -8.0, 0.05)
 		_after_impact(hit, mv, recover))
 
 
@@ -1173,8 +1169,10 @@ func _kick(jolt := Vector3(0.8, 0.0, 0.0)) -> void:
 
 ## Returns true when the swing hit something solid.
 func _resolve_swing() -> bool:
-	if dead:
+	if dead or ray == null:
 		return false
+	# The camera can turn between physics ticks; resolve the blow against its aim at the contact instant.
+	ray.force_raycast_update()
 	var item := inventory.hand.get_data() if inventory.hand else null
 	if item and item.has_tag(&"fish_strike"):
 		var query := PhysicsRayQueryParameters3D.create(ray.global_position, ray.to_global(ray.target_position),

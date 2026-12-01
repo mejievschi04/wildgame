@@ -95,6 +95,8 @@ var _orbit := 1.0        # pack members circle the player clockwise or anticlock
 var _feed_until := 0.0
 var _carcass: Animal = null
 var _bite_anim_t := 0.0
+var _wolf_reaction_t := 0.0
+var _wolf_reaction := ""
 var _posture: BeastPosture  # head low, snarl and flinch layered over the clips
 var _backstep_t := 0.0  # >0 while it springs back from a bite or a blow, still facing its target
 var _run_t := 0.0  # seconds spent fleeing lately: what tires prey out (recovers slowly at rest)
@@ -247,6 +249,9 @@ func _ready() -> void:
 		AnimalAnatomy.BODY[species] = AnimalAnatomy.sample_body(self, _anim, skels[0], r)
 		AnimalAnatomy.STRIKES[species] = AnimalAnatomy.sample_strikes(self, _anim, skels[0], def)
 		_cur_anim = ""
+	if species == &"lion" and _anim and not skels.is_empty():
+		lion = LionFighter.new(self)
+		lion.setup(skels[0])
 	var g: Dictionary = AnimalAnatomy.BODY.get(species, {})
 	if not g.is_empty():
 		# the solid body where the rig's trunk is (chest to rump at the height of its back), not a box centred on the
@@ -366,6 +371,17 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 	# beast on beast: worn down blow by blow (the cap holds even on the head), no one-bite kill through the skull
 	var duel := source is Animal and not is_prey()
 	health -= minf(amount * mult, max_health * BEAST_HIT_CAP) if duel else amount * mult
+	if species == &"wolf" and has_meta("wolf_test_configured") and health > 0.0 and source:
+		var incoming := source.global_position - global_position
+		incoming.y = 0.0
+		var side := facing_of(self).cross(Vector3.UP).dot(incoming.normalized())
+		_wolf_reaction = "x/react_stumble" if amount * mult > max_health * 0.16 else ("x/react_front" if absf(side) < 0.35 else ("x/react_left" if side < 0.0 else "x/react_right"))
+		_wolf_reaction_t = 0.75 if _wolf_reaction == "x/react_stumble" else 0.5
+		_live_t = 0.0
+		_windup = -1.0
+		if state == State.ATTACK:
+			_set_state(State.CHASE)
+		_cur_anim = ""
 	if not duel and BodyRegions.is_skull(bone) and amount >= float(def.get("skull", 30.0)):
 		health = 0.0  # through the skull: a deer drops to an arrow, a mammoth's skull turns it
 	mind.hurt(global_position, source != null and source.is_in_group("player"), _uptime)
@@ -387,6 +403,8 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 	if health > 0.0 and circles() and grip.held_by.is_empty() and grip.on == null:
 		_backstep_t = 0.3  # springs back out of reach (after the shove, see _physics_work)
 		_windup = -1.0
+		if species == &"wolf":
+			_live_t = 0.0 # an interrupted bite cannot still deal damage during the retreat
 		_lunge = {}
 		if source is Animal and amount * mult > max_health * 0.15:
 			_regroup_t = rng.randf_range(1.5, 3.0)  # a hard bite: it falls back and circles wide before going in again
@@ -435,6 +453,8 @@ func hit_impulse(j: float, dir: Vector3) -> void:
 	_push_v = (_push_v + dv).limit_length(HitPhysics.MAX_PUSH)
 	# how hard it is shaken, for its build: a mammoth stands where a deer goes over (profile "stability")
 	var shake := dv.length() / maxf(float(def.get("stability", 1.0)), 0.3)
+	if lion and not is_dead() and lion.react(shake, dir):
+		return   # the lion's own reaction by force and side (bowled right over: the shared ragdoll below)
 	if not is_dead() and shake >= KNOCK_OVER and _tumble == Tumble.NONE and grip.on == null:
 		knock_down(clampf(0.5 + shake * 0.08, 0.6, 1.3), null)   # bowled over: off its feet, up again
 		return
@@ -526,6 +546,8 @@ var falls := AnimalFalls.new(self)
 var stamina := AnimalStamina.new(self)
 ## What it decides: its state from its needs, fear, the player, people and other beasts (AnimalBrain).
 var brain := AnimalBrain.new(self)
+## The cave lion's own fighting (world/lion_fighter.gd); null for every other species.
+var lion: LionFighter = null
 
 
 # ---------------------------------------------------------------- fight styles
@@ -775,7 +797,10 @@ func _physics_process(delta: float) -> void:
 func _physics_work(delta: float) -> void:
 	locomotion.leave_heightmap()
 	_uptime += delta
+	_wolf_reaction_t = maxf(_wolf_reaction_t - delta, 0.0)
 	stamina.tick(delta)
+	if lion:
+		lion.physics(delta)
 	if not _off_heightmap and not is_on_floor():
 		velocity.y -= _gravity * delta
 	if _air > 0.0:
@@ -825,6 +850,8 @@ func _physics_work(delta: float) -> void:
 		if not falls.update_tumble(delta):
 			_animate()
 		locomotion.snap_ground()
+		if lion:
+			lion.after_pose()
 		return
 	state_time += delta
 	_attack_cd = maxf(_attack_cd - delta, 0.0)
@@ -877,6 +904,8 @@ func _physics_work(delta: float) -> void:
 	_animate()
 	_leave_tracks(delta)
 	locomotion.snap_ground()
+	if lion:
+		lion.after_pose()
 
 
 ## Makes a sound (Sfx.play_animal: a dropped-in recording if there is one, and a subtitle), at most once per
@@ -1064,6 +1093,11 @@ func _alarm_herd(source: Node3D) -> void:
 
 func _animate() -> void:
 	if _anim == null:
+		return
+	if species == &"wolf" and _wolf_reaction_t > 0.0 and _anim.has_animation(_wolf_reaction):
+		_play(_wolf_reaction)
+		return
+	if lion and lion.animate():
 		return
 	if grip.on != null:
 		grip.animate()

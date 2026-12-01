@@ -76,7 +76,6 @@ func build_structures() -> void:
 		add_child(ruin)
 		Layout.build(world, ruin, id, site(RUINS[id]), 0.0)
 	build_city_services()
-	build_player_camp()
 
 
 func build_regional_bases(provisioned: Array = []) -> void:
@@ -104,28 +103,6 @@ func build_regional_bases(provisioned: Array = []) -> void:
 			cache.storage.add_item(StringName(item), int(d.supplies[item]))
 		if float(d.wall_radius) > 0.0:
 			_regional_walls(prefix, c, float(d.wall_radius), level)
-
-
-func build_player_camp() -> void:
-	var center := ForestWorld.SPAWN
-	var fire_at := world.ground_point(center.x - 1.5, center.y + 4.0)
-	world.spawn_structure(&"campfire", Transform3D(Basis(), fire_at),
-		{"fuel": 250.0, "lit": true}, "player_camp_fire")
-	var cover := world.ground_point(center.x - 6.0, center.y + 4.2)
-	world.spawn_structure(&"piece", Transform3D(Basis(Vector3.UP, PI * 0.5), cover),
-		{"piece": "hut", "built": true}, "player_camp_shelter")
-	var bed := cover
-	world.spawn_structure(&"bed", Transform3D(Basis(Vector3.UP, PI * 0.5), bed), {}, "player_camp_bed")
-	var marker := Node3D.new()
-	marker.name = "PlayerCampMarker"
-	add_child(marker)
-	var hall_at := center + Vector2(10.0, 8.0)
-	Layout.place_shelter(world, marker, hall_at, center, Vector2(8.8, 11.8), "player", "CoastalHall")
-	Layout.place_shelter(world, marker, center + Vector2(12.0, 19.0), hall_at, Vector2(5.2, 6.4),
-		"player", "FamilyShelter")
-	Layout.Detail.tower(world, marker, center + Vector2(16.0, -7.0), "player", center)
-	Layout.Detail.canopy(world, marker, center + Vector2(6.7, -8.6), "player", -PI * 0.35)
-	Layout.banner(world, marker, center + Vector2(5.0, 6.0), "player", PI * 0.8)
 
 
 func build_city_services(provisioned: Array = []) -> void:
@@ -203,9 +180,6 @@ func spawn_people() -> void:
 			add_child(npc)
 			npc.rotation.y = atan2(center.x - pp.x, center.z - pp.z)
 			npcs[id] = npc
-	var tower := get_node("PlayerCampMarker/LookoutTower") as Node3D
-	var archer := _tower_guard(tower, "npc_coastal_archer", &"clan")
-	npcs[archer.npc_id] = archer
 	_bake_camps.call_deferred()
 
 

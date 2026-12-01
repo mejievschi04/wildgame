@@ -30,8 +30,12 @@ const MATCHES := [
 	{"name": "Herd hears a fight", "a": [["wolf", 2]], "b": [["bear", 1]], "mode": "listen"},
 	{"name": "Smilodon hunts deer", "a": [["smilodon", 1]], "b": [["deer", 3]], "mode": "hunt"},
 	{"name": "Lion hunts deer", "a": [["lion", 1]], "b": [["deer", 3]], "mode": "hunt"},
+	{"name": "Wolf vs Wolf", "a": [["wolf", 1]], "b": [["wolf", 1]], "mode": "fight"},
 ]
 signal bench_done
+
+## The matches on offer (keys 1 … =): MATCHES unless a scene sets its own (the Cave Lion Combat Arena does).
+var matches: Array = MATCHES
 
 const NPC_FACTION := &"varkai"
 const GAP := 11.0  # metres between the two sides at the start
@@ -236,14 +240,34 @@ func close(full := false) -> void:
 
 ## Stages match `i`: the two sides 11 m apart facing each other, then sets them on.
 func start(i: int) -> void:
-	if not active or i < 0 or i >= MATCHES.size():
+	if not active or i < 0 or i >= matches.size():
 		return
 	_clear()
 	match_i = i
-	var m: Dictionary = MATCHES[i]
+	var m: Dictionary = matches[i]
 	var w := _session.world
 	var mode := String(m.mode)
 	var a := _spawn_side(m.a, _site + Vector3(-GAP * 0.5, 0, 0))
+	if mode == "player":   # one side against you: you step in and fight it yourself
+		var me: Node3D = _session.player
+		me.global_position = w.ground_point(_site.x + GAP * 0.5, _site.z) + Vector3.UP * 0.2
+		for n in a:
+			_face(n, me.global_position)
+		await get_tree().process_frame
+		if match_i != i:
+			return
+		close()
+		for n in a:
+			if n is Animal:
+				(n as Animal).square_up(me)
+		_side_a = a
+		_side_b = []
+		_t0 = _now()
+		_hp0 = {}
+		for n in a:
+			_hp0[n] = float(n.get("health"))
+		result = ""
+		return
 	var b := _spawn_side(m.b, _site + Vector3(GAP * (2.0 if mode == "kill" else 0.5), 0, 0))
 	_bystanders.clear()
 	_alarmed.clear()
@@ -312,7 +336,7 @@ static func fighting(n: Node3D) -> bool:
 
 ## Decides the match: a side with nobody fighting for 3 s has lost (a hunt is won at the first kill).
 func _judge(delta: float) -> void:
-	if match_i < 0 or result != "" or _side_a.is_empty():
+	if match_i < 0 or result != "" or _side_a.is_empty() or String(matches[match_i].mode) == "player":
 		return
 	for n in _cast:
 		if is_instance_valid(n) and n is CharacterBody3D:
@@ -339,7 +363,7 @@ func _judge(delta: float) -> void:
 						if (b as RigidBody3D).linear_velocity.length() > 25.0 and OS.get_environment("SHOT_TRACE") != "":
 							print("RAG FLUNG ", n.get("species"), " ", b.name, " v=", (b as RigidBody3D).linear_velocity,
 								" t=", snappedf(_now() - _t0, 0.01), " tumble=", n.get("_tumble"))
-	var hunt := String(MATCHES[match_i].mode) == "hunt"
+	var hunt := String(matches[match_i].mode) == "hunt"
 	# a side is beaten when every one of it is dead or running (one that stands its ground after the others
 	# broke off holds the field); if no one fights and no one runs for a while, they broke it off
 	var calm := true
@@ -376,7 +400,7 @@ func _judge(delta: float) -> void:
 		winner = "-"
 	if winner == "":
 		return
-	var m: Dictionary = MATCHES[match_i]
+	var m: Dictionary = matches[match_i]
 	var who := "draw / broke off" if winner == "-" else ("A wins" if winner == "A" else "B wins")
 	result = "%s: %s in %.0f s, fastest throw %.1f m/s | A %s | B %s" % [m.name, who, t, _flung,
 		_side_summary(_side_a), _side_summary(_side_b)]
@@ -418,7 +442,11 @@ func _side_summary(side: Array[Node3D]) -> String:
 			st += int((f as Animal).tally.strikes)
 			la += int((f as Animal).tally.landed)
 			dg += int((f as Animal).tally.dodged)
-	return "lost %d%% hp, %d dead, landed %d/%d, dodges %d" % [int(100.0 * lost / maxf(total, 1.0)), _dead(side), la, st, dg]
+	var out := "lost %d%% hp, %d dead, landed %d/%d, dodges %d" % [int(100.0 * lost / maxf(total, 1.0)), _dead(side), la, st, dg]
+	for f in side:
+		if is_instance_valid(f) and f is Animal and (f as Animal).lion:
+			out += " | lion " + LionArena.stats_line((f as Animal).lion)
+	return out
 
 
 ## DEV: runs matches one after another (1-based numbers) and prints each result.
@@ -606,8 +634,8 @@ func _process(delta: float) -> void:
 func _update_label() -> void:
 	var t := "BEAST ARENA  (%s, 1-9 0 - = match, R restart, Q/E turn, wheel zoom, Space slow-mo)\n" \
 		% ("F9 step in and fight yourself, O rocks, Esc menu" if _empty else "F9 close, O rocks")
-	for i in MATCHES.size():
-		t += ("> " if i == match_i else "   ") + "%d  %s\n" % [i + 1, MATCHES[i].name]
+	for i in matches.size():
+		t += ("> " if i == match_i else "   ") + "%d  %s\n" % [i + 1, matches[i].name]
 	if result != "":
 		t += "\nRESULT  " + result.replace(" | ", "\n   ") + "\n"
 	t += "\n"

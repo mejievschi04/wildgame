@@ -55,6 +55,11 @@ static func sample_strikes(owner: Node3D, anim: AnimationPlayer, sk: Skeleton3D,
 			continue
 		anim.play(clip, 0.0)
 		anim.seek(float(m.get("windup", 0.5)), true)
+		if owner is Animal and (owner as Animal).species == &"wolf":
+			var mouth := (owner as Animal).combat.wolf_jaw_point()
+			if mouth != Vector3.INF:
+				out[clip] = {"bone": "jaw", "at": owner.global_transform.affine_inverse() * mouth}
+			continue
 		var best := ""
 		var best_at := Vector3.ZERO
 		var best_fwd := -INF

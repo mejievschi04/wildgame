@@ -200,6 +200,8 @@ func desired() -> Dictionary:
 
 
 func move(delta: float) -> void:
+	if a.lion and a.lion.move(delta):
+		return   # the lion's fighting movement (LionFighter): leap, circling, dodges, warp
 	var want := desired()
 	var dir: Vector3 = want.dir
 	var speed: float = want.speed
@@ -222,6 +224,20 @@ func move(delta: float) -> void:
 	var facing := -a.global_transform.basis.z
 	# Animals move where they face (no sliding sideways); slow down while turning hard.
 	var align := clampf(facing.dot(dir), 0.2, 1.0) if dir != Vector3.ZERO else 1.0
+	var wolf_limit := INF
+	if a.species == &"wolf" and a.has_meta("wolf_test_configured") and a.threat is Animal and is_instance_valid(a.threat):
+		var rival := a.threat as Animal
+		if rival.species == &"wolf" and rival.has_meta("wolf_test_configured") and (speed > 0.0 or a._speed > 0.0):
+			var toward := rival.global_position - a.global_position
+			toward.y = 0.0
+			var distance := toward.length()
+			if distance > 0.01:
+				toward /= distance
+				var closing := facing.dot(toward)
+				if closing > 0.1:
+					# Both wolves may approach in this tick. Leave room for their heads, not only their trunk capsules.
+					wolf_limit = maxf(distance - 1.1, 0.0) * 0.5 / maxf(delta * closing, 0.001)
+					speed = minf(speed, wolf_limit)
 	if a._halt:
 		a._halt = false
 		a._speed = 0.0
@@ -233,6 +249,8 @@ func move(delta: float) -> void:
 		# braking for a strike it plants its feet (a run carried into the bite slid it into its target)
 		var brake := 24.0 if a.state == Animal.State.ATTACK else 10.0
 		a._speed = move_toward(a._speed, speed * align, (8.0 if speed > a._speed else brake) * delta)
+	if wolf_limit < INF and a._speed > 0.0:
+		a._speed = minf(a._speed, wolf_limit)
 	a._push_v = HitPhysics.brake(a._push_v, HitPhysics.FEET_BRAKE, delta)
 	a.velocity.x = facing.x * a._speed + a._push_v.x
 	a.velocity.z = facing.z * a._speed + a._push_v.z
@@ -291,7 +309,7 @@ func leave_heightmap() -> void:
 func snap_ground() -> void:
 	if not a._off_heightmap or a.world == null:
 		return
-	a.global_position.y = a.world.height_at(a.global_position.x, a.global_position.z) + a._air
+	a.global_position.y = a.world.height_at(a.global_position.x, a.global_position.z) + a._air + (a.lion.height if a.lion else 0.0)
 	a.velocity.y = 0.0
 
 

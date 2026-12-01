@@ -285,7 +285,7 @@ func test_sleep_skips_to_morning() -> void:
 func test_cold_blocks_sleep() -> void:
 	var s: GameSession = await _boot()
 	s.world.day_night.time_hours = 2.0
-	s.world.structures_root.get_node("player_camp_fire").load_state({"lit": false})
+	check(s.world.structures_root.get_node_or_null("player_camp_fire") == null, "no fire is built at the start")
 	check(not s.player.can_sleep().ok, "cannot sleep in the freezing night without fire")
 	await _teardown(s)
 

@@ -8,10 +8,33 @@ extends RefCounted
 ## animation and brain also read.
 
 var a: Animal
+var _wolf_jaw_local := Vector3.INF
+var _wolf_jaw_previous := Vector3.INF
+var _wolf_jaw_current := Vector3.INF
 
 
 func _init(owner: Animal) -> void:
 	a = owner
+
+
+## A point at the front of the lower jaw, transformed by the animated jaw bone.
+## The imported jaw bone is its hinge; its origin alone is not the teeth.
+func wolf_jaw_point() -> Vector3:
+	var sk := a._skeleton()
+	if sk == null:
+		return Vector3.INF
+	var jaw := sk.find_bone("jaw")
+	var snout := sk.find_bone("snout")
+	var head := sk.find_bone("head")
+	if jaw < 0 or snout < 0 or head < 0:
+		return Vector3.INF
+	if _wolf_jaw_local == Vector3.INF:
+		var j := sk.get_bone_global_rest(jaw)
+		var s := sk.get_bone_global_rest(snout).origin
+		var h := sk.get_bone_global_rest(head).origin
+		var forward := (s - h).normalized()
+		_wolf_jaw_local = j.affine_inverse() * (s + forward * 0.12)
+	return sk.global_transform * sk.get_bone_global_pose(jaw) * _wolf_jaw_local
 
 
 ## Where the blow of `clip` lands if it struck now facing `f`, the move carrying it on up to `lunge` m to close the
@@ -29,6 +52,9 @@ func strike_landing(clip: String, f: Vector3, lunge: float, target: Node3D) -> V
 ## A blow is coming (`by` started `clip`, landing in `windup` s). A wolf or a cat that sees it would land on it may
 ## spring aside just before — a short hop, not a teleport, and not again straight after.
 func see_strike(by: Animal, windup: float, clip: String = "") -> void:
+	if a.lion:
+		a.lion.see_strike(by, windup, clip)
+		return
 	var agile := float(a.fight.get("dodge", 0.0))
 	if a.stamina.winded():
 		return   # too spent to spring aside
@@ -100,6 +126,9 @@ func on_landed(victim: Node3D) -> void:
 	if not is_instance_valid(victim) or victim.call("is_dead"):
 		a._combo_left = 0
 		return
+	# Paired wolf holds and takedowns are not yet animated or validated.
+	if a.species == &"wolf":
+		return
 	var mine := HitPhysics.species_mass(a.species)
 	var theirs := HitPhysics.species_mass((victim as Animal).species) if victim is Animal else HitPhysics.HUMAN_MASS
 	var pin := float(a._attack.get("pin", 0.0))
@@ -168,6 +197,11 @@ func move_reach(m: Dictionary) -> float:
 ## already coming, the side the foe is on, the foe's size, and not the same move every time.
 func _situation(m: Dictionary) -> float:
 	var w := _move_weight(m)
+	if a.species == &"wolf" and String(m.clip) == "x/running_bite":
+		# This clip is built over the run cycle, so never choose it from a standstill.
+		if a._speed < float(a.def.get("walk", 1.7)) * 1.5:
+			return 0.0
+		w *= 3.0
 	var foe := a.threat as Animal
 	if foe and is_instance_valid(foe) and foe.state == Animal.State.ATTACK and foe._windup > 0.0 and foe.threat == a:
 		# it is winding up at us: a quick blow gets in first, a slow one walks into it
@@ -192,6 +226,8 @@ func _situation(m: Dictionary) -> float:
 			w *= 0.4   # no leaping onto a mammoth's back: it goes for the legs and the flanks
 	if String(m.clip) == a._last_clip:
 		w *= 0.5
+	if a.lion:
+		w = a.lion.weigh(m, w)
 	return w
 
 
@@ -222,6 +258,8 @@ func _choose_move() -> Dictionary:
 		if fit < 0.5:
 			continue
 		var s := fit * _situation(m)
+		if s <= 0.0:
+			continue   # ruled out by the situation (a zero weight must not win the draw by coming first)
 		pool.append(m)
 		scores.append(s)
 		total += s
@@ -252,6 +290,8 @@ func pick_engage() -> float:
 
 ## In reach and a move fits: it picks it and goes in. If none fits yet it closes a little more.
 func ready_to_strike() -> bool:
+	if a.species == &"wolf" and a._wolf_reaction_t > 0.0:
+		return false
 	a._queued = _choose_move()
 	if a._queued.is_empty():
 		a._engage_d = maxf(a._engage_d - 0.25, 0.5)
@@ -261,12 +301,19 @@ func ready_to_strike() -> bool:
 
 ## The live position of the part its current blow leads with (the clip's teeth, paw, trunk or horns).
 func strike_point() -> Vector3:
+	if a.species == &"wolf":
+		return wolf_jaw_point()
 	var e: Dictionary = AnimalAnatomy.STRIKES.get(a.species, {}).get(String(a._attack.get("clip", "")), {})
 	var p := a.part_pos(String(e.get("bone", "")))
 	return p if p != Vector3.INF else a.nose()
 
 
 func update(delta: float) -> void:
+	if a.species == &"wolf":
+		_wolf_jaw_previous = _wolf_jaw_current
+		_wolf_jaw_current = wolf_jaw_point()
+	if a.lion and a.lion.drives(delta):
+		return   # the lion runs its leap, rearing, holds and dodges itself (LionFighter)
 	if a.state != Animal.State.ATTACK:
 		a._windup = -1.0
 		return
@@ -331,7 +378,13 @@ func update(delta: float) -> void:
 			var damage := float(a.def.get("damage", 10.0)) * float(a._attack.damage) * a.attack_bonus * _fatigue_damage()
 			a.attack_bonus = 1.0
 			var p := a._player()
-			if p and a.threat == p and p.global_position.distance_to(a.global_position) <= reach:
+			if a.species == &"wolf" and p and a.threat == p:
+				# The player must pass the same animated-jaw contact check as other targets.
+				a._live_t = Animal.STRIKE_WINDOW
+				a._live_on = p
+				a._live_dmg = damage
+				a._live_hit = []
+			elif p and a.threat == p and p.global_position.distance_to(a.global_position) <= reach:
 				var dir := (p.global_position - a.global_position).normalized()
 				if (-a.global_transform.basis.z).dot(dir) > arc and p.has_method("take_hit"):
 					a.tally.landed += 1
@@ -377,10 +430,23 @@ func _live_blow(delta: float) -> void:
 		a._live_t = 0.0
 		a._combo_left = 0
 		return
+	if a.species == &"wolf" and main == a._player():
+		var mouth := touching(main)
+		if mouth != Vector3.INF and clear_line(chest(), mouth) and main.has_method("take_hit"):
+			a.tally.landed += 1
+			Sfx.play_animal(a.species, &"bite", mouth)
+			main.take_hit(a._live_dmg, a.species, float(a._attack.get("bleed", a.def.get("bleed_chance", 0.0))), a.global_position, a)
+			a._live_t = 0.0
+		return
 	if not main in a._live_hit and strike_body(main, a._live_dmg, 0.0, 0.0, last):
 		a._live_hit.append(main)
 		on_landed(main)
-		a.grip.take(main)
+		if a.species == &"wolf" and String(a._attack.get("clip", "")) == "x/grab_bite" and a.has_meta("wolf_test_session"):
+			var session := a.get_meta("wolf_test_session") as Node
+			if is_instance_valid(session) and session.has_method("try_paired_hold"):
+				session.call("try_paired_hold", a, main)
+		if a.species != &"wolf":
+			a.grip.take(main)
 		if not a._attack.get("sweep", false):
 			a._live_t = 0.0
 			return
@@ -447,6 +513,26 @@ func strike_body(n: Node3D, damage: float, _reach: float = 0.0, _arc: float = 0.
 ## Where its blow touches `n` (the part the move leads with first, else any other striking part: the other paw,
 ## the jaw, a hoof), INF if nothing does.
 func touching(n: Node3D) -> Vector3:
+	if a.lion:
+		return a.lion.touching(n)   # its paw, jaw and chest hit spheres, swept
+	# A small sphere at the animated lower teeth; no paw or static nose fallback.
+	if a.species == &"wolf":
+		var mouth := wolf_jaw_point()
+		if mouth != Vector3.INF:
+			# Sample the actual jaw trajectory between physics ticks to avoid tunnelling through a thin surface.
+			if a.state == Animal.State.ATTACK and _wolf_jaw_previous != Vector3.INF:
+				var travel := _wolf_jaw_previous.distance_to(mouth)
+				if travel < 0.5:
+					var steps := clampi(ceili(travel / 0.025), 1, 20)
+					for i in steps:
+						var point := _wolf_jaw_previous.lerp(mouth, float(i) / float(steps))
+						var swept_gap := AnimalAnatomy.contact_gap(point, n)
+						if swept_gap >= -0.06 and swept_gap <= 0.04:
+							return point
+			var gap := AnimalAnatomy.contact_gap(mouth, n)
+			if gap >= -0.06 and gap <= 0.04:
+				return mouth
+		return Vector3.INF
 	var lead := strike_point()
 	if AnimalAnatomy.contact_gap(lead, n) <= Animal.STRIKE_TOL:
 		return lead

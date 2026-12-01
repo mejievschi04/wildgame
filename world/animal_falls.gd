@@ -34,7 +34,9 @@ func ragdoll_fall(v: Vector3, down: float, spin: float) -> bool:
 		_before.clear()   # the skeleton as it stood: bones no clip moves (the root) go back to it when it is up
 		for i in sk.get_bone_count():
 			_before.append([sk.get_bone_pose_position(i), sk.get_bone_pose_rotation(i)])
-		a._ragdoll = Ragdoll.go_limp(sk, a._rag_spec, PackedStringArray(), v, not a.is_dead(), a._anim, "death")
+		a._ragdoll = Ragdoll.go_limp(sk, a._rag_spec, PackedStringArray(), v, not a.is_dead(), a._anim, "death", a.species == &"wolf")
+		if a.species == &"wolf" and a._anim:
+			a._anim.pause() # the ragdoll owns the pose until recovery begins
 		var axis := a.facing_of(a) * (1.0 if a.rng.randf() < 0.5 else -1.0)
 		for b in a._ragdoll.bones:
 			b.angular_velocity = axis * spin
@@ -111,7 +113,11 @@ func get_up() -> void:
 	var length := a._anim.get_animation("death").length if a._anim and a._anim.has_animation("death") else 1.0
 	var rise := clampf(length / 1.6, 0.6, 1.4)
 	a.create_tween().tween_property(a._hold, "influence", 0.0, rise * 0.8).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	if a._anim and a._anim.has_animation("death"):
+	var own := a.lion.get_up_clip() if a.lion else ""
+	if own != "" and a._anim.has_animation(own):
+		a._anim.play(own, 0.0)   # the lion gets up from the side it lies on (its own clip)
+		a._anim.speed_scale = 1.0
+	elif a._anim and a._anim.has_animation("death"):
 		a._anim.play("death", 0.0, -1.6, true)   # its fall, backwards: legs gathered under it, up
 		a._anim.speed_scale = 1.0
 	a._cur_anim = "death_up"

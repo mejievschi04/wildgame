@@ -441,7 +441,7 @@ func think_predator(_dt: float, p: Node3D, stim: float) -> void:
 				a.calm_until = a._uptime + 90.0
 				a._set_state(Animal.State.IDLE)
 			return
-		if _foe_out() and d > 6.0:
+		if _foe_out() and d > 6.0 and not (a.lion and a.lion.hunting()):
 			_won()   # it ran and no one else is on it: let it go
 			return
 		if _not_worth_it():
@@ -641,7 +641,7 @@ func think_defensive(_dt: float, p: Node3D, stim: float) -> void:
 		if _foe_down():
 			a._set_state(Animal.State.RECOVER)
 			return
-		if _foe_out() and d > 6.0:
+		if _foe_out() and d > 6.0 and not (a.lion and a.lion.hunting()):
 			_won()
 			return
 	if a.state == Animal.State.CHASE:

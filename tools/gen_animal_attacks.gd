@@ -13,6 +13,8 @@ extends SceneTree
 ## off its root) only move body, neck and head.
 
 const OUT := "res://assets/models/animals/AN_%s_attacks.tres"
+const LionClips := preload("res://tools/lion_clips.gd")
+const WolfClips := preload("res://tools/wolf_clips.gd")
 
 ## Candidate bone names per part, first found wins.
 const PARTS := {
@@ -26,7 +28,26 @@ const PARTS := {
 	"fr_upper": ["upperarm.R"], "fr_lower": ["forearm.R"], "fr_paw": ["hand.R", "hoof_f.R"],
 	"hl_thigh": ["thigh.L"], "hl_shin": ["shin.L"], "hl_foot": ["hoof_h.L"],
 	"hr_thigh": ["thigh.R"], "hr_shin": ["shin.R"], "hr_foot": ["hoof_h.R"],
+	# the cat rig's finer parts (used by the cave lion's own clips, LION below): the pelvis, each segment of the
+	# back, the second neck bone, the shoulder blades, the tail, the ears
+	"pelvis": ["Sabrecat__pelv__011"],
+	"spine0": ["Sabrecat_Spine_Spn0__025"], "spine2": ["Sabrecat_Spine_Spn2__028"], "spine3": ["Sabrecat_Spine_Spn3__029"],
+	"neck2": ["neck2"],
+	"fl_scap": ["Sabrecat_LeftClavicle_LClv__060"], "fr_scap": ["Sabrecat_RightClavicle_RClv__046"],
+	"tail0": ["tail"], "tail1": ["Sabrecat_Tail1_Tal1__023"], "tail2": ["Sabrecat_Tail2_Tal2__024"],
+	"ear_l": ["ear.L"], "ear_r": ["ear.R"],
 }
+## Parts that are several bones each turned about its own root (the toes: claws spread and out).
+const GROUPS := {
+	"fl_toes": ["Sabrecat_LeftFinger0_LF00__072", "Sabrecat_LeftFinger1_LF10__066", "Sabrecat_LeftFinger2_LF20__068",
+		"Sabrecat_LeftFinger3_RF30__070"],
+	"fr_toes": ["Sabrecat_RightFinger0_RF00__058", "Sabrecat_RightFinger1_RF10__056", "Sabrecat_RightFinger2_RF20__053",
+		"Sabrecat_RightFinger3_RF30__051"],
+}
+## Turned root first: a part turned later sits on its already-turned parents.
+const ORDER := ["body", "pelvis", "spine0", "spine", "spine2", "spine3", "chest", "neck", "neck2", "head", "jaw",
+	"ear_l", "ear_r", "fl_scap", "fl_upper", "fl_lower", "fl_paw", "fl_toes", "fr_scap", "fr_upper", "fr_lower", "fr_paw",
+	"fr_toes", "hl_thigh", "hl_shin", "hl_foot", "hr_thigh", "hr_shin", "hr_foot", "tail0", "tail1", "tail2"]
 ## On the flat rhino/bison rig the neck does not carry the head: these bones turn together round the neck.
 const FLAT_NECK := ["neck", "Bone_Jiggle_Neck_035", "head"]
 
@@ -133,6 +154,7 @@ var _fwd: Vector3
 var _up: Vector3
 var _unit := 1.0  # skeleton units per metre
 var _flat := false
+var _wolf_rig := false
 
 
 func _initialize() -> void:
@@ -142,7 +164,9 @@ func _initialize() -> void:
 			only = a.substr(7)
 	var sabre := CATS.duplicate()
 	sabre.merge(SABRE_STAB)
-	var jobs := {"Lion_Textured": CATS, "Smilodon": sabre, "Bear_Textured": BEAR, "Bison_Textured": HORNED,
+	var lion := CATS.duplicate()
+	lion.merge(LionClips.all())
+	var jobs := {"Wolf_Textured": WolfClips.all(), "Lion_Textured": lion, "Smilodon": sabre, "Bear_Textured": BEAR, "Bison_Textured": HORNED,
 		"Rhino_Textured": HORNED, "Megaloceros_Textured": ANTLERED}
 	for model: String in jobs:
 		if only != "" and model != only:
@@ -152,6 +176,7 @@ func _initialize() -> void:
 
 
 func _build(model: String, clips: Dictionary) -> void:
+	_wolf_rig = model == "Wolf_Textured"
 	var root: Node3D = (load("res://assets/models/animals/SK_%s.glb" % model) as PackedScene).instantiate()
 	get_root().add_child(root)
 	var ap: AnimationPlayer = root.find_children("*", "AnimationPlayer", true, false)[0]
@@ -190,11 +215,16 @@ func _build(model: String, clips: Dictionary) -> void:
 	var lib := AnimationLibrary.new()
 	for clip_name: String in clips:
 		var spec: Dictionary = clips[clip_name]
-		var keys: Array = [[0.0, {}]]
-		keys.append_array(spec.keys)
-		keys.append([float(spec.length), {}])
+		var length := float(spec.length)
+		# keyed clips start and end on the idle's first frame unless the clip names its own first / last pose (a
+		# pounce's crouch ends held, the flight starts from it); derived clips run over another clip's frames
+		var keys: Array = [[0.0, spec.get("start", {})]]
+		keys.append_array(spec.get("keys", []))
+		keys.append([length, spec.get("end", spec.get("start", {}) if spec.get("loop", false) else {})])
 		var anim := Animation.new()
-		anim.length = float(spec.length)
+		anim.length = length
+		if spec.get("loop", false):
+			anim.loop_mode = Animation.LOOP_LINEAR
 		var rot_track := {}
 		var pos_track := {}
 		for b in _sk.get_bone_count():
@@ -207,12 +237,31 @@ func _build(model: String, clips: Dictionary) -> void:
 			anim.track_set_path(pt, path)
 			anim.track_set_interpolation_type(pt, Animation.INTERPOLATION_CUBIC)
 			pos_track[b] = pt
-		for k: Array in keys:
-			_set_pose(base)
-			_apply(k[1])
+		var src: Animation = ap.get_animation(String(spec.from)) if spec.has("from") and ap.has_animation(String(spec.from)) else null
+		if spec.has("from") and src == null:
+			push_warning("%s: no clip %s to derive %s from" % [model, spec.from, clip_name])
+			continue
+		var times: Array = []
+		if src:
+			# every frame of the source (at `rate`), with the keyed poses blended on top
+			var nf := maxi(int(ceil(length * 30.0)), 2)
+			for i in nf + 1:
+				times.append(length * float(i) / float(nf))
+		else:
+			for k: Array in keys:
+				times.append(float(k[0]))
+		for t: float in times:
+			if src:
+				var st := fmod(t * float(spec.get("rate", 1.0)), src.length) if not is_equal_approx(t * float(spec.get("rate", 1.0)), src.length) else src.length
+				if spec.get("loop", false) and is_equal_approx(t, length):
+					st = 0.0
+				_set_pose(_sample(src, st, base))
+			else:
+				_set_pose(base)
+			_apply(_pose_at(keys, t) if src else _key_at(keys, t))
 			for b in _sk.get_bone_count():
-				anim.rotation_track_insert_key(rot_track[b], float(k[0]), _sk.get_bone_pose_rotation(b))
-				anim.position_track_insert_key(pos_track[b], float(k[0]), _sk.get_bone_pose_position(b))
+				anim.rotation_track_insert_key(rot_track[b], t, _sk.get_bone_pose_rotation(b))
+				anim.position_track_insert_key(pos_track[b], t, _sk.get_bone_pose_position(b))
 		lib.add_animation(StringName(clip_name), anim)
 	var err := ResourceSaver.save(lib, OUT % model)
 	print(model, ": ", clips.keys(), " flat=", _flat, " up=", _up.snappedf(0.01), " unit=", snappedf(_unit, 0.01), " fwd=", _fwd.snappedf(0.01), " -> ", OUT % model, " err=", err)
@@ -228,6 +277,10 @@ func _set_pose(base: Dictionary) -> void:
 
 
 func _bone(part: String) -> int:
+	if _wolf_rig and part in ["tail1", "tail2"]:
+		var wolf_tail := _sk.find_bone("tail2" if part == "tail1" else "tail3")
+		if wolf_tail >= 0:
+			return wolf_tail
 	for n: String in PARTS.get(part, []):
 		var i := _sk.find_bone(n)
 		if i >= 0:
@@ -238,30 +291,91 @@ func _bone(part: String) -> int:
 ## Turns the pose's parts, root first (a part moved later sits on its already-turned parents).
 func _apply(pose: Dictionary) -> void:
 	var body := _bone("body")
-	if pose.has("lift") or pose.has("push"):
+	var lat := _fwd.cross(_up).normalized()   # the animal's right
+	if pose.has("lift") or pose.has("push") or pose.has("shift"):
 		var g := _sk.get_bone_global_pose(body)
-		g.origin += (_up * float(pose.get("lift", 0.0)) + _fwd * float(pose.get("push", 0.0))) * _unit
+		g.origin += (_up * float(pose.get("lift", 0.0)) + _fwd * float(pose.get("push", 0.0))
+			+ lat * float(pose.get("shift", 0.0))) * _unit
 		_set_global(body, g)
-	var order := ["body", "spine", "chest", "neck", "head", "jaw", "fl_upper", "fl_lower", "fl_paw", "fr_upper", "fr_lower",
-		"fr_paw", "hl_thigh", "hl_shin", "hl_foot", "hr_thigh", "hr_shin", "hr_foot"]
-	for part: String in order:
+	if pose.has("rear"):
+		# up on the hind legs: the whole body turned front-up about the pelvis (the hips stay where they are)
+		var pel := _bone("pelvis")
+		if pel >= 0:
+			_turn([body], _sk.get_bone_global_pose(pel).origin, Quaternion(lat, deg_to_rad(float(pose.rear))))
+	for part: String in ORDER:
 		if not pose.has(part):
+			continue
+		var e: Array = pose[part]
+		var q := Quaternion(lat, deg_to_rad(float(e[0])))           # pitch: front up / leg forward
+		q = Quaternion(_up, deg_to_rad(float(e[1]))) * q            # yaw: toward the left
+		q = Quaternion(_fwd, deg_to_rad(float(e[2]))) * q           # roll: the top toward the right
+		if GROUPS.has(part):
+			for n: String in GROUPS[part]:
+				var gi := _sk.find_bone(n)
+				if gi >= 0:
+					_turn([gi], _sk.get_bone_global_pose(gi).origin, q)
 			continue
 		var bi := _bone(part)
 		if bi < 0:
 			continue
 		if _flat and (part.begins_with("f") or part.begins_with("h") and part != "head" or part in ["spine", "chest"]):
 			continue  # unchained legs and spine cannot be posed by turning one bone
-		var e: Array = pose[part]
-		var lat := _fwd.cross(_up).normalized()
-		var q := Quaternion(lat, deg_to_rad(float(e[0])))           # pitch: front up / leg forward
-		q = Quaternion(_up, deg_to_rad(float(e[1]))) * q            # yaw: toward the left
-		var along := _fwd
-		q = Quaternion(along, deg_to_rad(float(e[2]))) * q          # roll
 		var group: Array = [bi]
 		if _flat and part == "neck":
 			group = FLAT_NECK.map(func(n: String) -> int: return _sk.find_bone(n)).filter(func(i: int) -> bool: return i >= 0)
 		_turn(group, _sk.get_bone_global_pose(bi).origin, q)
+
+
+## The pose a keyed clip has at `t` when `t` is one of its keys.
+func _key_at(keys: Array, t: float) -> Dictionary:
+	for k: Array in keys:
+		if is_equal_approx(float(k[0]), t):
+			return k[1]
+	return {}
+
+
+## The keyed pose between keys at `t` (smoothed), for clips laid over another clip's frames.
+func _pose_at(keys: Array, t: float) -> Dictionary:
+	for i in keys.size() - 1:
+		var t0 := float(keys[i][0])
+		var t1 := float(keys[i + 1][0])
+		if t >= t0 and t <= t1:
+			var w := smoothstep(0.0, 1.0, (t - t0) / maxf(t1 - t0, 1e-4))
+			return _blend(keys[i][1], keys[i + 1][1], w)
+	return keys[-1][1] if not keys.is_empty() else {}
+
+
+static func _blend(a: Dictionary, b: Dictionary, w: float) -> Dictionary:
+	var out := {}
+	for k: String in a.keys() + b.keys():
+		if out.has(k):
+			continue
+		var va: Variant = a.get(k, [0, 0, 0] if (a.get(k, b.get(k)) is Array) else 0.0)
+		var vb: Variant = b.get(k, [0, 0, 0] if (b.get(k, a.get(k)) is Array) else 0.0)
+		if va is Array:
+			out[k] = [lerpf(float(va[0]), float(vb[0]), w), lerpf(float(va[1]), float(vb[1]), w), lerpf(float(va[2]), float(vb[2]), w)]
+		else:
+			out[k] = lerpf(float(va), float(vb), w)
+	return out
+
+
+## `src`'s pose at `t` over `base` (bone index → [pos, rot, scale]).
+func _sample(src: Animation, t: float, base: Dictionary) -> Dictionary:
+	var out := {}
+	for b: int in base:
+		out[b] = (base[b] as Array).duplicate()
+	for i in src.get_track_count():
+		var bone := _sk.find_bone(String(src.track_get_path(i).get_concatenated_subnames()))
+		if bone < 0:
+			continue
+		match src.track_get_type(i):
+			Animation.TYPE_POSITION_3D:
+				out[bone][0] = src.position_track_interpolate(i, t)
+			Animation.TYPE_ROTATION_3D:
+				out[bone][1] = src.rotation_track_interpolate(i, t)
+			Animation.TYPE_SCALE_3D:
+				out[bone][2] = src.scale_track_interpolate(i, t)
+	return out
 
 
 ## Turns `bones` (skeleton space) by `q` round `pivot`; a bone whose ancestor is also in the list follows it.

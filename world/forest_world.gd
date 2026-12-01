@@ -1252,47 +1252,37 @@ func _build_landmarks() -> void:
 	landmarks.build(self, avoid)
 
 func _build_pois() -> void:
-	# Abandoned camp above the river: collapsed lean-to, cold hearth, cache.
+	# Abandoned camp above the river: a collapsed lean-to and a cold hearth, with a cache.
+	# The same ruin the landmarks use, so the poles, hide and stone ring sit on the ground
+	# instead of a pile of oversized boxes.
 	var camp := Node3D.new()
 	camp.name = "POI_OldCamp"
 	camp.position = ground_point(OLD_CAMP.x, OLD_CAMP.y)
 	add_child(camp)
 	_occupy(OLD_CAMP.x, OLD_CAMP.y, 7.0)
-	var wood := Graybox.tex("Log", Color(0.85, 0.8, 0.75), 1.5)
-	for i in 6:
-		Graybox.part_mat(camp, Graybox.cylinder(0.05, 0.06, 3.2, 7), wood,
-			Vector3(-1.6 + i * 0.65, 1.1, -1.2), Vector3(-35, 0, 4.0 * (i % 3)))
-	Graybox.part_mat(camp, Graybox.cylinder(0.06, 0.06, 4.2, 7), wood, Vector3(0, 1.9, -0.3), Vector3(0, 0, 90))
-	Graybox.part_mat(camp, Graybox.box(Vector3(2.4, 1.8, 0.04)), Graybox.tex("Leather", Color(0.7, 0.62, 0.55), 0.8), Vector3(0.3, 1.25, -1.0), Vector3(-35, 0, 6))
-	var signpost := Node3D.new()
-	signpost.position = Vector3(-1.7, 0.72, -0.65)
-	camp.add_child(signpost)
-	Graybox.part_mat(signpost, Graybox.box(Vector3(0.36, 1.45, 0.1)), wood, Vector3.ZERO)
-	var pale_wood := Color(0.86, 0.64, 0.4)
-	for i in range(-1, 2):
-		Graybox.part(signpost, Graybox.box(Vector3(0.018, 0.14, 0.008)), pale_wood,
-			Vector3(i * 0.085, 0.52, 0.052), Vector3(0, 0, -10))
-	Graybox.part(signpost, Graybox.box(Vector3(0.02, 0.11, 0.008)), pale_wood,
-		Vector3(0, 0.52, 0.058), Vector3(0, 0, 60))
-	var hearth_stones: Array[Mesh] = []
-	for path: String in AssetLib.ROCKS[&"small"]:
-		hearth_stones.append(AssetLib.mesh(path))
-	for i in 7:
-		var a := TAU * i / 7.0
-		var pos := Vector3(2.5 + cos(a) * 0.5, 0.0, 1.5 + sin(a) * 0.5)
-		var xf := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 2.2), pos)
-		spawn_scattered_resource(camp, "old_camp_stone_%d" % i, &"loose_stone", hearth_stones[i % hearth_stones.size()], xf)
-	Graybox.part(camp, Graybox.cylinder(0.4, 0.4, 0.02, 10), Color(0.1, 0.1, 0.1), Vector3(2.5, 0.02, 1.5))
+	var marks := Landmarks.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = SEED + 19
+	var acc := BuildingVisuals.Acc.new()
+	marks._old_camp(acc, rng, camp, false)
+	acc.commit(camp)
 	var stash := Stash.new()
 	stash.name = "Stash"
 	stash.position = Vector3(-1.2, 0.0, -0.4)
 	camp.add_child(stash)
 	_nodes[stash.save_id] = stash
-	for i in 5:
-		var a := TAU * i / 5.0
-		var pos := stash.position + Vector3(cos(a) * 0.75, 0.0, sin(a) * 0.75)
-		var xf := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 2.4), pos)
-		spawn_scattered_resource(camp, "old_camp_stash_stone_%d" % i, &"loose_stone", hearth_stones[i % hearth_stones.size()], xf)
+	var hearth_stones: Array[Mesh] = []
+	for path: String in AssetLib.ROCKS[&"small"]:
+		hearth_stones.append(AssetLib.mesh(path))
+	var hearth := Vector3(0.6, 0.0, 1.2)
+	for i in 6:
+		var mesh: Mesh = hearth_stones[i % hearth_stones.size()]
+		var a := TAU * i / 6.0
+		var scale := 1.05
+		var lift := -mesh.get_aabb().position.y * scale
+		var pos := hearth + Vector3(cos(a) * 1.15, lift, sin(a) * 1.15)
+		var xf := Transform3D(Basis(Vector3.UP, a).scaled(Vector3.ONE * scale), pos)
+		spawn_scattered_resource(camp, "old_camp_stone_%d" % i, &"loose_stone", mesh, xf)
 
 	if FORDS.has(&"stone_ford"):
 		_build_stone_ford()
@@ -1684,7 +1674,7 @@ func apply_save(d: Dictionary) -> void:
 	_structure_counter = int(d.get("structure_counter", 0))
 	for s: Dictionary in d.get("structures", []):
 		var id := str(s.get("id", ""))
-		if not current and _layout_structure(id):
+		if id.begins_with("player_camp_") or (not current and _layout_structure(id)):
 			continue
 		var pos := _vec(s.pos)
 		var xf := Transform3D(Basis(Vector3.UP, float(s.get("yaw", 0.0))),

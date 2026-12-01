@@ -386,6 +386,7 @@ func test_dangerous_animals_keep_to_their_grounds() -> void:
 	check(dangerous == 0, "standing at camp does not raise a dangerous animal (%d)" % dangerous)
 	var den: Array = Wildlife.range_table()["wolf"][0]["at"]
 	s.player.global_position = s.world.ground_point(float(den[0]), float(den[1])) + Vector3.UP * 0.2
+	s.world.day_night.time_hours = 23.0
 	w.balance()
 	var wolves := w.living(&"wolf")
 	check(wolves.size() >= 2, "the coastal pack is home when you reach its ground (%d)" % wolves.size())

@@ -84,6 +84,8 @@ var sim: PhysicalBoneSimulator3D
 var bones: Array[PhysicalBone3D] = []
 var _root_bone := -1  # the body's root bone (hips / pelvis)
 var unscale: RagdollUnscale = null
+var fixed_positions: Array[Vector3] = []
+var length_modifier: SkeletonModifier3D = null
 ## Muscle tone (RagdollTone): per bone, the index of its parent's body (-1: none), how firmly it holds, and the angle
 ## to the parent it holds to.
 var tone_parent: PackedInt32Array = []
@@ -102,9 +104,12 @@ var start_arm: Array[Vector3] = []
 ## Builds the ragdoll on `skeleton` from `spec` (HUMAN), skipping bones in `skip` (severed ones stay hidden), and
 ## starts it: every bone leaves with the velocity it had (`carry`, m/s, the body's own movement).
 static func go_limp(skeleton: Skeleton3D, spec: Array, skip: PackedStringArray = PackedStringArray(),
-		carry := Vector3.ZERO, alive := false, anim: AnimationPlayer = null, lie_clip := "") -> Ragdoll:
+		carry := Vector3.ZERO, alive := false, anim: AnimationPlayer = null, lie_clip := "", preserve_lengths := false) -> Ragdoll:
 	var r := Ragdoll.new()
 	r.skel = skeleton
+	if preserve_lengths:
+		for i in skeleton.get_bone_count():
+			r.fixed_positions.append(skeleton.get_bone_pose_position(i))
 	r.sim = PhysicalBoneSimulator3D.new()
 	r.sim.name = "Ragdoll"
 	skeleton.add_child(r.sim)
@@ -147,6 +152,14 @@ static func go_limp(skeleton: Skeleton3D, spec: Array, skip: PackedStringArray =
 		skeleton.add_child(fix)
 		skeleton.move_child(fix, r.sim.get_index() + 1)
 		r.unscale = fix
+	if preserve_lengths:
+		var lengths := preload("res://core/ragdoll_bone_lengths.gd").new()
+		lengths.name = "RagdollBoneLengths"
+		lengths.local_positions = r.fixed_positions.duplicate()
+		skeleton.add_child(lengths)
+		var after := r.unscale.get_index() if r.unscale else r.sim.get_index()
+		skeleton.move_child(lengths, after + 1)
+		r.length_modifier = lengths
 	_capture_tone(r, skeleton, anim, lie_clip)
 	var tone := RagdollTone.new()
 	tone.name = "Tone"
@@ -318,6 +331,9 @@ func freeze() -> void:
 	if unscale and is_instance_valid(unscale):
 		unscale.queue_free()
 	unscale = null
+	if length_modifier and is_instance_valid(length_modifier):
+		length_modifier.queue_free()
+	length_modifier = null
 	bones.clear()
 	# parents first: a bone with a body takes the body's place, the others ride on their parent with their own pose
 	var now := {}
@@ -332,7 +348,7 @@ func _place(i: int, held: Dictionary, now: Dictionary) -> Transform3D:
 	var parent := _place(p, held, now) if p >= 0 else Transform3D.IDENTITY
 	if held.has(i):
 		var local := parent.affine_inverse() * (held[i] as Transform3D)
-		skel.set_bone_pose_position(i, local.origin)
+		skel.set_bone_pose_position(i, fixed_positions[i] if p >= 0 and fixed_positions.size() == skel.get_bone_count() else local.origin)
 		skel.set_bone_pose_rotation(i, local.basis.get_rotation_quaternion())
 	now[i] = parent * skel.get_bone_pose(i)
 	return now[i]

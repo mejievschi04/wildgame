@@ -913,22 +913,6 @@ def b_hazelnuts(rng): return _nuts(rng, (0.5, 0.33, 0.17), "M_Hazel")
 def b_nuts_roasted(rng): return _nuts(rng, (0.32, 0.2, 0.1), "M_HazelRoast")
 
 
-def _fish(rgb, cooked):
-    m = flat("M_Fish%02x" % int(rgb[0] * 255), rgb, 0.35 if not cooked else 0.7)
-    body = uv_sphere(0.05, Vector((0, 0, 0.04)), (3.2, 1.0, 0.8), m, segs=14, rings=8)
-    tail = hull([Vector((-0.15, 0, 0.04)), Vector((-0.22, 0, 0.09)), Vector((-0.22, 0, -0.01)), Vector((-0.2, 0.005, 0.04)),
-                 Vector((-0.2, -0.005, 0.04))], m, 0.1)
-    fin = hull([Vector((-0.02, 0, 0.08)), Vector((0.06, 0, 0.075)), Vector((0.0, 0, 0.11)), Vector((0.02, 0.004, 0.08))], m, 0.1)
-    out = [body, tail, fin]
-    if cooked:
-        out.append(tube([Vector((-0.25, 0, 0.04)), Vector((0.25, 0, 0.04))], [0.006, 0.006], WOOD(), seg=6))
-    return out
-
-
-def b_fish_raw(rng): return _fish((0.55, 0.6, 0.62), False)
-def b_fish_cooked(rng): return _fish((0.55, 0.36, 0.18), True)
-
-
 def b_flatbread(rng):
     out = [uv_sphere(0.1, Vector((0, 0, 0.015)), (1.0, 1.0, 0.16), flat("M_Bread", (0.82, 0.62, 0.36), 0.75), segs=18, rings=6)]
     for i in range(6):
@@ -998,8 +982,8 @@ def b_bone_knife(rng):
 BUILDERS = {
     "clay": b_clay, "reeds": b_reeds, "rope": b_rope, "seeds_grain": b_seeds_grain, "seeds_flax": b_seeds_flax,
     "seeds_carrot": b_seeds_carrot, "herb": b_herb, "grain": b_grain, "wild_carrot": b_wild_carrot,
-    "carrot_roasted": b_carrot_roasted, "hazelnuts": b_hazelnuts, "nuts_roasted": b_nuts_roasted, "fish_raw": b_fish_raw,
-    "fish_cooked": b_fish_cooked, "flatbread": b_flatbread, "porridge": b_porridge, "stew": b_stew, "poultice": b_poultice,
+    "carrot_roasted": b_carrot_roasted, "hazelnuts": b_hazelnuts, "nuts_roasted": b_nuts_roasted,
+    "flatbread": b_flatbread, "porridge": b_porridge, "stew": b_stew, "poultice": b_poultice,
     "digging_stick": b_digging_stick, "sickle": b_sickle, "fishing_spear": b_fishing_spear, "bone_knife": b_bone_knife,
     "clay_pot": b_clay_pot,
     "stone": b_stone, "flint": b_flint, "stick": b_stick, "wood": b_wood, "fiber": b_fiber, "hide": b_hide, "bone": b_bone,
@@ -1098,6 +1082,13 @@ def build(item_id):
     print("ITEM", item_id, "tris", tris, "size", [round(x, 3) for x in obj.dimensions])
 
 
+# Kenney Survival Kit meshes shipped as SM_Item_fish_raw / SM_Item_fish_cooked.
+# Not in BUILDERS, so a full regen cannot put the old sphere back.
+EXTERNAL_MODELS = {"fish_raw", "fish_cooked"}
+
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 for iid in (argv or list(BUILDERS.keys())):
+    if iid in EXTERNAL_MODELS:
+        print("ITEM", iid, "kept (Kenney fish)")
+        continue
     build(iid)

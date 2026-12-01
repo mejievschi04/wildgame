@@ -30,17 +30,15 @@ func _near(s: GameSession, npc: HumanNPC, dist: float) -> void:
 
 func test_camps_and_people_exist() -> void:
 	var s: GameSession = await _boot()
-	eq(s.world.camps.npcs.size(), 11, "ten camp residents and the coastal tower archer")
+	eq(s.world.camps.npcs.size(), 10, "ten camp residents; the start has no built camp and no guard")
 	for f in ["hunters", "clan", "gatherers"]:
 		var fire: Campfire = s.world.structures_root.get_node("camp_%s_fire" % f)
 		check(fire and fire.lit and fire.eternal, "%s camp fire burns" % f)
-	check(s.world.camps.has_node("PlayerCampMarker/CoastalHall") and
-		s.world.camps.has_node("PlayerCampMarker/LookoutTower"), "the coastal camp has its own shelter and tower")
+	check(s.world.structures_root.get_node_or_null("player_camp_fire") == null, "the player builds their own camp")
+	check(not s.world.camps.has_node("PlayerCampMarker"), "no hall or tower is waiting at the start")
 	eq(s.world.factions.stance(&"clan"), &"wary", "clan starts wary")
 	eq(s.world.factions.stance(&"gatherers"), &"neutral", "gatherers start neutral")
-	var tower = s.world.camps.get_node("PlayerCampMarker/LookoutTower")
-	var archer: HumanNPC = s.world.camps.npcs["npc_coastal_archer"]
-	check(archer.tower_archer and is_instance_valid(archer._bow), "coastal guard carries a bow")
+	var tower = s.world.camps.get_node("Kharum/LookoutTower")
 	s.player.teleport_to(tower.to_global(tower.foot))
 	for endpoint: Vector3 in [tower.LANDING, tower.foot]:
 		tower.perform_interaction(s.player, &"interact")

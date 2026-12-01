@@ -28,6 +28,9 @@ const CAMP_SAFE_RADIUS := 90.0
 const DESPAWN_RESPAWN_FRACTION := 0.25
 ## Spawns are pushed out of the camera's view cone (half-angle, degrees).
 const VIEW_HALF_ANGLE := 60.0
+## A territory has a small, stable chance of an active wolf pack during each in-game day.
+const WOLF_DAY_PERCENT := 8
+const WOLF_DAY_RETIRE_DISTANCE := 110.0
 
 var world: ForestWorld
 var enabled := true
@@ -70,6 +73,13 @@ static func is_dangerous(def: Dictionary) -> bool:
 	return str(def.get("diet", "prey")) != "prey"
 
 
+## One draw per territory and in-game day, not one draw per balance tick.
+static func wolf_roams(day: int, night: bool, home_id: String) -> bool:
+	if night:
+		return true
+	return int(("wolf:%s:%d" % [home_id, day]).hash()) % 100 < WOLF_DAY_PERCENT
+
+
 func can_respawn(species: StringName) -> bool:
 	return clock_hours() >= float(_next_ok.get(species, -INF))
 
@@ -84,6 +94,9 @@ func balance() -> void:
 		return
 	for a in living():
 		if a.state in [Animal.State.CHASE, Animal.State.ATTACK]:
+			continue
+		if _wolf_retires_by_day(a, p.global_position):
+			a.queue_free()
 			continue
 		if not _out_of_range(a, p.global_position):
 			continue
@@ -122,7 +135,10 @@ func balance() -> void:
 			# One group per species, on its own ground, only while the player is there.
 			if have > 0 or danger_spawned or int(budget[diet]) <= 0:
 				continue
-			if _home_near(species, p.global_position, HOME_MEET).is_empty():
+			var home := _home_near(species, p.global_position, HOME_MEET)
+			if home.is_empty():
+				continue
+			if species == &"wolf" and world.day_night and not wolf_roams(world.day_night.day, night, str(home.get("id", ""))):
 				continue
 		elif have >= int(def.get("max", 4)):
 			continue
@@ -229,6 +245,23 @@ func _out_of_range(a: Animal, player_pos: Vector3) -> bool:
 	if not _homes(a.species).is_empty():
 		return _home_near(a.species, player_pos, HOME_KEEP).is_empty()
 	return a.global_position.distance_to(player_pos) > DESPAWN_DISTANCE
+
+
+## Existing packs may leave after dawn, but never disappear near or in view of the player, or during an encounter.
+func _wolf_retires_by_day(a: Animal, player_pos: Vector3) -> bool:
+	if a.species != &"wolf" or world.day_night == null or world.day_night.is_night():
+		return false
+	if a.state not in [Animal.State.IDLE, Animal.State.PATROL, Animal.State.WANDER, Animal.State.REST]:
+		return false
+	if a.threat != null and is_instance_valid(a.threat):
+		return false
+	if a.global_position.distance_to(player_pos) < WOLF_DAY_RETIRE_DISTANCE:
+		return false
+	var home := _home_near(&"wolf", a.global_position, HOME_KEEP)
+	if home.is_empty() or wolf_roams(world.day_night.day, false, str(home.get("id", ""))):
+		return false
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	return cam == null or not _in_view(cam, a.global_position)
 
 
 ## Place a dangerous group on the ground the player has walked into. The pin is the home, not a ring around the player.

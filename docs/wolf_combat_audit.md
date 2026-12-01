@@ -1,0 +1,32 @@
+﻿# Audit inițial: lupta lupului
+
+## Resurse existente
+
+`assets/models/animals/SK_Wolf_Textured.glb` conține un schelet cu 33 de articulații, inclusiv spine, spine2, chest, neck, neck2, head, jaw, snout, urechi, trei segmente ale cozii și membre articulate. Modelul conține clipurile idle, walk, run, graze, alert, attack, death, attack_snap, attack_leap și attack_hamstring. Fiecare are 99 de canale de animație. Prezența canalelor nu demonstrează calitatea deformării sau sincronizarea contactului: acestea necesită inspecție vizuală.
+
+Profilul `data/species/wolf.tres` configurează patru atacuri: attack, attack_snap, attack_leap și attack_hamstring. Există sunete de atac, mârâit și urlet în `assets/audio/animals`.
+
+## Lipsuri față de cerințe
+
+Nu există clipuri distincte identificate pentru mușcătură în alergare, prindere și tragere cu animație pereche, doborâre contextuală cu animație pereche, reacții direcționale, cădere și ridicare. Numele clipurilor existente nu dovedește că acoperă corect toate fazele celor șase categorii. Nu au fost identificate resurse dedicate pentru respirație accelerată sau schelălăit.
+
+`world/animal_combat.gd` are o fereastră activă. Planificarea folosește poziții măsurate din clip, iar verificarea loviturii folosește poziții curente ale oaselor. Pentru lup, verificarea a fost restrânsă la snout și jaw; volumele victimei rămân aproximări anatomice și necesită validare vizuală. Există și logică de prindere, dar compatibilitatea animațiilor pereche și absența suprapunerilor nu sunt demonstrate.
+
+## Validare necesară înainte de integrare
+
+1. Scenă izolată lup contra lup, cu cameră liberă, pauză și slow motion, fără modificarea celorlalte specii.
+2. Inspectarea vizuală a tuturor clipurilor și a deformărilor, inclusiv a maxilarului și labelor; măsurarea intervalelor de contact.
+3. Animații lipsă și tranziții, inclusiv perechi pentru prindere și doborâre, înainte de activarea acestor comportamente.
+4. Contact urmărit în timp real pe schelet, cu verificări ale volumelor victimei și un singur hit per atac; testarea explicită a ratărilor și a suprapunerilor.
+5. Teste de mișcare, reacții, sunet și continuitate la viteză normală și redusă, apoi evaluarea comportamentului contextual față de alte specii.
+
+Acest audit nu certifică stabilitatea sistemului și nu reprezintă implementarea sau validarea luptei.
+
+## Progres experimental ulterior
+
+Scena `scenes/wolf_combat_test.tscn` pornește un duel izolat și permite slow motion cu Space; R repornește duelul. În această scenă sunt activate provizoriu mușcături laterale, o mușcătură pe ciclul de alergare, o săritură și reacții frontale, laterale și de împiedicare. Clipurile sunt generate prin `tools/gen_animal_attacks.gd -- --only=Wolf_Textured`, din `tools/wolf_clips.gd`. Cadrele individuale au fost inspectate, dar asta nu validează tranzițiile în mișcare sau contactul între două modele.
+
+Contactul atacului folosește un punct estimat spre dinți, transformat de osul maxilarului, și volume anatomice aproximative ale victimei. Traiectoria este eșantionată între cadrele fizice, iar contactele prea adânci în volum sunt respinse. Testele verifică un contact, o ratare, traversarea suprafeței între cadre, un singur hit per atac și condițiile pentru atacul în alergare și reacții. Duelurile automate s-au încheiat, însă nu garantează lipsa suprapunerilor sau calitatea animațiilor.
+
+În arena izolată există acum un prototip de prindere lup contra lup, cu două clipuri, ancoră pe osul victimei, mișcare prin coliziuni și corecție limitată. Nu pornește de la distanță sau din interiorul volumului victimei și se rupe dacă punctele se separă. Testele numerice și duelul cu mușcătura de prindere forțată verifică execuția. În plus față de capsula trunchiului, arena adaugă volume de coliziune pentru cap și bot, care urmăresc oasele; testele verifică apropierea frontală și volumul capetelor în timpul prinderii. Volumele sunt aproximative și nu dovedesc absența tuturor intersectărilor blănii sau ale membrelor. Contactul și animațiile pereche nu au fost încă validate vizual complet în mișcare; prototipul nu este integrat în joc. Prinderile generale și doborârile produse de lup rămân dezactivate. Nu există încă sunete dedicate de respirație accelerată sau schelălăit. Lipsește validarea vizuală completă în slow motion, inclusiv aterizările, tranzițiile, poziția labelor și contactul pe tot parcursul duelului. Comportamentul contextual față de alte specii nu a fost validat și nu trebuie considerat finalizat.
+

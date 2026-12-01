@@ -4,6 +4,11 @@ extends TestCase
 const Motion := preload("res://player/viewmodel_motion.gd")
 
 
+class MeleeTestPlayer extends Player:
+	func _ready() -> void:
+		pass
+
+
 func test_heavy_tool_lags_a_light_one() -> void:
 	var knife = Motion.new()
 	var club = Motion.new()
@@ -55,6 +60,31 @@ func test_each_held_item_has_its_own_weight() -> void:
 	check(float(knife.mass) < float(axe.mass), "a knife is lighter than an axe")
 	check(float(spear.length) > float(axe.length), "a spear reaches further than an axe")
 	check(float(knife.sprint) < float(axe.sprint), "a knife does not drop like an axe at a run")
+
+
+func test_melee_refreshes_aim_at_contact() -> void:
+	var p := MeleeTestPlayer.new()
+	tree.root.add_child(p)
+	p.set_process(false)
+	p.set_physics_process(false)
+	p.ray = RayCast3D.new()
+	p.ray.collision_mask = 1
+	p.add_child(p.ray)
+	var target := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	target.add_child(shape)
+	tree.root.add_child(target)
+	target.global_position = Vector3(0, 0, -1.5)
+	await tree.physics_frame
+	p.ray.target_position = Vector3(2.7, 0, 0)
+	p.ray.force_raycast_update()
+	check(not p.ray.is_colliding(), "the previous aim does not hit the target")
+	p.ray.target_position = Vector3(0, 0, -2.7)
+	check(p._resolve_swing(), "the strike uses the current aim rather than the previous ray result")
+	p.queue_free()
+	target.queue_free()
+	await tree.process_frame
 
 
 func _idle(m, mass: float) -> void:

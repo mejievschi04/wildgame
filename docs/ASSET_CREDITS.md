@@ -1,8 +1,8 @@
 # Third-party asset credits
 
-All listed assets are **CC0 1.0** (public domain) from Poly Haven — no attribution required,
-credited here voluntarily. Raw downloads live in `art_source/` (git-ignored); processed
-game-ready versions live in `assets/`.
+The table below is **CC0 1.0** (public domain) from Poly Haven — no attribution required,
+credited here voluntarily. The fish models are Kenney, also CC0, listed after the table.
+Raw downloads live in `art_source/` (git-ignored); processed game-ready versions live in `assets/`.
 
 | Asset | Type | Authors | Source |
 |---|---|---|---|
@@ -59,3 +59,11 @@ game-ready versions live in `assets/`.
 | Tree Stump 02 (`tree_stump_02`) | model 1k | Rob Tuytel | https://polyhaven.com/a/tree_stump_02 |
 | Weed Plant 02 (`weed_plant_02`) | model 1k | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/weed_plant_02 |
 | Wicker Basket 01 (`wicker_basket_01`) | model 1k | Kuutti Siitonen | https://polyhaven.com/a/wicker_basket_01 |
+
+## Kenney
+
+The raw and cooked fish meshes (`SM_Item_fish_raw`, `SM_Item_fish_cooked`) are the Survival Kit fish, also **CC0 1.0**. The cooked fish is the same mesh with a darker tint. Shared atlas: `assets/models/items/Textures/colormap.png`.
+
+| Asset | Type | Author | Source |
+|---|---|---|---|
+| Fish (`fish`) | model | Kenney | https://kenney.nl/assets/survival-kit |

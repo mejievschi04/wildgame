@@ -9,7 +9,7 @@ var swim_phase := 0.0
 func _init() -> void:
 	collision_layer = LAYER
 	collision_mask = 0
-	Graybox.add_shape(self, Graybox.box_shape(Vector3(0.40, 0.16, 0.14)), Vector3(-0.03, 0.05, 0))
+	Graybox.add_shape(self, Graybox.box_shape(Vector3(0.42, 0.22, 0.14)), Vector3.ZERO)
 	add_child(MODEL.instantiate())
 
 

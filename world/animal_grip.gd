@@ -229,7 +229,10 @@ func _can_mount(victim: Node3D) -> bool:
 	if not a._attack.get("mount", false) or not victim is Animal:
 		return false
 	var va := victim as Animal
-	if va.is_predator() or HitPhysics.species_mass(va.species) < HitPhysics.species_mass(a.species) * 2.0:
+	if a.lion:
+		if not a.lion.can_mount(va):
+			return false   # the lion: a bison or a giant deer, never a mammoth or a rhino
+	elif va.is_predator() or HitPhysics.species_mass(va.species) < HitPhysics.species_mass(a.species) * 2.0:
 		return false   # (a deer is not ridden: the leap bears it to the ground; no cat rides another predator)
 	var from := a.global_position - va.global_position
 	from.y = 0.0
