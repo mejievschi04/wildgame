@@ -552,6 +552,8 @@ func _update_label() -> void:
 			var to := "  -> %.1f m" % a.threat.global_position.distance_to(a.global_position) if a.threat and is_instance_valid(a.threat) else ""
 			var fall: String = ["", "  THROWN", "  DOWN", "  GETTING UP", "  DOWN (limp)"][a._tumble]
 			var wind := "  WINDED" if a.stamina.winded() else ""
+			if a._herd_members().size() > 1 and a.state in [Animal.State.CHASE, Animal.State.ATTACK, Animal.State.HUNT_PREY]:
+				wind += "  [%s]" % AnimalPack.NAMES[AnimalPack.role_of(a)]
 			t += "%-9s %4d/%-4d  st %3d%%  %s%s%s%s\n" % [a.species, int(a.health), int(a.max_health),
 				int(a.stamina.fraction() * 100.0), Animal.State.keys()[a.state], to, fall, wind]
 		elif n is HumanNPC:

@@ -40,6 +40,8 @@ func desired() -> Dictionary:
 			var from := a.threat.global_position if a.threat and is_instance_valid(a.threat) else a.last_known
 			var away := a.global_position - from
 			away.y = 0.0
+			if a.is_prey():
+				away = _away_from_hunters(a, away)   # every wolf on it counts: one out ahead turns it back
 			away = away.normalized() if away.length() > 0.01 else -a.global_transform.basis.z
 			dir = away if a._flee_dir == Vector3.ZERO else a._flee_dir * 0.6 + away * 0.4
 			dir += separation() * 0.8
@@ -94,14 +96,14 @@ func desired() -> Dictionary:
 				# pack further out, so they do not all bite at once), and closes again when it is ready to strike
 				var pack := a._herd_members().size() > 1
 				var hold := a._attack_cd > 0.25 or a._waiting or a._regroup_t > 0.0
-				if pack and not hold and a.leader() != a and d > strike_at + 0.8 and d < 12.0:
-					# the leader comes at it head on and holds its eye; the others go round to its flank and rear
-					var foe_fwd := a.facing_of(a.threat)
-					var from_foe := Vector3(-dir.x, 0.0, -dir.z).normalized()
-					if foe_fwd.dot(from_foe) > 0.2:
-						var spot := a.threat.global_position \
-							+ (-foe_fwd * 0.5 + foe_fwd.cross(Vector3.UP) * a._orbit).normalized() * strike_at
-						dir = spot - a.global_position
+				if pack and not hold and d > strike_at + 0.8 and d < 12.0:
+					# each to its place round the foe (AnimalPack): the lead in front holding its eye, the flanks
+					# at its sides, the chaser at its rear
+					var spot := AnimalPack.place(AnimalPack.role_of(a), a.threat, strike_at)
+					var to_spot := spot - a.global_position
+					to_spot.y = 0.0
+					if to_spot.length() > 0.8:
+						dir = to_spot
 				if (pack or a.circles()) and hold and d < 9.0:
 					var ring := 5.5 if pack else float(a.def.attack_range) + 1.7
 					if a._regroup_t > 0.0:
@@ -137,6 +139,15 @@ func desired() -> Dictionary:
 				speed = run if dp > minf(a.combat.max_reach() * 0.8, a._engage_d) else walk
 				if dp < 12.0 and dp > 3.0:
 					speed = run * 1.1   # the final rush: a hunter closes faster than it can keep up for long
+				var role := AnimalPack.role_of(a)
+				if role in [AnimalPack.Role.FLANK_L, AnimalPack.Role.FLANK_R, AnimalPack.Role.CUTOFF, AnimalPack.Role.RECOVER] \
+						and AnimalPack.is_hunt(a.threat):
+					# its place in the pack's run: alongside a haunch, out ahead to turn it, or hanging back
+					var to := AnimalPack.approach(role, a.threat, a.global_position, a.combat.max_reach()) - a.global_position
+					to.y = 0.0
+					if to.length() > 1.0 or role == AnimalPack.Role.RECOVER:
+						dir = to
+						speed = walk * 1.8 if role == AnimalPack.Role.RECOVER else run * (1.1 if to.length() > 3.0 else 1.0)
 		Animal.State.ALERT, Animal.State.SUSPICIOUS, Animal.State.ATTACK:
 			var look := a.last_known if a.state != Animal.State.ATTACK or a.threat == null or not is_instance_valid(a.threat) else a.near_spot(a.threat)   # (at the nearest part of it)
 			dir = look - a.global_position
@@ -273,3 +284,18 @@ static func _fleeing_velocity(n: Node3D) -> Vector3:
 		var v := (n as CharacterBody3D).velocity
 		return Vector3(v.x, 0.0, v.z)
 	return Vector3.ZERO
+
+
+## Prey runs from all the hunters on it, the nearest most (a wolf cutting it off ahead turns it back into the others).
+static func _away_from_hunters(a: Animal, fallback: Vector3) -> Vector3:
+	var push := Vector3.ZERO
+	for n: Node in a.get_tree().get_nodes_in_group("animal"):
+		var h := n as Animal
+		if h == null or h == a or h.is_dead() or h.threat != a:
+			continue
+		var off := a.global_position - h.global_position
+		off.y = 0.0
+		var d := off.length()
+		if d > 0.1 and d < 25.0:
+			push += off / d * (1.0 / maxf(d, 2.0))
+	return push if push.length() > 0.001 else fallback

@@ -82,6 +82,8 @@ func _foe_out() -> bool:
 func may_strike() -> bool:
 	if a.threat == null or not is_instance_valid(a.threat):
 		return true
+	if AnimalPack.role_of(a) == AnimalPack.Role.RECOVER:
+		return false   # spent or hurt: it hangs back until it has its breath
 	var n := 0
 	for m: Animal in a._herd_members():
 		if m == a or m.is_dead() or m.threat != a.threat:
@@ -408,12 +410,16 @@ func think_predator(_dt: float, p: Node3D, stim: float) -> void:
 				else:
 					a._set_state(Animal.State.CHASE if a.threat else Animal.State.PATROL)
 		Animal.State.HUNT_PREY:
+			var shared := AnimalPack.pack_prey(a)
+			if shared and shared != a.threat and a.grip.on == null:
+				a.threat = shared   # the pack runs down one animal together: the one its leader is on
 			if a.threat == null or not is_instance_valid(a.threat) or a.state_time > 35.0:
 				a._set_state(Animal.State.PATROL)
 			elif a.threat is Animal and (a.threat as Animal).is_dead():
 				a._carcass = a.threat
 				a._set_state(Animal.State.FEED)
-			elif a.reach_dist(a.threat) <= minf(a.combat.max_reach(), a._engage_d) and a._attack_cd <= 0.0:
+			elif a.reach_dist(a.threat) <= minf(a.combat.max_reach(), a._engage_d) and a._attack_cd <= 0.0 \
+					and AnimalPack.role_of(a) != AnimalPack.Role.RECOVER:
 				if a._anim and a._anim.has_animation("attack"):
 					if a.combat.ready_to_strike():
 						a._set_state(Animal.State.ATTACK)   # a real move on the prey: the leap, the snap, the go at the legs

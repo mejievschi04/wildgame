@@ -169,3 +169,19 @@ Not done (needs clips): paired attacker+victim animations; directional hit-react
 - Seen in the arena: the bear's swat bowls a wolf over; wolves hang on its legs; the bear, at ~40 % stamina, strikes
   less often. Bench: all 12 matches end normally; fastest bodies are the cats' own pounces (12–13 m/s).
 Needs clips for a finished look: limp walk, exhausted idle, directional stumbles.
+
+## Stage 6 — the pack (2026-12-01)
+- **`world/animal_pack.gd`** (`AnimalPack`, static coordinator): the members of a pack on one foe get roles every
+  0.4 s — nearest free place to each, keeping its last role unless another place is 2.5 m nearer; spent or badly hurt
+  members are RECOVER (hang back, never go in). Each member keeps its own AI.
+  - On running prey: LEAD on its heels, FLANK_L / FLANK_R alongside its haunches, CUTOFF 12 m ahead on its line to
+    turn it, extra members CHASER. On the way out the flanks fan out to their own side (a V, not a bunch).
+  - On a beast that stands: LEAD in front (the pack's leader preferred, holding its eye), flanks at its sides,
+    CHASER at its rear. At most two go in at once (as before, `may_strike`).
+- **One prey for the pack** (`AnimalPack.pack_prey`): members run down the animal their leader is on (the weakest,
+  from the `pack_select` habit) instead of splitting over the herd.
+- **Prey flees from every hunter on it** (`AnimalLocomotion._away_from_hunters`), the nearest most: a wolf ahead
+  turns it back into the others.
+- Arena label shows each member's role (`[lead]`, `[flank L]` …).
+Result: in the deer hunt all three wolves take one deer, lead + both flanks; kills in 16–25 s (33–36 before) with
+fewer bites; in the fights with big beasts all roles appear (lead, flanks, chaser, cut-off, recover).
