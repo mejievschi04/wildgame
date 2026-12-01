@@ -274,6 +274,7 @@ func update(delta: float) -> void:
 		a._play(String(a._attack.clip), false)
 		a.voice(&"attack", 0.8)
 		a.tally.strikes += 1
+		a.stamina.on_strike(float(a._attack.get("damage", 1.0)))
 		if a.threat is Animal and is_instance_valid(a.threat):
 			(a.threat as Animal).combat.see_strike(a, a._windup, String(a._attack.clip))
 	if a._windup >= 0.0:

@@ -26,6 +26,7 @@ habits = {
 "freeze": 2.5,
 "zigzag": 0.45
 }
+run_cost = 7.0
 habitat = PackedStringArray("ossara", "tavren", "meyra", "swamp", "kharum", "aruun")
 jungle = true
 common = true

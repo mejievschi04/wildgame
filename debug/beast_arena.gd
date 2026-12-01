@@ -491,7 +491,9 @@ func _update_label() -> void:
 			var a := n as Animal
 			var to := "  -> %.1f m" % a.threat.global_position.distance_to(a.global_position) if a.threat and is_instance_valid(a.threat) else ""
 			var fall: String = ["", "  THROWN", "  DOWN", "  GETTING UP", "  DOWN (limp)"][a._tumble]
-			t += "%-9s %4d/%-4d  %s%s%s\n" % [a.species, int(a.health), int(a.max_health), Animal.State.keys()[a.state], to, fall]
+			var wind := "  WINDED" if a.stamina.winded() else ""
+			t += "%-9s %4d/%-4d  st %3d%%  %s%s%s%s\n" % [a.species, int(a.health), int(a.max_health),
+				int(a.stamina.fraction() * 100.0), Animal.State.keys()[a.state], to, fall, wind]
 		elif n is HumanNPC:
 			var h := n as HumanNPC
 			t += "%-9s %4d/%-4d  %s\n" % ["hunter", int(h.health), int(h.max_health), HumanNPC.State.keys()[h.state]]

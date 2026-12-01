@@ -1,159 +1,1015 @@
 {
-	"deer": {
-		"model": "res://assets/models/animals/SK_Deer_Textured.glb", "diet": "prey", "common": true, "health": 80, "skull": 14,
-		"mind": {"bold": 0.15, "curious": 0.4, "aggressive": 0.02, "memory": 600},
-		"behavior": {"freeze": 2.5, "zigzag": 0.45},
-		"walk": 1.5, "run": 9.5, "turn": 3.2, "sight": 34, "fov": 210, "hearing": 22, "smell": 36,
-		"radius": 0.35, "height": 1.5, "length": 1.4,
-		"loot": {"meat_raw": 6, "hide": 2, "bone": 3}, "group": [6, 8], "max": 8, "track": "hoof",
-		"spawn_min": 55, "spawn_max": 95,
-		"habitat": ["ossara","tavren","meyra","swamp","kharum","aruun"], "min_wild": 0, "respawn_h": 2, "jungle": true, "tundra": false
-	},
-	"megaloceros": {
-		"model": "res://assets/models/animals/SK_Megaloceros_Textured.glb", "diet": "prey", "health": 220, "skull": 24,
-		"mind": {"bold": 0.4, "curious": 0.3, "aggressive": 0.3, "memory": 600},
-		"behavior": {"at_bay": true},
-		"damage": 30, "attack_range": 2.8, "attack_windup": 0.5, "attack_cooldown": 1.8, "give_up": 7.0, "charge_range": 6.0, "fire_fear": 6.0,
-		"fight": {"counter": 0.3},
-		"attacks": [
-			{"clip": "attack", "windup": 0.5, "damage": 1.0, "range": 2.8, "arc": 0.4, "weight": 2},
-			{"clip": "x/attack_antler", "windup": 0.48, "damage": 1.1, "range": 3.0, "arc": 0.3, "weight": 3, "cooldown": 1.0, "hold": 1.0, "toss": 3.5, "sweep": true},
-			{"clip": "x/attack_hooves", "windup": 0.58, "damage": 0.9, "range": 2.4, "arc": 0.6, "weight": 2, "cooldown": 1.0, "hold": 1.1, "when": "down"}
-		],
-		"walk": 1.6, "run": 11.0, "turn": 2.6, "sight": 38, "fov": 220, "hearing": 24, "smell": 40,
-		"radius": 0.45, "height": 2.4, "length": 2.0,
-		"loot": {"meat_raw": 14, "hide": 4, "bone": 6}, "group": [4, 6], "max": 6, "track": "hoof", "track_scale": 1.4,
-		"spawn_min": 60, "spawn_max": 110,
-		"habitat": ["meyra","ossara","tavren","swamp","steppe"], "min_wild": 350, "respawn_h": 8, "jungle": true, "tundra": false
-	},
-	"wolf": {
-		"model": "res://assets/models/animals/SK_Wolf_Textured.glb", "diet": "predator", "health": 70, "skull": 14,
-		"mind": {"bold": 0.55, "curious": 0.7, "aggressive": 0.55, "memory": 900},
-		"behavior": {"pack_select": true},
-		"walk": 1.7, "run": 8.2, "turn": 4.5, "sight": 42, "fov": 230, "hearing": 38, "smell": 75,
-		"radius": 0.3, "height": 0.9, "length": 1.1,
-		"damage": 14, "attack_range": 1.7, "attack_windup": 0.45, "attack_cooldown": 1.6, "bleed_chance": 0.35,
-		"fight": {"dodge": 1.4, "combo": 0.2, "combo_len": 1},
-		"attacks": [
-			{"clip": "attack", "grip": [0.8, 1.6], "windup": 0.45, "damage": 1.0, "range": 1.9, "arc": 0.4, "weight": 3, "lunge": [0.22, 0.45, 0.45, 0], "stop": 0.9},
-			{"clip": "attack_snap", "windup": 0.22, "damage": 0.6, "range": 1.6, "arc": 0.5, "weight": 3, "cooldown": 0.5, "hold": 0.55, "combo": true, "when": "down"},
-			{"clip": "attack_leap", "grip": [1.0, 2.0], "windup": 0.6, "damage": 1.6, "range": 3.6, "arc": 0.75, "weight": 1.5, "cooldown": 1.5, "lunge": [0.33, 0.6, 3.0, 0], "stop": 0.8, "hold": 1.15, "pin": 1.0, "when": "far"},
-			{"clip": "attack_hamstring", "grip": [0.5, 1.0], "windup": 0.4, "damage": 0.7, "range": 2.1, "arc": -0.2, "weight": 2, "bleed": 0.9, "lunge": [0.08, 0.36, 0.6, -35], "stop": 0.6, "hold": 0.8, "cripple": 5.0, "when": "flank"}
-		],
-		"give_up": 22.0, "flee_health": 0.4, "fire_fear": 7.0, "max_prey_health": 160,
-		"loot": {"meat_raw": 3, "hide": 1, "bone": 2}, "group": [2, 3], "max": 3, "track": "paw",
-		"spawn_min": 48, "spawn_max": 90,
-		"habitat": ["ossara","tavren","kharum","tundra","steppe","aruun"], "min_wild": 130, "respawn_h": 24, "jungle": false, "tundra": true
-	},
-	"lion": {
-		"model": "res://assets/models/animals/SK_Lion_Textured.glb", "diet": "predator", "territory": 10.0, "max_prey_health": 250,
-		"mind": {"bold": 0.7, "curious": 0.45, "aggressive": 0.6, "memory": 900},
-		"behavior": {"day_rest": true, "crouch_stalk": true, "sprint_limit": 9},
-		"health": 200, "skull": 26, "walk": 1.4, "run": 11.0, "turn": 3.5, "sight": 45, "fov": 220, "hearing": 40, "smell": 70,
-		"radius": 0.29, "height": 1.02, "length": 1.78,
-		"damage": 38, "attack_range": 2.0, "attack_windup": 0.4, "pounce": 10.0, "attack_cooldown": 1.8, "bleed_chance": 0.7,
-		"fight": {"faceoff": 1.8, "dodge": 1.1, "combo": 0.45, "combo_len": 2},
-		"attacks": [
-			{"clip": "attack", "grip": [1.0, 2.0], "windup": 0.4, "damage": 1.0, "range": 2.0, "arc": 0.4, "weight": 3, "when": "down"},
-			{"clip": "x/attack_swipe", "windup": 0.42, "damage": 0.8, "range": 2.1, "arc": 0.3, "weight": 3, "bleed": 0.8, "cooldown": 0.8, "hold": 0.9, "combo": true},
-			{"clip": "x/attack_pounce", "grip": [1.2, 2.2], "windup": 0.72, "damage": 1.5, "range": 4.2, "arc": 0.7, "weight": 1.5, "cooldown": 1.4, "lunge": [0.38, 0.72, 3.4, 0], "stop": 1.0, "hold": 1.25, "pin": 1.3, "when": "far"}
-		],
-		"give_up": 15.0, "flee_health": 0.35, "fire_fear": 7.0,
-		"loot": {"meat_raw": 10, "hide": 3, "bone": 5}, "group": [1, 2], "max": 2, "track": "paw", "track_scale": 1.7,
-		"spawn_min": 70, "spawn_max": 110,
-		"habitat": ["canyon"], "min_wild": 260, "respawn_h": 48, "jungle": true, "tundra": false
-	},
-	"smilodon": {
-		"model": "res://assets/models/animals/SK_Smilodon.glb", "diet": "predator", "territory": 10.0, "max_prey_health": 250,
-		"mind": {"bold": 0.75, "curious": 0.3, "aggressive": 0.7, "memory": 900},
-		"behavior": {"ambush": true, "crouch_stalk": true, "sprint_limit": 6, "drag": 18, "pounce_bonus": 1.6},
-		"health": 200, "skull": 28, "walk": 1.4, "run": 10.5, "turn": 3.5, "sight": 45, "fov": 220, "hearing": 40, "smell": 70,
-		"radius": 0.34, "height": 1.20, "length": 2.1,
-		"damage": 38, "attack_range": 2.0, "attack_windup": 0.45, "pounce": 9.0, "attack_cooldown": 1.9, "bleed_chance": 0.7,
-		"fight": {"faceoff": 1.4, "dodge": 0.6, "combo": 0.25, "combo_len": 1},
-		"attacks": [
-			{"clip": "attack", "grip": [1.0, 2.0], "windup": 0.45, "damage": 1.0, "range": 2.0, "arc": 0.4, "weight": 2},
-			{"clip": "x/attack_swipe", "windup": 0.42, "damage": 0.8, "range": 2.1, "arc": 0.3, "weight": 2, "bleed": 0.8, "cooldown": 0.8, "hold": 0.9, "combo": true},
-			{"clip": "x/attack_pounce", "grip": [1.2, 2.2], "windup": 0.72, "damage": 1.4, "range": 4.0, "arc": 0.7, "weight": 2, "cooldown": 1.4, "lunge": [0.38, 0.72, 3.2, 0], "stop": 1.1, "hold": 1.25, "pin": 1.8, "when": "far"},
-			{"clip": "x/attack_stab", "grip": [0.8, 1.5], "windup": 0.5, "damage": 1.6, "range": 2.2, "arc": 0.55, "weight": 2, "bleed": 1.0, "cooldown": 1.3, "lunge": [0.35, 0.5, 0.5, 0], "stop": 1.1, "hold": 1.05, "when": "down", "combo": true}
-		],
-		"give_up": 15.0, "flee_health": 0.35, "fire_fear": 7.0,
-		"loot": {"meat_raw": 10, "hide": 3, "bone": 5}, "group": [1, 1], "max": 1, "track": "paw", "track_scale": 1.7,
-		"spawn_min": 80, "spawn_max": 120,
-		"habitat": ["canyon","kharum"], "min_wild": 300, "respawn_h": 48, "jungle": true, "tundra": false
-	},
 	"bear": {
-		"model": "res://assets/models/animals/SK_Bear_Textured.glb", "diet": "predator", "hunts": false, "territory": 14.0,
-		"mind": {"bold": 0.8, "curious": 0.75, "aggressive": 0.6, "memory": 1200},
-		"behavior": {"forage": true, "mock_charges": 1, "mock_stop": 5.0},
+		"diet": "predator",
+		"model": "res://assets/models/animals/SK_Bear_Textured.glb",
+		"track": "paw",
+		"habitat": [
+			"tavren",
+			"kharum",
+			"tundra",
+			"swamp"
+		],
+		"jungle": false,
+		"tundra": true,
+		"group": [
+			1,
+			1
+		],
+		"max": 1,
+		"loot": {
+			"bone": 8,
+			"hide": 5,
+			"meat_raw": 20
+		},
+		"behavior": {
+			"forage": true,
+			"mock_charges": 1,
+			"mock_stop": 5
+		},
+		"mind": {
+			"bold": 0.8,
+			"curious": 0.75,
+			"aggressive": 0.6,
+			"memory": 1200
+		},
+		"health": 380,
+		"radius": 0.75,
+		"length": 3,
+		"height": 1.95,
+		"walk": 1.85,
+		"run": 9.4,
+		"turn": 2.4,
+		"skull": 42,
+		"sight": 34,
+		"hearing": 40,
+		"smell": 90,
+		"fov": 240,
+		"spawn_min": 60,
+		"spawn_max": 110,
+		"min_wild": 200,
+		"respawn_h": 48,
+		"stamina": 100,
+		"stamina_regen": 8,
+		"run_cost": 9,
+		"strike_cost": 15,
 		"model_scale": 1.35,
-		"health": 380, "skull": 42, "walk": 1.85, "run": 9.4, "turn": 2.4, "sight": 34, "fov": 240, "hearing": 40, "smell": 90,
-		"radius": 0.75, "height": 1.95, "length": 3.0,
-		"damage": 38, "attack_range": 3.0, "attack_windup": 0.6, "attack_cooldown": 1.7, "bleed_chance": 0.6,
-		"fight": {"faceoff": 2.2, "combo": 0.35, "combo_len": 1, "counter": 0.55},
+		"flee_health": 0.3,
+		"fire_fear": 6,
+		"give_up": 14,
+		"damage": 38,
+		"attack_range": 3,
+		"attack_windup": 0.6,
+		"attack_cooldown": 1.7,
+		"bleed_chance": 0.6,
+		"territory": 14,
+		"track_scale": 2.5,
+		"hunts": false,
 		"attacks": [
-			{"clip": "attack", "windup": 0.6, "damage": 1.0, "range": 3.4, "arc": 0.1, "weight": 3, "combo": true, "lunge": [0.15, 0.55, 1.4, 0], "stop": 1.7},
-			{"clip": "x/attack_bite", "grip": [0.8, 1.5], "windup": 0.42, "damage": 0.7, "range": 2.8, "arc": 0.5, "weight": 3, "cooldown": 0.6, "hold": 0.8, "when": "down"},
-			{"clip": "x/attack_slam", "windup": 0.9, "damage": 1.7, "range": 3.3, "arc": 0.3, "weight": 1.5, "cooldown": 1.4, "lunge": [0.72, 0.9, 0.9, 0], "stop": 1.7, "hold": 1.5, "pin": 1.2, "sweep": true}
+			{
+				"clip": "attack",
+				"windup": 0.6,
+				"damage": 1,
+				"range": 3.4,
+				"arc": 0.1,
+				"weight": 3,
+				"stop": 1.7,
+				"lunge": [
+					0.15,
+					0.55,
+					1.4,
+					0
+				],
+				"combo": true
+			},
+			{
+				"clip": "x/attack_bite",
+				"windup": 0.42,
+				"damage": 0.7,
+				"range": 2.8,
+				"arc": 0.5,
+				"weight": 3,
+				"cooldown": 0.6,
+				"hold": 0.8,
+				"when": "down",
+				"grip": [
+					0.8,
+					1.5
+				]
+			},
+			{
+				"clip": "x/attack_slam",
+				"windup": 0.9,
+				"damage": 1.7,
+				"range": 3.3,
+				"arc": 0.3,
+				"weight": 1.5,
+				"cooldown": 1.4,
+				"hold": 1.5,
+				"stop": 1.7,
+				"pin": 1.2,
+				"lunge": [
+					0.72,
+					0.9,
+					0.9,
+					0
+				],
+				"sweep": true
+			}
 		],
-		"give_up": 14.0, "flee_health": 0.3, "fire_fear": 6.0,
-		"loot": {"meat_raw": 20, "hide": 5, "bone": 8}, "group": [1, 1], "max": 1, "track": "paw", "track_scale": 2.5,
-		"spawn_min": 60, "spawn_max": 110,
-		"habitat": ["tavren","kharum","tundra","swamp"], "min_wild": 200, "respawn_h": 48, "jungle": false, "tundra": true
-	},
-	"rhino": {
-		"model": "res://assets/models/animals/SK_Rhino_Textured.glb", "diet": "defensive", "health": 600, "skull": 55,
-		"mind": {"bold": 0.85, "curious": 0.2, "aggressive": 0.75, "memory": 900},
-		"behavior": {"blind_charge": true, "straight_charge": 3.0, "mock_charges": 1},
-		"walk": 1.3, "run": 4.5, "turn": 1.7, "sight": 18, "fov": 260, "hearing": 42, "smell": 85,
-		"radius": 0.6, "height": 1.8, "length": 3.0,
-		"damage": 45, "attack_range": 2.9, "attack_windup": 0.55, "idle_rate": 0.55, "attack_cooldown": 2.4, "bleed_chance": 0.5,
-		"fight": {"faceoff": 1.2, "counter": 0.4},
-		"attacks": [
-			{"clip": "attack", "windup": 0.55, "damage": 1.0, "range": 2.9, "arc": 0.4, "weight": 2, "toss": 4.0},
-			{"clip": "x/attack_hook", "windup": 0.48, "damage": 1.0, "range": 3.0, "arc": 0.2, "weight": 3, "cooldown": 0.9, "hold": 1.0, "toss": 3.0, "when": "down"},
-			{"clip": "x/attack_ram", "windup": 0.42, "damage": 1.3, "range": 5.0, "arc": 0.6, "weight": 2, "cooldown": 1.2, "lunge": [0.08, 0.42, 3.2, 0], "stop": 1.8, "hold": 0.95, "toss": 6.0, "when": "far"}
-		],
-		"charge_range": 12.0, "give_up": 8.0, "flee_health": 0.2, "fire_fear": 7.0,
-		"loot": {"meat_raw": 24, "hide": 6, "bone": 8}, "group": [3, 5], "max": 5, "track": "pad", "track_scale": 1.6,
-		"spawn_min": 70, "spawn_max": 110,
-		"habitat": ["steppe","ilmar"], "min_wild": 240, "respawn_h": 24, "jungle": false, "tundra": true
+		"fight": {
+			"faceoff": 2.2,
+			"combo": 0.35,
+			"combo_len": 1,
+			"counter": 0.55
+		}
 	},
 	"bison": {
-		"model": "res://assets/models/animals/SK_Bison_Textured.glb", "diet": "defensive", "health": 380, "skull": 38,
-		"mind": {"bold": 0.6, "curious": 0.25, "aggressive": 0.45, "memory": 900},
-		"behavior": {"trample": 0.6, "mock_charges": 1},
-		"walk": 1.4, "run": 5.5, "turn": 2.0, "sight": 32, "fov": 290, "hearing": 40, "smell": 80,
-		"radius": 0.45, "height": 1.9, "length": 2.6,
-		"damage": 30, "attack_range": 2.4, "attack_windup": 0.5, "idle_rate": 0.55, "attack_cooldown": 2.0, "bleed_chance": 0.4,
-		"fight": {"faceoff": 1.6, "counter": 0.45},
-		"attacks": [
-			{"clip": "attack", "windup": 0.5, "damage": 1.0, "range": 2.4, "arc": 0.4, "weight": 2, "toss": 3.0},
-			{"clip": "x/attack_hook", "windup": 0.48, "damage": 1.0, "range": 2.6, "arc": 0.2, "weight": 3, "cooldown": 0.9, "hold": 1.0, "toss": 4.5},
-			{"clip": "x/attack_ram", "windup": 0.42, "damage": 1.3, "range": 4.6, "arc": 0.6, "weight": 2, "cooldown": 1.2, "lunge": [0.08, 0.42, 3.0, 0], "stop": 1.6, "hold": 0.95, "toss": 5.0, "when": "far"}
+		"diet": "defensive",
+		"model": "res://assets/models/animals/SK_Bison_Textured.glb",
+		"track": "hoof",
+		"habitat": [
+			"steppe",
+			"ossara"
 		],
-		"charge_range": 6.0, "give_up": 7.0, "flee_health": 0.3, "fire_fear": 7.0,
-		"loot": {"meat_raw": 18, "hide": 5, "bone": 7}, "group": [6, 8], "max": 8, "track": "hoof", "track_scale": 1.5,
-		"spawn_min": 55, "spawn_max": 100,
-		"habitat": ["steppe","ossara"], "min_wild": 150, "respawn_h": 12, "jungle": false, "tundra": true
+		"jungle": false,
+		"tundra": true,
+		"group": [
+			6,
+			8
+		],
+		"max": 8,
+		"loot": {
+			"bone": 7,
+			"hide": 5,
+			"meat_raw": 18
+		},
+		"behavior": {
+			"mock_charges": 1,
+			"trample": 0.6
+		},
+		"mind": {
+			"bold": 0.6,
+			"curious": 0.25,
+			"aggressive": 0.45,
+			"memory": 900
+		},
+		"health": 380,
+		"radius": 0.45,
+		"length": 2.6,
+		"height": 1.9,
+		"walk": 1.4,
+		"run": 5.5,
+		"turn": 2,
+		"skull": 38,
+		"sight": 32,
+		"hearing": 40,
+		"smell": 80,
+		"fov": 290,
+		"spawn_min": 55,
+		"spawn_max": 100,
+		"min_wild": 150,
+		"respawn_h": 12,
+		"stamina": 100,
+		"stamina_regen": 8,
+		"run_cost": 8,
+		"strike_cost": 12,
+		"idle_rate": 0.55,
+		"flee_health": 0.3,
+		"fire_fear": 7,
+		"give_up": 7,
+		"damage": 30,
+		"attack_range": 2.4,
+		"attack_windup": 0.5,
+		"attack_cooldown": 2,
+		"bleed_chance": 0.4,
+		"charge_range": 6,
+		"track_scale": 1.5,
+		"attacks": [
+			{
+				"clip": "attack",
+				"windup": 0.5,
+				"damage": 1,
+				"range": 2.4,
+				"arc": 0.4,
+				"weight": 2,
+				"toss": 3
+			},
+			{
+				"clip": "x/attack_hook",
+				"windup": 0.48,
+				"damage": 1,
+				"range": 2.6,
+				"arc": 0.2,
+				"weight": 3,
+				"cooldown": 0.9,
+				"hold": 1,
+				"toss": 4.5
+			},
+			{
+				"clip": "x/attack_ram",
+				"windup": 0.42,
+				"damage": 1.3,
+				"range": 4.6,
+				"arc": 0.6,
+				"weight": 2,
+				"cooldown": 1.2,
+				"hold": 0.95,
+				"stop": 1.6,
+				"toss": 5,
+				"when": "far",
+				"lunge": [
+					0.08,
+					0.42,
+					3,
+					0
+				]
+			}
+		],
+		"fight": {
+			"faceoff": 1.6,
+			"counter": 0.45
+		}
+	},
+	"deer": {
+		"diet": "prey",
+		"model": "res://assets/models/animals/SK_Deer_Textured.glb",
+		"track": "hoof",
+		"habitat": [
+			"ossara",
+			"tavren",
+			"meyra",
+			"swamp",
+			"kharum",
+			"aruun"
+		],
+		"jungle": true,
+		"tundra": false,
+		"group": [
+			6,
+			8
+		],
+		"max": 8,
+		"loot": {
+			"bone": 3,
+			"hide": 2,
+			"meat_raw": 6
+		},
+		"behavior": {
+			"freeze": 2.5,
+			"zigzag": 0.45
+		},
+		"mind": {
+			"bold": 0.15,
+			"curious": 0.4,
+			"aggressive": 0.02,
+			"memory": 600
+		},
+		"health": 80,
+		"radius": 0.35,
+		"length": 1.4,
+		"height": 1.5,
+		"walk": 1.5,
+		"run": 9.5,
+		"turn": 3.2,
+		"skull": 14,
+		"sight": 34,
+		"hearing": 22,
+		"smell": 36,
+		"fov": 210,
+		"spawn_min": 55,
+		"spawn_max": 95,
+		"min_wild": 0,
+		"respawn_h": 2,
+		"stamina": 100,
+		"stamina_regen": 10,
+		"run_cost": 7,
+		"strike_cost": 10,
+		"common": true
+	},
+	"lion": {
+		"diet": "predator",
+		"model": "res://assets/models/animals/SK_Lion_Textured.glb",
+		"track": "paw",
+		"habitat": [
+			"canyon"
+		],
+		"jungle": true,
+		"tundra": false,
+		"group": [
+			1,
+			2
+		],
+		"max": 2,
+		"loot": {
+			"bone": 5,
+			"hide": 3,
+			"meat_raw": 10
+		},
+		"behavior": {
+			"crouch_stalk": true,
+			"day_rest": true,
+			"sprint_limit": 9
+		},
+		"mind": {
+			"bold": 0.7,
+			"curious": 0.45,
+			"aggressive": 0.6,
+			"memory": 900
+		},
+		"health": 200,
+		"radius": 0.29,
+		"length": 1.78,
+		"height": 1.02,
+		"walk": 1.4,
+		"run": 11,
+		"turn": 3.5,
+		"skull": 26,
+		"sight": 45,
+		"hearing": 40,
+		"smell": 70,
+		"fov": 220,
+		"spawn_min": 70,
+		"spawn_max": 110,
+		"min_wild": 260,
+		"respawn_h": 48,
+		"stamina": 100,
+		"stamina_regen": 9,
+		"run_cost": 12,
+		"strike_cost": 12,
+		"flee_health": 0.35,
+		"fire_fear": 7,
+		"give_up": 15,
+		"damage": 38,
+		"attack_range": 2,
+		"attack_windup": 0.4,
+		"attack_cooldown": 1.8,
+		"bleed_chance": 0.7,
+		"pounce": 10,
+		"max_prey_health": 250,
+		"territory": 10,
+		"track_scale": 1.7,
+		"attacks": [
+			{
+				"clip": "attack",
+				"windup": 0.4,
+				"damage": 1,
+				"range": 2,
+				"arc": 0.4,
+				"weight": 3,
+				"when": "down",
+				"grip": [
+					1,
+					2
+				]
+			},
+			{
+				"clip": "x/attack_swipe",
+				"windup": 0.42,
+				"damage": 0.8,
+				"range": 2.1,
+				"arc": 0.3,
+				"weight": 3,
+				"cooldown": 0.8,
+				"hold": 0.9,
+				"bleed": 0.8,
+				"combo": true
+			},
+			{
+				"clip": "x/attack_pounce",
+				"windup": 0.72,
+				"damage": 1.5,
+				"range": 4.2,
+				"arc": 0.7,
+				"weight": 1.5,
+				"cooldown": 1.4,
+				"hold": 1.25,
+				"stop": 1,
+				"pin": 1.3,
+				"when": "far",
+				"lunge": [
+					0.38,
+					0.72,
+					3.4,
+					0
+				],
+				"grip": [
+					1.2,
+					2.2
+				]
+			}
+		],
+		"fight": {
+			"faceoff": 1.8,
+			"dodge": 1.1,
+			"combo": 0.45,
+			"combo_len": 2
+		}
 	},
 	"mammoth": {
-		"model": "res://assets/models/animals/SK_Mammoth_Textured.glb", "diet": "defensive", "health": 900, "skull": 80,
-		"mind": {"bold": 0.85, "curious": 0.4, "aggressive": 0.5, "memory": 1800},
-		"behavior": {"ring": 7.0, "mock_charges": 1, "mock_stop": 7.0},
-		"walk": 1.4, "run": 6.5, "turn": 1.3, "sight": 30, "fov": 280, "hearing": 45, "smell": 80,
-		"radius": 1.1, "height": 3.6, "length": 3.8,
-		"damage": 55, "attack_range": 3.6, "attack_windup": 0.7, "attack_cooldown": 2.6, "bleed_chance": 0.2,
-		"fight": {"faceoff": 2.0, "counter": 0.5},
-		"attacks": [
-			{"clip": "attack", "windup": 0.7, "damage": 1.0, "range": 3.6, "arc": 0.4, "weight": 3, "toss": 3.0},
-			{"clip": "attack_trunk", "windup": 0.42, "damage": 0.6, "range": 3.4, "arc": -0.2, "weight": 2, "cooldown": 0.7, "toss": 5.0, "sweep": true},
-			{"clip": "attack_stomp", "windup": 1.0, "damage": 1.5, "range": 2.8, "arc": 0.55, "weight": 1.5, "cooldown": 1.3, "pin": 1.5, "when": "down"},
-			{"clip": "attack_thrust", "windup": 0.62, "damage": 1.2, "range": 3.6, "arc": 0.7, "weight": 2, "toss": 6.0}
+		"diet": "defensive",
+		"model": "res://assets/models/animals/SK_Mammoth_Textured.glb",
+		"track": "pad",
+		"habitat": [
+			"steppe",
+			"tundra",
+			"sakhal"
 		],
-		"charge_range": 9.0, "give_up": 9.0, "flee_health": 0.2, "fire_fear": 8.0,
-		"loot": {"meat_raw": 40, "hide": 8, "bone": 14}, "group": [5, 7], "max": 7, "track": "pad", "track_scale": 3.2,
-		"spawn_min": 80, "spawn_max": 130,
-		"habitat": ["steppe","tundra","sakhal"], "min_wild": 700, "respawn_h": 24, "jungle": false, "tundra": true
+		"jungle": false,
+		"tundra": true,
+		"group": [
+			5,
+			7
+		],
+		"max": 7,
+		"loot": {
+			"bone": 14,
+			"hide": 8,
+			"meat_raw": 40
+		},
+		"behavior": {
+			"mock_charges": 1,
+			"mock_stop": 7,
+			"ring": 7
+		},
+		"mind": {
+			"bold": 0.85,
+			"curious": 0.4,
+			"aggressive": 0.5,
+			"memory": 1800
+		},
+		"health": 900,
+		"radius": 1.1,
+		"length": 3.8,
+		"height": 3.6,
+		"walk": 1.4,
+		"run": 6.5,
+		"turn": 1.3,
+		"skull": 80,
+		"sight": 30,
+		"hearing": 45,
+		"smell": 80,
+		"fov": 280,
+		"spawn_min": 80,
+		"spawn_max": 130,
+		"min_wild": 700,
+		"respawn_h": 24,
+		"stamina": 100,
+		"stamina_regen": 6,
+		"run_cost": 10,
+		"strike_cost": 15,
+		"flee_health": 0.2,
+		"fire_fear": 8,
+		"give_up": 9,
+		"damage": 55,
+		"attack_range": 3.6,
+		"attack_windup": 0.7,
+		"attack_cooldown": 2.6,
+		"bleed_chance": 0.2,
+		"charge_range": 9,
+		"track_scale": 3.2,
+		"attacks": [
+			{
+				"clip": "attack",
+				"windup": 0.7,
+				"damage": 1,
+				"range": 3.6,
+				"arc": 0.4,
+				"weight": 3,
+				"toss": 3
+			},
+			{
+				"clip": "attack_trunk",
+				"windup": 0.42,
+				"damage": 0.6,
+				"range": 3.4,
+				"arc": -0.2,
+				"weight": 2,
+				"cooldown": 0.7,
+				"toss": 5,
+				"sweep": true
+			},
+			{
+				"clip": "attack_stomp",
+				"windup": 1,
+				"damage": 1.5,
+				"range": 2.8,
+				"arc": 0.55,
+				"weight": 1.5,
+				"cooldown": 1.3,
+				"pin": 1.5,
+				"when": "down"
+			},
+			{
+				"clip": "attack_thrust",
+				"windup": 0.62,
+				"damage": 1.2,
+				"range": 3.6,
+				"arc": 0.7,
+				"weight": 2,
+				"toss": 6
+			}
+		],
+		"fight": {
+			"faceoff": 2,
+			"counter": 0.5
+		}
+	},
+	"megaloceros": {
+		"diet": "prey",
+		"model": "res://assets/models/animals/SK_Megaloceros_Textured.glb",
+		"track": "hoof",
+		"habitat": [
+			"meyra",
+			"ossara",
+			"tavren",
+			"swamp",
+			"steppe"
+		],
+		"jungle": true,
+		"tundra": false,
+		"group": [
+			4,
+			6
+		],
+		"max": 6,
+		"loot": {
+			"bone": 6,
+			"hide": 4,
+			"meat_raw": 14
+		},
+		"behavior": {
+			"at_bay": true
+		},
+		"mind": {
+			"bold": 0.4,
+			"curious": 0.3,
+			"aggressive": 0.3,
+			"memory": 600
+		},
+		"health": 220,
+		"radius": 0.45,
+		"length": 2,
+		"height": 2.4,
+		"walk": 1.6,
+		"run": 11,
+		"turn": 2.6,
+		"skull": 24,
+		"sight": 38,
+		"hearing": 24,
+		"smell": 40,
+		"fov": 220,
+		"spawn_min": 60,
+		"spawn_max": 110,
+		"min_wild": 350,
+		"respawn_h": 8,
+		"stamina": 100,
+		"stamina_regen": 8,
+		"run_cost": 8,
+		"strike_cost": 12,
+		"fire_fear": 6,
+		"give_up": 7,
+		"damage": 30,
+		"attack_range": 2.8,
+		"attack_windup": 0.5,
+		"attack_cooldown": 1.8,
+		"charge_range": 6,
+		"track_scale": 1.4,
+		"attacks": [
+			{
+				"clip": "attack",
+				"windup": 0.5,
+				"damage": 1,
+				"range": 2.8,
+				"arc": 0.4,
+				"weight": 2
+			},
+			{
+				"clip": "x/attack_antler",
+				"windup": 0.48,
+				"damage": 1.1,
+				"range": 3,
+				"arc": 0.3,
+				"weight": 3,
+				"cooldown": 1,
+				"hold": 1,
+				"toss": 3.5,
+				"sweep": true
+			},
+			{
+				"clip": "x/attack_hooves",
+				"windup": 0.58,
+				"damage": 0.9,
+				"range": 2.4,
+				"arc": 0.6,
+				"weight": 2,
+				"cooldown": 1,
+				"hold": 1.1,
+				"when": "down"
+			}
+		],
+		"fight": {
+			"counter": 0.3
+		}
+	},
+	"rhino": {
+		"diet": "defensive",
+		"model": "res://assets/models/animals/SK_Rhino_Textured.glb",
+		"track": "pad",
+		"habitat": [
+			"steppe",
+			"ilmar"
+		],
+		"jungle": false,
+		"tundra": true,
+		"group": [
+			3,
+			5
+		],
+		"max": 5,
+		"loot": {
+			"bone": 8,
+			"hide": 6,
+			"meat_raw": 24
+		},
+		"behavior": {
+			"blind_charge": true,
+			"mock_charges": 1,
+			"straight_charge": 3
+		},
+		"mind": {
+			"bold": 0.85,
+			"curious": 0.2,
+			"aggressive": 0.75,
+			"memory": 900
+		},
+		"health": 600,
+		"radius": 0.6,
+		"length": 3,
+		"height": 1.8,
+		"walk": 1.3,
+		"run": 4.5,
+		"turn": 1.7,
+		"skull": 55,
+		"sight": 18,
+		"hearing": 42,
+		"smell": 85,
+		"fov": 260,
+		"spawn_min": 70,
+		"spawn_max": 110,
+		"min_wild": 240,
+		"respawn_h": 24,
+		"stamina": 100,
+		"stamina_regen": 7,
+		"run_cost": 10,
+		"strike_cost": 14,
+		"idle_rate": 0.55,
+		"flee_health": 0.2,
+		"fire_fear": 7,
+		"give_up": 8,
+		"damage": 45,
+		"attack_range": 2.9,
+		"attack_windup": 0.55,
+		"attack_cooldown": 2.4,
+		"bleed_chance": 0.5,
+		"charge_range": 12,
+		"track_scale": 1.6,
+		"attacks": [
+			{
+				"clip": "attack",
+				"windup": 0.55,
+				"damage": 1,
+				"range": 2.9,
+				"arc": 0.4,
+				"weight": 2,
+				"toss": 4
+			},
+			{
+				"clip": "x/attack_hook",
+				"windup": 0.48,
+				"damage": 1,
+				"range": 3,
+				"arc": 0.2,
+				"weight": 3,
+				"cooldown": 0.9,
+				"hold": 1,
+				"toss": 3,
+				"when": "down"
+			},
+			{
+				"clip": "x/attack_ram",
+				"windup": 0.42,
+				"damage": 1.3,
+				"range": 5,
+				"arc": 0.6,
+				"weight": 2,
+				"cooldown": 1.2,
+				"hold": 0.95,
+				"stop": 1.8,
+				"toss": 6,
+				"when": "far",
+				"lunge": [
+					0.08,
+					0.42,
+					3.2,
+					0
+				]
+			}
+		],
+		"fight": {
+			"faceoff": 1.2,
+			"counter": 0.4
+		}
+	},
+	"smilodon": {
+		"diet": "predator",
+		"model": "res://assets/models/animals/SK_Smilodon.glb",
+		"track": "paw",
+		"habitat": [
+			"canyon",
+			"kharum"
+		],
+		"jungle": true,
+		"tundra": false,
+		"group": [
+			1,
+			1
+		],
+		"max": 1,
+		"loot": {
+			"bone": 5,
+			"hide": 3,
+			"meat_raw": 10
+		},
+		"behavior": {
+			"ambush": true,
+			"crouch_stalk": true,
+			"drag": 18,
+			"pounce_bonus": 1.6,
+			"sprint_limit": 6
+		},
+		"mind": {
+			"bold": 0.75,
+			"curious": 0.3,
+			"aggressive": 0.7,
+			"memory": 900
+		},
+		"health": 200,
+		"radius": 0.34,
+		"length": 2.1,
+		"height": 1.2,
+		"walk": 1.4,
+		"run": 10.5,
+		"turn": 3.5,
+		"skull": 28,
+		"sight": 45,
+		"hearing": 40,
+		"smell": 70,
+		"fov": 220,
+		"spawn_min": 80,
+		"spawn_max": 120,
+		"min_wild": 300,
+		"respawn_h": 48,
+		"stamina": 100,
+		"stamina_regen": 8,
+		"run_cost": 14,
+		"strike_cost": 14,
+		"flee_health": 0.35,
+		"fire_fear": 7,
+		"give_up": 15,
+		"damage": 38,
+		"attack_range": 2,
+		"attack_windup": 0.45,
+		"attack_cooldown": 1.9,
+		"bleed_chance": 0.7,
+		"pounce": 9,
+		"max_prey_health": 250,
+		"territory": 10,
+		"track_scale": 1.7,
+		"attacks": [
+			{
+				"clip": "attack",
+				"windup": 0.45,
+				"damage": 1,
+				"range": 2,
+				"arc": 0.4,
+				"weight": 2,
+				"grip": [
+					1,
+					2
+				]
+			},
+			{
+				"clip": "x/attack_swipe",
+				"windup": 0.42,
+				"damage": 0.8,
+				"range": 2.1,
+				"arc": 0.3,
+				"weight": 2,
+				"cooldown": 0.8,
+				"hold": 0.9,
+				"bleed": 0.8,
+				"combo": true
+			},
+			{
+				"clip": "x/attack_pounce",
+				"windup": 0.72,
+				"damage": 1.4,
+				"range": 4,
+				"arc": 0.7,
+				"weight": 2,
+				"cooldown": 1.4,
+				"hold": 1.25,
+				"stop": 1.1,
+				"pin": 1.8,
+				"when": "far",
+				"lunge": [
+					0.38,
+					0.72,
+					3.2,
+					0
+				],
+				"grip": [
+					1.2,
+					2.2
+				]
+			},
+			{
+				"clip": "x/attack_stab",
+				"windup": 0.5,
+				"damage": 1.6,
+				"range": 2.2,
+				"arc": 0.55,
+				"weight": 2,
+				"cooldown": 1.3,
+				"hold": 1.05,
+				"stop": 1.1,
+				"bleed": 1,
+				"when": "down",
+				"lunge": [
+					0.35,
+					0.5,
+					0.5,
+					0
+				],
+				"combo": true,
+				"grip": [
+					0.8,
+					1.5
+				]
+			}
+		],
+		"fight": {
+			"faceoff": 1.4,
+			"dodge": 0.6,
+			"combo": 0.25,
+			"combo_len": 1
+		}
+	},
+	"wolf": {
+		"diet": "predator",
+		"model": "res://assets/models/animals/SK_Wolf_Textured.glb",
+		"track": "paw",
+		"habitat": [
+			"ossara",
+			"tavren",
+			"kharum",
+			"tundra",
+			"steppe",
+			"aruun"
+		],
+		"jungle": false,
+		"tundra": true,
+		"group": [
+			2,
+			3
+		],
+		"max": 3,
+		"loot": {
+			"bone": 2,
+			"hide": 1,
+			"meat_raw": 3
+		},
+		"behavior": {
+			"pack_select": true
+		},
+		"mind": {
+			"bold": 0.55,
+			"curious": 0.7,
+			"aggressive": 0.55,
+			"memory": 900
+		},
+		"health": 70,
+		"radius": 0.3,
+		"length": 1.1,
+		"height": 0.9,
+		"walk": 1.7,
+		"run": 8.2,
+		"turn": 4.5,
+		"skull": 14,
+		"sight": 42,
+		"hearing": 38,
+		"smell": 75,
+		"fov": 230,
+		"spawn_min": 48,
+		"spawn_max": 90,
+		"min_wild": 130,
+		"respawn_h": 24,
+		"stamina": 100,
+		"stamina_regen": 12,
+		"run_cost": 4,
+		"strike_cost": 8,
+		"flee_health": 0.4,
+		"fire_fear": 7,
+		"give_up": 22,
+		"damage": 14,
+		"attack_range": 1.7,
+		"attack_windup": 0.45,
+		"attack_cooldown": 1.6,
+		"bleed_chance": 0.35,
+		"max_prey_health": 160,
+		"attacks": [
+			{
+				"clip": "attack",
+				"windup": 0.45,
+				"damage": 1,
+				"range": 1.9,
+				"arc": 0.4,
+				"weight": 3,
+				"stop": 0.9,
+				"lunge": [
+					0.22,
+					0.45,
+					0.45,
+					0
+				],
+				"grip": [
+					0.8,
+					1.6
+				]
+			},
+			{
+				"clip": "attack_snap",
+				"windup": 0.22,
+				"damage": 0.6,
+				"range": 1.6,
+				"arc": 0.5,
+				"weight": 3,
+				"cooldown": 0.5,
+				"hold": 0.55,
+				"when": "down",
+				"combo": true
+			},
+			{
+				"clip": "attack_leap",
+				"windup": 0.6,
+				"damage": 1.6,
+				"range": 3.6,
+				"arc": 0.75,
+				"weight": 1.5,
+				"cooldown": 1.5,
+				"hold": 1.15,
+				"stop": 0.8,
+				"pin": 1,
+				"when": "far",
+				"lunge": [
+					0.33,
+					0.6,
+					3,
+					0
+				],
+				"grip": [
+					1,
+					2
+				]
+			},
+			{
+				"clip": "attack_hamstring",
+				"windup": 0.4,
+				"damage": 0.7,
+				"range": 2.1,
+				"arc": -0.2,
+				"weight": 2,
+				"hold": 0.8,
+				"stop": 0.6,
+				"bleed": 0.9,
+				"cripple": 5,
+				"when": "flank",
+				"lunge": [
+					0.08,
+					0.36,
+					0.6,
+					-35
+				],
+				"grip": [
+					0.5,
+					1
+				]
+			}
+		],
+		"fight": {
+			"dodge": 1.4,
+			"combo": 0.2,
+			"combo_len": 1
+		}
 	}
 }

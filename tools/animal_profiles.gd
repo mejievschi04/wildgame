@@ -26,11 +26,25 @@ func _init() -> void:
 		for p in _profiles():
 			var d := p.to_def()
 			d.erase("mass")
-			out[String(p.id)] = d
+			out[String(p.id)] = _whole(d)
 		var f := FileAccess.open(JSON_PATH, FileAccess.WRITE)
 		f.store_string(JSON.stringify(out, "\t", false) + "\n")
 		print("wrote ", JSON_PATH)
 	quit(_check())
+
+
+## Whole numbers as integers (70, not 70.0), the way the file was written by hand.
+func _whole(v: Variant) -> Variant:
+	if v is Dictionary:
+		var d := {}
+		for k in v:
+			d[k] = _whole(v[k])
+		return d
+	if v is Array:
+		return (v as Array).map(_whole)
+	if v is float and float(v) == roundf(v) and absf(v) < 1e9:
+		return int(v)
+	return v
 
 
 func _profiles() -> Array[AnimalSpeciesProfile]:

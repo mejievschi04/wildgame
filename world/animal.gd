@@ -141,6 +141,7 @@ func setup(p_species: StringName, p_world: ForestWorld, pos: Vector3, seed: int,
 	_goal = pos
 	hungry = rng.randf() < 0.5
 	mind.init(def, rng)
+	stamina.setup(def)
 	if hungry:
 		mind.hunger = maxf(mind.hunger, 0.7)
 	behavior.init(self)
@@ -632,6 +633,8 @@ var combat := AnimalCombat.new(self)
 var locomotion := AnimalLocomotion.new(self)
 ## How it goes down and gets up: ragdoll, lying, rising, thrown (AnimalFalls).
 var falls := AnimalFalls.new(self)
+## What it has left in it: running, blows, dodges and holds spend it (AnimalStamina).
+var stamina := AnimalStamina.new(self)
 
 
 # ---------------------------------------------------------------- fight styles
@@ -879,6 +882,7 @@ func _physics_process(delta: float) -> void:
 func _physics_work(delta: float) -> void:
 	locomotion.leave_heightmap()
 	_uptime += delta
+	stamina.tick(delta)
 	if not _off_heightmap and not is_on_floor():
 		velocity.y -= _gravity * delta
 	if _air > 0.0:
@@ -948,6 +952,7 @@ func _physics_work(delta: float) -> void:
 			_push_v = (_push_v + (side * 0.8 + away * 0.6).normalized() * DODGE_SPEED).limit_length(HitPhysics.MAX_PUSH)
 			_dodge_t = 0.3
 			tally.dodged += 1
+			stamina.on_dodge()
 		if _dodge_in < 0.0:
 			_dodge_from = null
 	_run_t = _run_t + delta if state == State.FLEE else maxf(_run_t - delta * 0.3, 0.0)

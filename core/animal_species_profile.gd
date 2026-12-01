@@ -65,6 +65,16 @@ const DIR := "res://data/species/"
 @export var hunts := true
 @export var attacks: Array[AnimalAttackDefinition] = []
 
+@export_group("Stamina")
+## Its pool (AnimalStamina).
+@export var stamina := 100.0
+## Won back per second walking (more standing still).
+@export var stamina_regen := 10.0
+## Spent per second running flat out.
+@export var run_cost := 8.0
+## Spent per blow (× the move's damage).
+@export var strike_cost := 10.0
+
 @export_group("Fight style")
 ## Seconds rivals square up before the rush.
 @export var faceoff := -1.0
@@ -98,7 +108,8 @@ const _OPTIONAL := ["model_scale", "idle_rate", "flee_health", "fire_fear", "giv
 	"attack_windup", "attack_cooldown", "bleed_chance", "charge_range", "pounce", "max_prey_health", "territory",
 	"track_scale"]
 const _ALWAYS := ["health", "radius", "length", "height", "walk", "run", "turn", "skull", "sight", "hearing", "smell",
-	"fov", "spawn_min", "spawn_max", "min_wild", "respawn_h", "mass"]
+	"fov", "spawn_min", "spawn_max", "min_wild", "respawn_h", "mass", "stamina", "stamina_regen", "run_cost",
+	"strike_cost"]
 
 
 ## The species as the game code reads it (the same keys data/animals.json has, plus "mass").
