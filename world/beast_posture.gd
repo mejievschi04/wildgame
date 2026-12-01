@@ -14,9 +14,13 @@ const FLINCH := 0.55      # rad the chain swings at a full-strength blow
 const STIFF := 160.0
 const DAMP := 14.0
 
+const PANT_RATE := 17.0  # rad/s: ~2.7 breaths a second
+const PANT_NOD := 0.035  # rad the head nods with each breath
 var menace := 0.0  # wanted 0..1 (set by Animal every frame)
 var snarl := 0.0
 var lift := 0.0   # wanted 0..1: head held up, alert (the opposite of menace)
+var pant := 0.0   # wanted 0..1: winded — mouth open on quick breaths, the head nodding with them
+var _pant := 0.0
 var _lift := 0.0
 const HEAD_LIFT := 0.22
 var watch := Vector3.INF  # world point the head keeps turned to (its foe while it circles), INF = none
@@ -88,6 +92,7 @@ func _process_modification_with_delta(delta: float) -> void:
 	_menace = move_toward(_menace, menace, dt * 2.5)
 	_snarl = move_toward(_snarl, snarl, dt * 3.0)
 	_lift = move_toward(_lift, lift, dt * 2.0)
+	_pant = move_toward(_pant, pant, dt * 1.5)
 	_vel += (-STIFF * _bend - DAMP * _vel) * dt
 	_bend += _vel * dt
 	var want_yaw := 0.0
@@ -102,7 +107,7 @@ func _process_modification_with_delta(delta: float) -> void:
 	if not bending:
 		_bend = Vector3.ZERO
 		_vel = Vector3.ZERO
-	if _menace < 0.001 and _snarl < 0.001 and _lift < 0.001 and not bending and absf(_watch) < 0.001:
+	if _menace < 0.001 and _snarl < 0.001 and _lift < 0.001 and _pant < 0.001 and not bending and absf(_watch) < 0.001:
 		return
 	var sk := get_skeleton()
 	if sk == null:
@@ -124,9 +129,12 @@ func _process_modification_with_delta(delta: float) -> void:
 			rot = Quaternion(pitch_axis, (HEAD_DROP * _menace + tremor * _menace) * float(link[1])) * rot
 		if flinch_angle > 0.0:
 			rot = Quaternion(flinch_axis, flinch_angle * float(link[2])) * rot
+		if _pant > 0.0:
+			rot = Quaternion(pitch_axis, PANT_NOD * _pant * sin(_t * PANT_RATE) * float(link[1])) * rot
 		_rotate_bone(sk, bi, rot)
-	if _jaw >= 0 and _snarl > 0.0:
+	if _jaw >= 0 and (_snarl > 0.0 or _pant > 0.0):
 		var open := JAW_OPEN * _snarl * (0.55 + 0.45 * sin(_t * 2.6)) + absf(tremor) * _snarl
+		open = maxf(open, JAW_OPEN * 0.85 * _pant * (0.55 + 0.45 * sin(_t * PANT_RATE)))   # breathing hard
 		_rotate_bone(sk, _jaw, Quaternion(pitch_axis, open))
 
 

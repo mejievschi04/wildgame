@@ -61,6 +61,7 @@ height = 3.6
 walk = 1.4
 run = 6.5
 turn = 1.3
+stability = 2.0
 skull = 80.0
 hearing = 45.0
 smell = 80.0

@@ -71,6 +71,7 @@ height = 0.9
 walk = 1.7
 run = 8.2
 turn = 4.5
+stability = 0.9
 skull = 14.0
 sight = 42.0
 hearing = 38.0

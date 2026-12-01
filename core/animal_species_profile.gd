@@ -27,6 +27,8 @@ const DIR := "res://data/species/"
 @export var turn := 3.0
 ## Its idle clip's speed (a slowed idle for rigs whose idle swings the head round).
 @export var idle_rate := -1.0
+## How hard it is to shake: a shove (m/s) is divided by this before it stumbles, staggers or goes over.
+@export var stability := 1.0
 ## Damage that goes through its skull at once (a spear or an arrow).
 @export var skull := 30.0
 
@@ -108,7 +110,7 @@ const _OPTIONAL := ["model_scale", "idle_rate", "flee_health", "fire_fear", "giv
 	"attack_windup", "attack_cooldown", "bleed_chance", "charge_range", "pounce", "max_prey_health", "territory",
 	"track_scale"]
 const _ALWAYS := ["health", "radius", "length", "height", "walk", "run", "turn", "skull", "sight", "hearing", "smell",
-	"fov", "spawn_min", "spawn_max", "min_wild", "respawn_h", "mass", "stamina", "stamina_regen", "run_cost",
+	"fov", "spawn_min", "spawn_max", "min_wild", "respawn_h", "mass", "stability", "stamina", "stamina_regen", "run_cost",
 	"strike_cost"]
 
 

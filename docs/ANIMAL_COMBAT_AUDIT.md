@@ -152,3 +152,20 @@ Added:
   for a blocked path (bear, smilodon, wolf), fights go on round the rocks. Cats' pounces reach ~12.5 m/s (plausible
   for a big cat; the trace's 12 m/s line was set for wolves).
 Not done (needs clips): paired attacker+victim animations; directional hit-reaction clips (front/left/right/rear).
+
+## Stage 5 — impact, wounds, stamina (2026-12-01)
+- **Fatigue in a fight** (`AnimalCombat`): time between blows × (1 + 0.9 × how far below half its pool it is, + 0.3
+  when below half health); blows hit softer when tired (to 70 %); spent or hurt it avoids long leaps (× 0.3); a winded
+  beast cannot dodge; after a blow, winded against a beast, a wolf or a cat draws off to its ring for 1.5–3 s and a
+  bear or a bull stands off another second.
+- **Panting** (`BeastPosture.pant`): winded, or getting its breath back standing, the jaw opens on quick breaths and
+  the head nods with them.
+- **Wounds** (`Animal.wound_factor`): below half health its running falls to 70 % near death (fleeing too); stamina
+  already costs 1.5× when wounded.
+- **Impact by build** (`Animal.hit_impulse`, profile `stability`: deer 0.8 … mammoth 2.0): the shove (m/s) ÷ stability
+  gives the reaction — under 0.5 a recoil; 0.5–1.2 a stumble (0.1–0.22 s); 1.2–4 a stagger (as before, breaks its own
+  windup); 4 and over it is bowled over (ragdoll or collapse, then gets up). A blow carries the attacker's speed too
+  (`strike_momentum`: mass × (1.6 + 0.25 × speed)): a charge or a running leap hits harder than a blow from a stand.
+- Seen in the arena: the bear's swat bowls a wolf over; wolves hang on its legs; the bear, at ~40 % stamina, strikes
+  less often. Bench: all 12 matches end normally; fastest bodies are the cats' own pounces (12–13 m/s).
+Needs clips for a finished look: limp walk, exhausted idle, directional stumbles.

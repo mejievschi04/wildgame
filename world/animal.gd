@@ -433,13 +433,26 @@ func hit_impulse(j: float, dir: Vector3) -> void:
 		return
 	var dv := HitPhysics.push_velocity(j, dir, HitPhysics.species_mass(species))
 	_push_v = (_push_v + dv).limit_length(HitPhysics.MAX_PUSH)
-	if not is_dead() and dv.length() > HitPhysics.STAGGER_PUSH:
+	# how hard it is shaken, for its build: a mammoth stands where a deer goes over (profile "stability")
+	var shake := dv.length() / maxf(float(def.get("stability", 1.0)), 0.3)
+	if not is_dead() and shake >= KNOCK_OVER and _tumble == Tumble.NONE and grip.on == null:
+		knock_down(clampf(0.5 + shake * 0.08, 0.6, 1.3), null)   # bowled over: off its feet, up again
+		return
+	if not is_dead() and shake > STUMBLE and shake <= HitPhysics.STAGGER_PUSH:
+		_stagger_t = maxf(_stagger_t, clampf(shake * 0.2, 0.1, 0.22))   # a stumble: a step to catch itself, no more
+		return
+	if not is_dead() and shake > HitPhysics.STAGGER_PUSH:
 		_stagger_t = maxf(_stagger_t, clampf(dv.length() * 0.18, 0.2, 0.9))
 		_bite_anim_t = 0.0
 		if state == State.ATTACK and _windup >= 0.0:
 			_windup = -1.0  # the bite or lunge is broken off before it lands
 			_lunge = {}
 			_attack_cd = maxf(_attack_cd, 0.8)
+
+
+## Its wounds on its running: below half its health it cannot run as it could (down to 70 % near death).
+func wound_factor() -> float:
+	return lerpf(0.7, 1.0, clampf(health / maxf(max_health * 0.5, 1.0), 0.0, 1.0))
 
 
 ## A bone's live position (world), INF when the rig has no such bone.
@@ -494,6 +507,8 @@ func reach_dist(n: Node3D) -> float:
 # ---------------------------------------------------------------- the grip (world/animal_grip.gd)
 
 var _recoil_v := 0.0           # rad/s: twisting away from a blow (decays, AnimalLocomotion.move)
+const STUMBLE := 0.5           # m/s of shove (÷ stability): from here a blow makes it stumble…
+const KNOCK_OVER := 4.0        # …and from here it bowls it over (staggers lie between)
 const RECOIL_DEG := 110.0      # → about 11° of twist from a full-strength blow
 var _live_t := 0.0             # >0: its blow is live (STRIKE_WINDOW)
 var _live_on: Node3D = null
@@ -628,6 +643,8 @@ func _drive_posture() -> void:
 	_posture.menace = 1.0 if squared and not is_prey() and not head_high else 0.0
 	_posture.lift = 1.0 if (squared and head_high) or state in [State.ALERT, State.SUSPICIOUS] or _lookup_t > 0.0 else 0.0
 	_posture.snarl = 1.0 if squared and state != State.ATTACK and is_predator() else 0.0
+	# winded, or getting its breath back standing: it pants
+	_posture.pant = 1.0 if stamina.winded() or (stamina.fraction() < 0.55 and absf(_speed) < float(def.walk) * 1.2) else 0.0
 	# the head stays on its foe while the body goes round it (or backs off)
 	var watching := squared or state in [State.ALERT, State.SUSPICIOUS, State.INVESTIGATE]
 	var seen := threat.global_position if threat and is_instance_valid(threat) else last_known

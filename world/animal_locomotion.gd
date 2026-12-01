@@ -45,7 +45,7 @@ func desired() -> Dictionary:
 			dir += separation() * 0.8
 			# it can't sprint for long: as its stamina runs down it slows (a deer is spent in a dozen seconds,
 			# a wolf lasts twice as long; a wounded animal tires faster — AnimalStamina)
-			speed = run * a.stamina.speed_factor() * a.mind.stamina()
+			speed = run * a.stamina.speed_factor() * a.wound_factor() * a.mind.stamina()
 		Animal.State.RECOVER:
 			dir = -a.global_transform.basis.z
 			speed = walk * 0.8
@@ -166,7 +166,7 @@ func desired() -> Dictionary:
 	if a._limp_t > 0.0 and speed > 0.0:
 		speed *= 0.6   # bitten in the legs
 	if speed > walk * 1.6 and a.state not in [Animal.State.FLEE, Animal.State.ATTACK]:
-		speed *= a.stamina.speed_factor()   # winded, it cannot keep up the pace
+		speed *= a.stamina.speed_factor() * a.wound_factor()   # winded or hurt, it cannot keep up the pace
 	if not a.grip.held_by.is_empty():
 		speed *= a.grip.drag()   # dragging the ones hanging on it (pulling back against a hold, too)
 	dir.y = 0.0

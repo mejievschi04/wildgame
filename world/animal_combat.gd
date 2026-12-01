@@ -30,6 +30,8 @@ func strike_landing(clip: String, f: Vector3, lunge: float, target: Node3D) -> V
 ## spring aside just before — a short hop, not a teleport, and not again straight after.
 func see_strike(by: Animal, windup: float, clip: String = "") -> void:
 	var agile := float(a.fight.get("dodge", 0.0))
+	if a.stamina.winded():
+		return   # too spent to spring aside
 	if agile <= 0.0 or a.is_dead() or a._stagger_t > 0.0 or a._dodge_in >= 0.0 or windup < 0.3 \
 			or (a.state == Animal.State.ATTACK and a._windup >= 0.0) or a._uptime < a._dodge_ready:
 		return
@@ -45,7 +47,18 @@ func see_strike(by: Animal, windup: float, clip: String = "") -> void:
 ## The weight behind a strike (N·s): the animal's own mass coming in at a lunge's speed, so a bear's swat throws a
 ## wolf aside and a wolf's bite barely rocks a bear (HitPhysics turns it into a shove by the victim's mass).
 func strike_momentum() -> float:
-	return HitPhysics.species_mass(a.species) * 1.6 * float(a._attack.get("damage", 1.0))
+	# its weight behind the blow, and its speed: a charge or a running leap hits harder than a blow from a stand
+	return HitPhysics.species_mass(a.species) * (1.6 + 0.25 * maxf(a._speed, 0.0)) * float(a._attack.get("damage", 1.0))
+
+
+## Spent or hurt, it fights slower and softer: × on the time between blows, × on their force.
+func _fatigue_cooldown() -> float:
+	var spent := 1.0 - clampf(a.stamina.fraction() / 0.5, 0.0, 1.0)
+	return 1.0 + 0.9 * spent + (0.3 if a.health < a.max_health * 0.5 else 0.0)
+
+
+func _fatigue_damage() -> float:
+	return lerpf(0.7, 1.0, clampf(a.stamina.fraction() / AnimalStamina.TIRED, 0.0, 1.0))
 
 
 ## How much it wants move `m` right now (its weight, bent by the situation).
@@ -169,6 +182,8 @@ func _situation(m: Dictionary) -> float:
 			w *= 2.5 if absf(side) > 0.15 and signf(side) == signf(across) else 0.6
 		elif absf(side) > 0.25:
 			w *= 0.6   # straight ahead: the bite or the ram, not a sideways swipe
+	if m.has("lunge") and float((m.lunge as Array)[2]) > 1.5 and (a.stamina.winded() or a.health < a.max_health * 0.5):
+		w *= 0.3   # spent or hurt: no long leaps, the short blows it still has in it
 	if foe and is_instance_valid(foe):
 		var ratio := HitPhysics.species_mass(foe.species) / HitPhysics.species_mass(a.species)
 		if ratio > 2.5 and m.has("lunge") and float((m.lunge as Array)[2]) > 1.5:
@@ -284,7 +299,13 @@ func update(delta: float) -> void:
 	if a._windup >= 0.0:
 		a._windup -= delta
 		if a._windup < 0.0:
-			a._attack_cd = float(a.def.attack_cooldown) * float(a._attack.get("cooldown", 1.0))
+			a._attack_cd = float(a.def.attack_cooldown) * float(a._attack.get("cooldown", 1.0)) * _fatigue_cooldown()
+			if a.stamina.winded() and a.threat is Animal and not (a.threat as Animal).is_prey():
+				# spent: it draws off to get its breath (a wolf or a cat out to the ring, a bear or a bull stands)
+				if a.circles():
+					a._regroup_t = maxf(a._regroup_t, a.rng.randf_range(1.5, 3.0))
+				else:
+					a._attack_cd += 1.0
 			if a.circles() and not (a.threat is Animal and (a.threat as Animal).is_prey()):
 				# bite and pull back out of reach once the clip has landed (wolves and cats never stand in the swing;
 				# not from running prey: it stays on its heels)
@@ -295,7 +316,7 @@ func update(delta: float) -> void:
 					a._orbit = -a._orbit  # and come round the other way next time
 			var reach := float(a._attack.range) + 0.5
 			var arc := float(a._attack.arc)
-			var damage := float(a.def.damage) * float(a._attack.damage) * a.attack_bonus
+			var damage := float(a.def.damage) * float(a._attack.damage) * a.attack_bonus * _fatigue_damage()
 			a.attack_bonus = 1.0
 			var p := a._player()
 			if p and a.threat == p and p.global_position.distance_to(a.global_position) <= reach:

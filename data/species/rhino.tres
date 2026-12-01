@@ -53,6 +53,7 @@ walk = 1.3
 run = 4.5
 turn = 1.7
 idle_rate = 0.55
+stability = 1.6
 skull = 55.0
 sight = 18.0
 hearing = 42.0

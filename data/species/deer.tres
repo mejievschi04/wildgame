@@ -14,6 +14,7 @@ length = 1.4
 height = 1.5
 run = 9.5
 turn = 3.2
+stability = 0.8
 skull = 14.0
 sight = 34.0
 hearing = 22.0
