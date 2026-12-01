@@ -1,0 +1,54 @@
+class_name RagdollTone
+extends Node
+## Muscle tone for a ragdoll (core/ragdoll.gd). Every physics step each physical bone is turned back toward the angle
+## it had to its parent's bone when the body went limp, as strongly as its tone says: the spine and pelvis nearly
+## rigid, the neck and head firm, the legs loose. A body knocked down while alive keeps its tone (it falls as one body,
+## its legs flailing); a dead one loses it over a second or so, to a floor that still keeps the spine from folding.
+##
+## Why: under Jolt a PhysicalBone3D joint's softness / bias / relaxation are not used, and cone limits under ~40° fight
+## the ground contact until the body is flung (Ragdoll.MIN_SPAN) — so a passive ragdoll's back bent 40° at every
+## vertebra and a falling beast folded and wobbled like jelly. Games that look right (Euphoria, RDR2) drive the
+## bodies toward a pose instead of leaving them passive; this is the simple, velocity-level version of that.
+
+const GAIN := 10.0          # 1/s: how fast an error in a joint's angle is taken back out
+const DEAD_FLOOR := 0.3     # × tone a dead body keeps (the spine still does not fold like cloth)
+const DEAD_FADE := 1.2      # s for a dead body's muscles to let go
+const INTO_LIE := 0.6       # s over which the held angles turn from the pose it fell in to the clip's lying pose
+
+var ragdoll: Ragdoll
+var alive := true
+var _muscle := 1.0
+var _t := 0.0
+
+
+func _physics_process(delta: float) -> void:
+	var r := ragdoll
+	if r == null or r.sim == null or not is_instance_valid(r.sim) or OS.get_environment("SHOT_NOTONE") != "":
+		return
+	if not alive:
+		_muscle = maxf(_muscle - delta / DEAD_FADE, DEAD_FLOOR)
+	_t += delta
+	var into := smoothstep(0.0, INTO_LIE, _t)
+	for i in r.bones.size():
+		var pi := r.tone_parent[i]
+		var t := r.tone[i] * _muscle
+		if pi < 0 or t <= 0.0:
+			continue
+		var c := r.bones[i]
+		var p := r.bones[pi]
+		if not is_instance_valid(c) or not is_instance_valid(p):
+			continue
+		var pb := p.global_transform.basis.orthonormalized()
+		var cur := (pb.inverse() * c.global_transform.basis.orthonormalized()).get_rotation_quaternion()
+		var goal: Quaternion = r.tone_target[i]
+		if r.tone_lie.has(i):
+			goal = goal.slerp(r.tone_lie[i], into)   # drawn into the lying pose as it goes down
+		var err := goal * cur.inverse()   # (parent's frame) the turn from where it is to where it should be
+		if err.w < 0.0:
+			err = -err
+		var angle := 2.0 * acos(clampf(err.w, -1.0, 1.0))
+		var axis := Vector3(err.x, err.y, err.z)
+		if angle < 0.002 or axis.length_squared() < 1e-10:
+			continue
+		var want := p.angular_velocity + (pb * axis.normalized()) * angle * GAIN
+		c.angular_velocity = c.angular_velocity.lerp(want, clampf(t, 0.0, 0.95))

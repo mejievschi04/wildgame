@@ -580,6 +580,10 @@ func _process(delta: float) -> void:
 				focus.append(an)
 				if an.threat and is_instance_valid(an.threat) and not an.threat in focus:
 					focus.append(an.threat)
+	for n in alive:   # a body going down is the thing to watch: the camera takes it alone
+		if n is Animal and (n as Animal)._tumble != Animal.Tumble.NONE:
+			focus = [n]
+			break
 	if focus.is_empty():
 		focus = alive
 	if not focus.is_empty():

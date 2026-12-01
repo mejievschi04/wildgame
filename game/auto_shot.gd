@@ -940,7 +940,14 @@ func _process(delta: float) -> void:
 			var ext := 0.0
 			for bi in sk.get_bone_count():
 				ext = maxf(ext, (sk.global_transform * sk.get_bone_global_pose(bi).origin).distance_to(pel))
-			print("LIMP f", _n, " pel=", pel - first.global_position, " far_body=%.2f fast=%.2f far_bone=%.2f" % [far, fast, ext])
+			var bend := 0.0   # the widest angle any joint has moved from the pose it fell in
+			for bi2 in rg.bones.size():
+				var pi2 := rg.tone_parent[bi2]
+				if pi2 >= 0:
+					var cur2 := (rg.bones[pi2].global_transform.basis.orthonormalized().inverse() \
+						* rg.bones[bi2].global_transform.basis.orthonormalized()).get_rotation_quaternion()
+					bend = maxf(bend, rad_to_deg(rg.tone_target[bi2].angle_to(cur2)))
+			print("LIMP f", _n, " pel=", pel - first.global_position, " far_body=%.2f fast=%.2f far_bone=%.2f bend=%.0f" % [far, fast, ext, bend])
 			if _n % 15 == 0:
 				var big := ""
 				for bi in sk.get_bone_count():

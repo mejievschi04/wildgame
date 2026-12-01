@@ -84,12 +84,19 @@ var sim: PhysicalBoneSimulator3D
 var bones: Array[PhysicalBone3D] = []
 var _root_bone := -1  # the body's root bone (hips / pelvis)
 var unscale: RagdollUnscale = null
+## Muscle tone (RagdollTone): per bone, the index of its parent's body (-1: none), how firmly it holds, and the angle
+## to the parent it holds to.
+var tone_parent: PackedInt32Array = []
+var tone: PackedFloat32Array = []
+var tone_target: Array[Quaternion] = []
+## Per bone, the angle to its parent in the clip's lying pose (no entry: hold the pose it fell in).
+var tone_lie: Dictionary = {}
 
 
 ## Builds the ragdoll on `skeleton` from `spec` (HUMAN), skipping bones in `skip` (severed ones stay hidden), and
 ## starts it: every bone leaves with the velocity it had (`carry`, m/s, the body's own movement).
 static func go_limp(skeleton: Skeleton3D, spec: Array, skip: PackedStringArray = PackedStringArray(),
-		carry := Vector3.ZERO) -> Ragdoll:
+		carry := Vector3.ZERO, alive := false, anim: AnimationPlayer = null, lie_clip := "") -> Ragdoll:
 	var r := Ragdoll.new()
 	r.skel = skeleton
 	r.sim = PhysicalBoneSimulator3D.new()
@@ -133,10 +140,89 @@ static func go_limp(skeleton: Skeleton3D, spec: Array, skip: PackedStringArray =
 		skeleton.add_child(fix)
 		skeleton.move_child(fix, r.sim.get_index() + 1)
 		r.unscale = fix
+	_capture_tone(r, skeleton, anim, lie_clip)
+	var tone := RagdollTone.new()
+	tone.name = "Tone"
+	tone.ragdoll = r
+	tone.alive = alive
+	r.sim.add_child(tone)
 	r.sim.physical_bones_start_simulation()
 	for b in r.bones:
 		b.linear_velocity = carry
 	return r
+
+
+## Each bone's muscle tone (by what it is: spine stiff, legs loose) and the angle it holds to its parent's bone,
+## from the pose the body has as it goes limp (RagdollTone).
+static func _capture_tone(r: Ragdoll, sk: Skeleton3D, anim: AnimationPlayer = null, lie_clip := "") -> void:
+	var lie := _clip_end_pose(sk, anim, lie_clip)   # bone → global pose at the end of its own death clip
+	var index := {}
+	for i in r.bones.size():
+		index[sk.find_bone(r.bones[i].bone_name)] = i
+	for i in r.bones.size():
+		var b := r.bones[i]
+		var bi := sk.find_bone(b.bone_name)
+		var p := sk.get_bone_parent(bi)
+		while p >= 0 and not index.has(p):
+			p = sk.get_bone_parent(p)
+		var pi: int = index.get(p, -1)
+		r.tone_parent.append(pi)
+		r.tone.append(tone_of(b.bone_name))
+		if pi < 0:
+			r.tone_target.append(Quaternion.IDENTITY)
+			continue
+		var pb := (sk.get_bone_global_pose(p).basis * r.bones[pi].body_offset.basis).orthonormalized()
+		var cb := (sk.get_bone_global_pose(bi).basis * b.body_offset.basis).orthonormalized()
+		r.tone_target.append((pb.inverse() * cb).get_rotation_quaternion())
+		if lie.has(p) and lie.has(bi):
+			# the pose the animator gave it lying down: the tone draws the body into it as it falls
+			var lpb := ((lie[p] as Transform3D).basis * r.bones[pi].body_offset.basis).orthonormalized()
+			var lcb := ((lie[bi] as Transform3D).basis * b.body_offset.basis).orthonormalized()
+			r.tone_lie[i] = (lpb.inverse() * lcb).get_rotation_quaternion()
+
+
+## Every bone's global pose at the end of `clip` (the death clip: a body lying as an animator laid it down), read
+## without disturbing the pose the skeleton has now (the ragdoll starts from that). Empty without the clip.
+static func _clip_end_pose(sk: Skeleton3D, anim: AnimationPlayer, clip: String) -> Dictionary:
+	if anim == null or clip == "" or not anim.has_animation(clip):
+		return {}
+	var saved: Array = []
+	for i in sk.get_bone_count():
+		saved.append([sk.get_bone_pose_position(i), sk.get_bone_pose_rotation(i), sk.get_bone_pose_scale(i)])
+	var was := anim.current_animation
+	var at := anim.current_animation_position if was != "" else 0.0
+	var speed := anim.speed_scale
+	anim.speed_scale = 1.0
+	anim.play(clip, 0.0)
+	anim.seek(anim.get_animation(clip).length, true)
+	var out := {}
+	for i in sk.get_bone_count():
+		out[i] = sk.get_bone_global_pose(i)
+	if was != "":
+		anim.play(was, 0.0)
+		anim.seek(at, true)
+	anim.speed_scale = speed
+	for i in sk.get_bone_count():
+		sk.set_bone_pose_position(i, saved[i][0])
+		sk.set_bone_pose_rotation(i, saved[i][1])
+		sk.set_bone_pose_scale(i, saved[i][2])
+	return out
+
+
+## How firmly a bone holds its angle (0..1): the back and pelvis nearly rigid, neck and head firm, the legs loose.
+static func tone_of(bone: String) -> float:
+	var n := bone.to_lower()
+	if "spine" in n or "chest" in n or "ribcage" in n or "pelv" in n or "hips" in n:
+		return 0.9
+	if "neck" in n:
+		return 0.65
+	if "head" in n:
+		return 0.5
+	if "thigh" in n or "upperarm" in n or "clavicle" in n:
+		return 0.4
+	if "shin" in n or "forearm" in n or "calf" in n or "lowerarm" in n:
+		return 0.28
+	return 0.2   # hands, feet
 
 
 static func _under_skipped(skeleton: Skeleton3D, bi: int, skip: PackedStringArray) -> bool:

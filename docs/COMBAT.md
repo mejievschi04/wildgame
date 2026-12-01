@@ -158,3 +158,18 @@ back to watching; Esc is the pause menu. No saving. AutoShot: `godot --path . sc
   SHOT_TRACE=1 (MISS lines, FLUNG with every fighter's state), SHOT_DIST (camera). Bench headless:
   `SHOT_BENCH=1,2,…,12 godot --headless --path . scenes/arena.tscn -- --autoshot=x.png --shot-scenario=arena
   --shot-frames=99999`.
+
+## Falls that hold together (2026-12-01) — muscle tone on ragdolls
+The user found falling bodies "gelatinous". Causes (and what games that look right do):
+- Under Jolt, a PhysicalBone3D joint's softness / bias / relaxation are not used (Godot docs, "Using Jolt Physics":
+  joint soft-limit properties unsupported), and cone limits under ~40° fight the ground contact (Ragdoll.MIN_SPAN).
+  A passive ragdoll's spine bent up to 40° at every vertebra — a falling beast folded and wobbled.
+- Euphoria / RDR2-style "active" or "powered" ragdolls drive the bodies toward a target pose instead of leaving them
+  passive; muscles let go only in death.
+Done (`core/ragdoll_tone.gd`, `RagdollTone`, a node under the simulator): every physics step each physical bone is
+turned back toward its target angle to its parent's bone (velocity-level, gain 10/s), as firmly as its tone
+(`Ragdoll.tone_of`: spine and pelvis 0.9, neck 0.65, head 0.5, upper legs 0.4, lower legs 0.28, paws 0.2). The target
+starts as the pose it fell in and turns over 0.6 s into the **lying pose of its own death clip** (an animator's pose:
+`Ragdoll._clip_end_pose`), so it lands and lies like an animal, not a crumpled bundle. Alive (knocked down) it keeps
+its tone; dead (people) the tone fades over 1.2 s to 30 %. Measured on a forced lion fall: widest joint bend 39°
+(stuck on the limit) → 22° with tone. `SHOT_NOTONE=1` turns it off for comparison.

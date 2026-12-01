@@ -30,7 +30,7 @@ func ragdoll_fall(v: Vector3, down: float, spin: float) -> bool:
 	if a._flinch_tw and a._flinch_tw.is_valid():
 		a._flinch_tw.kill()
 	if a._ragdoll == null:
-		a._ragdoll = Ragdoll.go_limp(sk, a._rag_spec, PackedStringArray(), v)
+		a._ragdoll = Ragdoll.go_limp(sk, a._rag_spec, PackedStringArray(), v, not a.is_dead(), a._anim, "death")
 		var axis := a.facing_of(a) * (1.0 if a.rng.randf() < 0.5 else -1.0)
 		for b in a._ragdoll.bones:
 			b.angular_velocity = axis * spin
