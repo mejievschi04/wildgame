@@ -7,6 +7,8 @@ extends Node3D
 const POOL := 14
 const NEAR := 70.0          # m from the camera: further off nobody sees a puff
 const PER_FRAME := 3
+## Off: the puffs read as exaggerated and ugly (2026-12-01); splashes over water still play.
+const ENABLED := false
 
 var _emitters: Array[CPUParticles3D] = []
 var _next := 0
@@ -33,6 +35,8 @@ static func puff(world: Node, at: Vector3, size: float) -> void:
 		var fx := world.get_tree().get_first_node_in_group("water_fx")
 		if fx and fx.has_method("disturb"):
 			fx.disturb(at, clampf(size * 0.6, 0.2, 1.0))
+		return
+	if not ENABLED:
 		return
 	var d := of(world)
 	if d:

@@ -233,6 +233,8 @@ still turns on the player when the player hurts it (take_damage sets its threat)
   (nothing created mid-fight), only within 70 m of the camera, at most 3 a frame; earth-coloured, lit, fading. On
   falls (when the limp body reaches the ground, a collapse, a landing from a toss), feet planted at the end of a
   leap, and under mammoths, rhinos, bison and bears at a run.
+- **Dust is OFF** (`DustFx.ENABLED = false`): the user found the puffs exaggerated and ugly. The pool and the calls
+  stay; only splashes over water play.
 - **Splashes**: the same call over water makes a splash (WaterFx.disturb) — animals running through water, falls in
   it.
 - Grass already parts round animals (meadow_grass "movers").
