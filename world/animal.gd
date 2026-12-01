@@ -628,6 +628,10 @@ var _live_hit: Array[Node3D] = []
 var grip := AnimalGrip.new(self)
 ## How it fights: moves, the blow, what a landed blow does (AnimalCombat).
 var combat := AnimalCombat.new(self)
+## How it moves: where it wants to go, the move, steering, its feet on the ground (AnimalLocomotion).
+var locomotion := AnimalLocomotion.new(self)
+## How it goes down and gets up: ragdoll, lying, rising, thrown (AnimalFalls).
+var falls := AnimalFalls.new(self)
 
 
 # ---------------------------------------------------------------- fight styles
@@ -669,8 +673,8 @@ func knock_down(seconds: float, by: Node3D = null) -> void:
 		away = global_position - by.global_position
 		away.y = 0.0
 		away = away.normalized() * 2.2 + Vector3.UP * 0.6   # borne over backwards, off its feet
-	if not _ragdoll_fall(_push_v + away, maxf(seconds, 0.9), 2.5):
-		_fall(0.45, maxf(seconds - 0.45, 0.4))   # (a rig without joints: it collapses on its clip)
+	if not falls.ragdoll_fall(_push_v + away, maxf(seconds, 0.9), 2.5):
+		falls.fall(0.45, maxf(seconds - 0.45, 0.4))   # (a rig without joints: it collapses on its clip)
 	voice(&"hurt", 0.5)
 
 
@@ -684,7 +688,7 @@ func toss(vy: float) -> void:
 	_lunge = {}
 	var up := clampf(vy, 0.0, 7.0)
 	var flight := 2.0 * up / _gravity
-	if _ragdoll_fall(_push_v + Vector3.UP * up, flight + rng.randf_range(0.9, 1.5), up * 1.4):
+	if falls.ragdoll_fall(_push_v + Vector3.UP * up, flight + rng.randf_range(0.9, 1.5), up * 1.4):
 		voice(&"hurt", 0.5)
 		return
 	# a rig without joints (bison, rhino): a scripted arc, a cartwheel and its death clip for the fall
@@ -694,7 +698,7 @@ func toss(vy: float) -> void:
 	_spin_side = 1.0 if rng.randf() < 0.5 else -1.0
 	_air_time = 0.0
 	_air_total = maxf(flight, 0.05)
-	_fall(flight + 0.25, rng.randf_range(0.8, 1.4))
+	falls.fall(flight + 0.25, rng.randf_range(0.8, 1.4))
 	_tumble = Tumble.FLYING
 	voice(&"hurt", 0.5)
 
@@ -727,212 +731,6 @@ func _skeleton() -> Skeleton3D:
 		var found := _model.find_children("*", "Skeleton3D", true, false)
 		_skel_cache = found[0] if not found.is_empty() else null
 	return _skel_cache
-
-
-## Goes limp, carried by `v` (m/s) and turning over at `spin` rad/s about its long axis; lies at least `down` s.
-## False for a rig that cannot be made a ragdoll.
-func _ragdoll_fall(v: Vector3, down: float, spin: float) -> bool:
-	var sk := _skeleton()
-	if sk == null or world == null:
-		return false
-	if _rag_spec.is_empty():
-		_rag_spec = Ragdoll.beast_spec(sk, HitPhysics.species_mass(species), float(def.get("radius", 0.4)))
-		if _rag_spec.is_empty():
-			_rag_spec = [null]   # remembered: this rig has no joints
-	if _rag_spec[0] == null:
-		return false
-	_end_hold()
-	if _flinch_tw and _flinch_tw.is_valid():
-		_flinch_tw.kill()
-	if _ragdoll == null:
-		_ragdoll = Ragdoll.go_limp(sk, _rag_spec, PackedStringArray(), v)
-		var axis := facing_of(self) * (1.0 if rng.randf() < 0.5 else -1.0)
-		for b in _ragdoll.bones:
-			b.angular_velocity = axis * spin
-	else:
-		for b in _ragdoll.bones:
-			b.linear_velocity += v
-	_tumble = Tumble.LIMP
-	_tumble_t = down
-	_stagger_t = maxf(_stagger_t, 0.1)
-	_pinned_t = maxf(_pinned_t, down)
-	_push_v = Vector3.ZERO
-	_speed = 0.0
-	collision_layer = 0   # the empty body stays behind: nothing should bump into it
-	if _posture:
-		_posture.active = false
-	return true
-
-
-## Ends the ragdoll and moves the body to where it lies (turned along its spine), the pose kept exactly in place.
-func _settle_body() -> void:
-	var sk := _skeleton()
-	var pel := _ragdoll.pelvis_position()
-	var fwd := _ragdoll_forward()
-	var old_xf := sk.global_transform
-	_ragdoll.freeze()   # the pose it came to rest in, kept on the skeleton
-	_ragdoll = null
-	var ground := world.height_at(pel.x, pel.z) if _off_heightmap else global_position.y
-	global_position = Vector3(pel.x, ground, pel.z)
-	rotation.y = atan2(-fwd.x, -fwd.z)
-	if _model:
-		_model.position = Vector3.ZERO
-		_model.basis = Basis().scaled(_model.basis.get_scale())
-	# the skeleton moved with the body: the root bones take the difference, so the lying pose stays where it lies
-	var new_xf := sk.global_transform
-	for i in sk.get_bone_count():
-		if sk.get_bone_parent(i) == -1:
-			var local := new_xf.affine_inverse() * old_xf * sk.get_bone_pose(i)
-			sk.set_bone_pose_position(i, local.origin)
-			sk.set_bone_pose_rotation(i, local.basis.get_rotation_quaternion())
-
-
-## The dead body has come to rest: it stays as it lies (the clips no longer move it).
-func _lay_corpse() -> void:
-	_settle_body()
-	_tumble = Tumble.NONE
-	if _anim:
-		_anim.stop(true)
-		_anim.active = false
-	var sk := _skeleton()
-	_hold = PoseHold.new()
-	_hold.name = "CorpsePose"
-	sk.add_child(_hold)
-	_hold.capture(sk)
-
-
-## Stands up out of the ragdoll: the body is set where the ragdoll lies, turned along its spine, and the lying pose
-## is held and faded into the getting-up clip.
-func _get_up() -> void:
-	var sk := _skeleton()
-	_settle_body()
-	_hold = PoseHold.new()
-	_hold.name = "GetUpBlend"
-	sk.add_child(_hold)
-	_hold.capture(sk)
-	_hold.influence = 1.0
-	var length := _anim.get_animation("death").length if _anim and _anim.has_animation("death") else 1.0
-	var rise := clampf(length / 1.6, 0.6, 1.4)
-	create_tween().tween_property(_hold, "influence", 0.0, rise * 0.8).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	if _anim and _anim.has_animation("death"):
-		_anim.play("death", 0.0, -1.6, true)   # its fall, backwards: legs gathered under it, up
-		_anim.speed_scale = 1.0
-	_cur_anim = "death_up"
-	_tumble = Tumble.RISING
-	_tumble_t = rise
-	collision_layer = LAYER_CREATURE
-	grip.unpile()
-	if _posture:
-		_posture.active = true
-
-
-## Which way the lying body points (pelvis toward the chest), flat.
-func _ragdoll_forward() -> Vector3:
-	var pel := _ragdoll.pelvis_position()
-	var front := pel
-	for b in _ragdoll.bones:
-		if b.bone_name == "head" or b.bone_name == "neck":
-			front = b.global_position
-			break
-	var f := front - pel
-	f.y = 0.0
-	return f.normalized() if f.length() > 0.05 else facing_of(self)
-
-
-func _ragdoll_resting() -> bool:
-	for b in _ragdoll.bones:
-		if b.linear_velocity.length_squared() > 0.5:
-			return false
-	return true
-
-
-func _end_hold() -> void:
-	if _hold and is_instance_valid(_hold):
-		_hold.queue_free()
-	_hold = null
-
-
-## Starts a clip-driven fall (rigs without joints): the clip reaches the lying pose in `drop` s, then it lies `lie` s.
-func _fall(drop: float, lie: float) -> void:
-	if is_dead() or _anim == null or not _anim.has_animation("death"):
-		_stagger_t = maxf(_stagger_t, drop + lie)
-		_pinned_t = maxf(_pinned_t, drop + lie)
-		return
-	if _flinch_tw and _flinch_tw.is_valid():
-		_flinch_tw.kill()
-	if _model:
-		_model.position = Vector3.ZERO
-	_tumble = Tumble.DOWN
-	_tumble_t = drop + lie
-	_lie_for = lie
-	_stagger_t = maxf(_stagger_t, 0.1)
-	_pinned_t = maxf(_pinned_t, drop + lie)
-	var length := _anim.get_animation("death").length
-	_cur_anim = "death"
-	_anim.play("death", 0.08)
-	_anim.speed_scale = clampf(length / maxf(drop, 0.2), 0.6, 4.0)
-	if _posture:
-		_posture.menace = 0.0
-		_posture.snarl = 0.0
-		_posture.lift = 0.0
-		_posture.watch = Vector3.INF
-
-
-## Runs the fall each frame while it is down (in place of the usual animation). False once it stands again.
-func _update_tumble(delta: float) -> bool:
-	if _tumble == Tumble.NONE:
-		return false
-	_stagger_t = maxf(_stagger_t, 0.05)   # no thinking, steering or striking until it is up
-	match _tumble:
-		Tumble.LIMP:
-			_tumble_t -= delta
-			_pinned_t = maxf(_pinned_t, 0.1)
-			if _ragdoll == null:
-				_tumble = Tumble.NONE
-				return false
-			if _tumble_t <= -4.0 or (_tumble_t <= 0.0 and _ragdoll_resting()):
-				_get_up()
-		Tumble.FLYING:
-			_air_time += delta
-			_tumble_t -= delta
-			_roll(_spin * _spin_side * clampf(_air_time / _air_total, 0.0, 1.0))
-			if _air <= 0.0 and _air_time > 0.05:
-				_roll(0.0)
-				_tumble = Tumble.DOWN
-				_tumble_t = 0.2 + _lie_for   # the clip settles just after it hits the ground
-				_pinned_t = maxf(_pinned_t, _tumble_t)
-				Gore.burst(world, global_position + Vector3.UP * 0.3, Vector3.UP, 6)   # thrown down hard
-		Tumble.DOWN:
-			_tumble_t -= delta
-			_pinned_t = maxf(_pinned_t, 0.1)
-			if _tumble_t <= 0.0:
-				var length := _anim.get_animation("death").length
-				_anim.play("death", 0.05, -1.8, true)   # the fall in reverse: it scrambles up
-				_anim.speed_scale = 1.0
-				_cur_anim = "death_up"
-				_tumble = Tumble.RISING
-				_tumble_t = length / 1.8
-		Tumble.RISING:
-			_tumble_t -= delta
-			if _tumble_t <= 0.0:
-				_tumble = Tumble.NONE
-				_stagger_t = 0.0
-				_pinned_t = 0.0
-				_end_hold()
-				_cur_anim = ""   # back to its own clips, blended
-				return false
-	return true
-
-
-## Rolls the body about its long axis through its middle (not its feet), keeping the model's scale.
-func _roll(angle: float) -> void:
-	if _model == null:
-		return
-	var s := _model.basis.get_scale()
-	var r := Basis(Vector3(0, 0, 1), angle)
-	var mid := Vector3.UP * float(def.get("height", 1.0)) * 0.5
-	_model.basis = r.scaled(s)
-	_model.position = mid - r * mid
 
 
 ## Wolves and cats fight by darting in and out; the heavy beasts (bear, bison, rhino, mammoth) stand their ground.
@@ -1001,7 +799,7 @@ func die(cause: StringName) -> void:
 		_posture.watch = Vector3.INF
 		_posture.active = false
 	if _ragdoll == null:
-		_end_hold()
+		falls.end_hold()
 		_play("death", false)   # (killed while limp, the ragdoll carries on: see _physics_work)
 	voice(&"death", 10.0)
 	if world:
@@ -1079,7 +877,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _physics_work(delta: float) -> void:
-	_leave_heightmap()
+	locomotion.leave_heightmap()
 	_uptime += delta
 	if not _off_heightmap and not is_on_floor():
 		velocity.y -= _gravity * delta
@@ -1101,12 +899,12 @@ func _physics_work(delta: float) -> void:
 			_rag_t += delta
 			if _rag_t > 1.4 and _rag_t - delta <= 1.4:
 				_ragdoll.settle_down()
-			if _rag_t > 7.0 or (_rag_t > 2.0 and _ragdoll_resting()):
-				_lay_corpse()
+			if _rag_t > 7.0 or (_rag_t > 2.0 and falls.ragdoll_resting()):
+				falls.lay_corpse()
 			return
 		if _tumble != Tumble.NONE:
 			_tumble = Tumble.NONE   # killed while thrown or down: the death clip takes over
-			_end_hold()
+			falls.end_hold()
 			if _model:
 				_model.position = Vector3.ZERO
 		# a carcass keeps the momentum of the killing blow, slides off steep ground and lies along the slope
@@ -1117,7 +915,7 @@ func _physics_work(delta: float) -> void:
 		velocity.x = _push_v.x
 		velocity.z = _push_v.z
 		move_and_slide()
-		_snap_ground()
+		locomotion.snap_ground()
 		return
 	if _stagger_t > 0.0:
 		# knocked off its stride: carried by the shove, braking on its feet
@@ -1127,9 +925,9 @@ func _physics_work(delta: float) -> void:
 		velocity.x = _push_v.x
 		velocity.z = _push_v.z
 		move_and_slide()
-		if not _update_tumble(delta):
+		if not falls.update_tumble(delta):
 			_animate()
-		_snap_ground()
+		locomotion.snap_ground()
 		return
 	state_time += delta
 	_attack_cd = maxf(_attack_cd - delta, 0.0)
@@ -1176,11 +974,11 @@ func _physics_work(delta: float) -> void:
 		grip.update_apart(delta)
 	combat.update(delta)
 	if not grip.hold(delta):
-		_move(delta)
+		locomotion.move(delta)
 	behavior.physics(self, delta)
 	_animate()
 	_leave_tracks(delta)
-	_snap_ground()
+	locomotion.snap_ground()
 
 
 func _think(dt: float) -> void:
@@ -1406,21 +1204,6 @@ func _herd_alert(source: Node3D) -> void:
 			a.last_known = source.global_position if source else a.last_known
 			a.awareness = maxf(a.awareness, 0.5)
 			a._set_state(State.ALERT)
-
-
-## Keeps a little space from herd mates (running herds don't pile into one another).
-func _separation() -> Vector3:
-	var push := Vector3.ZERO
-	for a: Animal in _herd_members():
-		if a == self:
-			continue
-		var off := global_position - a.global_position
-		off.y = 0.0
-		var d := off.length()
-		var r := float(def.get("radius", 0.4)) * 4.0 + 1.0
-		if d > 0.01 and d < r:
-			push += off / d * (1.0 - d / r)
-	return push
 
 
 func _think_predator(_dt: float, p: Node3D, stim: float) -> void:
@@ -1818,232 +1601,6 @@ func _alarm_herd(source: Node3D) -> void:
 
 
 # ---------------------------------------------------------------- locomotion
-
-func _desired() -> Dictionary:
-	var dir := Vector3.ZERO
-	var speed := 0.0
-	var walk := float(def.walk)
-	var run := float(def.run)
-	match state:
-		State.WANDER, State.PATROL:
-			dir = _goal - global_position
-			speed = walk
-		State.FLEE:
-			var from := threat.global_position if threat and is_instance_valid(threat) else last_known
-			var away := global_position - from
-			away.y = 0.0
-			away = away.normalized() if away.length() > 0.01 else -global_transform.basis.z
-			dir = away if _flee_dir == Vector3.ZERO else _flee_dir * 0.6 + away * 0.4
-			dir += _separation() * 0.8
-			# prey can't sprint for long: after a few seconds it slows down (wolves, built for endurance, close
-			# in); a wounded animal tires even faster
-			# (counted over the whole chase: every fresh alarm restarted FLEE, so a hunted deer never tired)
-			var tire := smoothstep(5.0, 14.0, _run_t * (1.6 if health < max_health * 0.6 else 1.0))
-			speed = run * (lerpf(1.0, 0.68, tire) if is_prey() else 1.0) * mind.stamina()
-		State.RECOVER:
-			dir = -global_transform.basis.z
-			speed = walk * 0.8
-		State.INVESTIGATE:
-			dir = last_known - global_position
-			speed = walk * 1.3
-		State.DRINK:
-			if not _arrived(2.0):
-				dir = _goal - global_position
-				speed = walk
-		State.REST:
-			var lead := leader()
-			if lead != self and global_position.distance_to(lead.global_position) > HERD_RADIUS * 0.8:
-				dir = lead.global_position - global_position
-				speed = walk
-		State.FEED:
-			if _carcass and is_instance_valid(_carcass):
-				dir = _carcass.global_position - global_position
-				var dc := dir.length()
-				speed = 0.0 if dc < float(def.get("length", 1.2)) * 0.6 + 1.0 else (walk * 2.0 if dc > 20.0 else walk)
-		State.STALK:
-			if threat and is_instance_valid(threat):
-				dir = threat.global_position - global_position
-				# pack mates spread out to come at it from the sides
-				var lead := leader()
-				if lead != self:
-					dir = dir.rotated(Vector3.UP, 0.5 * _orbit)
-				speed = walk * 0.8
-		State.THREAT:
-			if threat and is_instance_valid(threat):
-				dir = threat.global_position - global_position
-				# bluff: a short step forward every second or so
-				speed = walk * 0.9 if fmod(state_time, 1.3) < 0.35 else 0.0
-		State.CHASE:
-			if threat and is_instance_valid(threat):
-				# at the nearest part of its body (a mammoth's flank, not through it to its centre), and how far that
-				# is in move-range terms (to a man the plain distance)
-				var near := near_spot(threat)
-				dir = near - global_position
-				var d := Vector2(dir.x, dir.z).length() + 0.3 - AnimalAnatomy.body_radius(threat)
-				var strike_at := minf(combat.max_reach(), _engage_d)   # (where its blows reach, as its clips have them)
-				speed = run * mind.stamina() if d > strike_at else 0.0
-				if circles() and d < strike_at + 3.0:
-					speed *= clampf((d - strike_at) / 3.0, 0.35, 1.0)  # gathers itself for the strike, no overrun
-				# between bites a wolf or a cat does not stand in reach: it circles its target just outside it (a
-				# pack further out, so they do not all bite at once), and closes again when it is ready to strike
-				var pack := _herd_members().size() > 1
-				var hold := _attack_cd > 0.25 or _waiting or _regroup_t > 0.0
-				if pack and not hold and leader() != self and d > strike_at + 0.8 and d < 12.0:
-					# the leader comes at it head on and holds its eye; the others go round to its flank and rear
-					var foe_fwd := facing_of(threat)
-					var from_foe := Vector3(-dir.x, 0.0, -dir.z).normalized()
-					if foe_fwd.dot(from_foe) > 0.2:
-						var spot := threat.global_position \
-							+ (-foe_fwd * 0.5 + foe_fwd.cross(Vector3.UP) * _orbit).normalized() * strike_at
-						dir = spot - global_position
-				if (pack or circles()) and hold and d < 9.0:
-					var ring := 5.5 if pack else float(def.attack_range) + 1.7
-					if _regroup_t > 0.0:
-						ring = 8.0   # bitten hard: falls back wide, licks its wounds, comes again
-					var flat := Vector3(dir.x, 0.0, dir.z).normalized()
-					dir = flat.cross(Vector3.UP) * _orbit + flat * clampf((d - ring) * 0.6, -0.9, 0.9)
-					speed = walk * (2.4 if pack else 1.5)
-				elif not pack and not circles() and _attack_cd > 0.35 and d < float(def.attack_range) + 1.5:
-					# a bear or a bull does not back off between blows: it sways and paces side to side in front
-					# of you, head low, and comes again
-					var flat2 := Vector3(dir.x, 0.0, dir.z).normalized()
-					var side := 1.0 if fmod(state_time + float(animal_id.hash() % 7), 2.6) < 1.3 else -1.0
-					dir = flat2.cross(Vector3.UP) * side + flat2 * 0.15
-					speed = walk * 0.55
-				if _faceoff_t > 0.0:
-					# squaring up: closes to ~6 m, stops for its display, then paces across the rival's front, eyes
-					# locked on it (BeastPosture), sizing it up before the rush
-					var flat3 := Vector3(dir.x, 0.0, dir.z).normalized()
-					var ring3 := 4.0 + float(def.get("length", 1.2)) + 1.0
-					if d > ring3 + 3.0:
-						dir = flat3
-						speed = walk * 1.6
-					elif state_time < 1.1:
-						dir = flat3
-						speed = 0.0
-					else:
-						dir = flat3.cross(Vector3.UP) * _orbit + flat3 * clampf((d - ring3) * 0.4, -0.5, 0.5)
-						speed = walk * 0.75
-		State.HUNT_PREY:
-			if threat and is_instance_valid(threat):
-				dir = threat.global_position - global_position
-				var dp := dir.length()
-				speed = run if dp > minf(combat.max_reach() * 0.8, _engage_d) else walk
-				if dp < 12.0 and dp > 3.0:
-					speed = run * 1.1   # the final rush: a hunter closes faster than it can keep up for long
-		State.ALERT, State.SUSPICIOUS, State.ATTACK:
-			var look := last_known if state != State.ATTACK or threat == null or not is_instance_valid(threat) else near_spot(threat)   # (at the nearest part of it)
-			dir = look - global_position
-			speed = 0.0
-			if _backstep_t > 0.0:
-				speed = -float(def.walk) * 1.8  # backs off still facing it
-			if state == State.ATTACK and not _lunge.is_empty() \
-					and state_time >= float(_lunge.start) and state_time <= float(_lunge.end):
-				dir = dir.rotated(Vector3.UP, deg_to_rad(float(_lunge.side)))
-				speed = float(_lunge.speed)   # the lunge or leap carries it in (it lands where it jumped)
-				if threat and is_instance_valid(threat) and contact_gap(combat.strike_point(), threat) <= 0.05:
-					speed = 0.0   # landed on it: no further, whatever the run-in left of the planned distance
-					_halt = true
-	if _backstep_t > 0.0 and state in [State.CHASE, State.ATTACK] and threat and is_instance_valid(threat):
-		dir = threat.global_position - global_position
-		speed = -float(def.walk) * 1.8
-	if _limp_t > 0.0 and speed > 0.0:
-		speed *= 0.6   # bitten in the legs
-	if not grip.held_by.is_empty():
-		speed *= grip.drag()   # dragging the ones hanging on it (pulling back against a hold, too)
-	dir.y = 0.0
-	return behavior.desired(self, {"dir": dir.normalized() if dir.length() > 0.01 else Vector3.ZERO, "speed": speed})
-
-
-func _move(delta: float) -> void:
-	var want := _desired()
-	var dir: Vector3 = want.dir
-	var speed: float = want.speed
-	if dir != Vector3.ZERO and speed > 0.0:
-		_avoid_t -= delta
-		if _avoid_t <= 0.0:
-			_avoid_dir = _avoid(dir)
-			_avoid_t = 0.12
-		dir = _avoid_dir if _avoid_dir != Vector3.ZERO else dir
-	else:
-		_avoid_t = 0.0
-	if dir != Vector3.ZERO:
-		var target_yaw := atan2(-dir.x, -dir.z)
-		rotation.y = rotate_toward(rotation.y, target_yaw, float(def.turn) * delta)
-	var facing := -global_transform.basis.z
-	# Animals move where they face (no sliding sideways); slow down while turning hard.
-	var align := clampf(facing.dot(dir), 0.2, 1.0) if dir != Vector3.ZERO else 1.0
-	if _halt:
-		_halt = false
-		_speed = 0.0
-	elif speed < 0.0:
-		_speed = speed   # springing back, facing the target
-	elif state == State.ATTACK and speed > 0.0:
-		_speed = speed * align   # a lunge starts at full speed
-	else:
-		# braking for a strike it plants its feet (a run carried into the bite slid it into its target)
-		var brake := 24.0 if state == State.ATTACK else 10.0
-		_speed = move_toward(_speed, speed * align, (8.0 if speed > _speed else brake) * delta)
-	_push_v = HitPhysics.brake(_push_v, HitPhysics.FEET_BRAKE, delta)
-	velocity.x = facing.x * _speed + _push_v.x
-	velocity.z = facing.z * _speed + _push_v.z
-	var t_slide := Time.get_ticks_usec()
-	move_and_slide()
-	PerfMonitor.add_usec(&"a_slide", int(Time.get_ticks_usec() - t_slide))
-	if world and _model:
-		HitPhysics.align_to_ground(_model, self, HitPhysics.ground_normal(world, global_position.x, global_position.z), 0.45, delta)
-	if _speed > 0.5:
-		if global_position.distance_to(_last_pos) < _speed * delta * 0.2:
-			_stuck_t += delta
-			if _stuck_t > 1.2:
-				rotation.y += PI * 0.5 * (1.0 if rng.randf() < 0.5 else -1.0)
-				_stuck_t = 0.0
-				if state in [State.WANDER, State.PATROL]:
-					_set_state(state)
-		else:
-			_stuck_t = 0.0
-	_last_pos = global_position
-
-
-## Steers around obstacles, water and the map edge using a few probes.
-func _avoid(dir: Vector3) -> Vector3:
-	var options := [0.0, 0.6, -0.6, 1.2, -1.2, 2.0, -2.0]
-	for a: float in options:
-		var cand := dir.rotated(Vector3.UP, a)
-		if _clear(cand):
-			return cand
-	return dir.rotated(Vector3.UP, PI)
-
-
-func _clear(dir: Vector3) -> bool:
-	var ahead := global_position + dir * 3.0
-	if world == null:
-		return true
-	if absf(ahead.x) > ForestWorld.PLAYABLE - 2.0 or absf(ahead.z) > ForestWorld.PLAYABLE - 2.0:
-		return false
-	var h := world.height_at(ahead.x, ahead.z)
-	if h < ForestWorld.WATER_LEVEL + 0.25:
-		return false
-	return h <= world.height_at(global_position.x, global_position.z) + 1.4
-
-
-## The terrain is one heightmap over the whole bake. Walking on it from physics is what drops the
-## frame to a handful of FPS once the herd moves, so animals stand on height_at instead.
-func _leave_heightmap() -> void:
-	if _off_heightmap or world == null:
-		return
-	var body := world.get_node_or_null("TerrainBody") as CollisionObject3D
-	if body == null:
-		return
-	add_collision_exception_with(body)
-	_off_heightmap = true
-
-
-func _snap_ground() -> void:
-	if not _off_heightmap or world == null:
-		return
-	global_position.y = world.height_at(global_position.x, global_position.z) + _air
-	velocity.y = 0.0
 
 
 # ---------------------------------------------------------------- presentation

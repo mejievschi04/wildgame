@@ -1,0 +1,220 @@
+class_name AnimalFalls
+extends RefCounted
+## How one Animal goes down and gets up (Animal.falls). Thrown by horns or a trunk, borne down by a pounce or a slam:
+## a jointed rig goes limp as a ragdoll (core/ragdoll.gd, Ragdoll.beast_spec) carrying the blow's momentum and spin,
+## lies where it came to rest, then the body is stood where the ragdoll lies, turned along its spine, and the lying
+## pose fades into the getting-up clip (PoseHold). Rigs without joints (bison, rhino) fly a short arc and roll.
+## The fall state (`_tumble`, `_tumble_t`, `_air`, the ragdoll) stays on the Animal; Animal.knock_down / toss /
+## stagger are the entry points other code calls.
+
+var a: Animal
+
+
+func _init(owner: Animal) -> void:
+	a = owner
+
+
+## Goes limp, carried by `v` (m/s) and turning over at `spin` rad/s about its long axis; lies at least `down` s.
+## False for a rig that cannot be made a ragdoll.
+func ragdoll_fall(v: Vector3, down: float, spin: float) -> bool:
+	var sk := a._skeleton()
+	if sk == null or a.world == null:
+		return false
+	if a._rag_spec.is_empty():
+		a._rag_spec = Ragdoll.beast_spec(sk, HitPhysics.species_mass(a.species), float(a.def.get("radius", 0.4)))
+		if a._rag_spec.is_empty():
+			a._rag_spec = [null]   # remembered: this rig has no joints
+	if a._rag_spec[0] == null:
+		return false
+	end_hold()
+	if a._flinch_tw and a._flinch_tw.is_valid():
+		a._flinch_tw.kill()
+	if a._ragdoll == null:
+		a._ragdoll = Ragdoll.go_limp(sk, a._rag_spec, PackedStringArray(), v)
+		var axis := a.facing_of(a) * (1.0 if a.rng.randf() < 0.5 else -1.0)
+		for b in a._ragdoll.bones:
+			b.angular_velocity = axis * spin
+	else:
+		for b in a._ragdoll.bones:
+			b.linear_velocity += v
+	a._tumble = Animal.Tumble.LIMP
+	a._tumble_t = down
+	a._stagger_t = maxf(a._stagger_t, 0.1)
+	a._pinned_t = maxf(a._pinned_t, down)
+	a._push_v = Vector3.ZERO
+	a._speed = 0.0
+	a.collision_layer = 0   # the empty body stays behind: nothing should bump into it
+	if a._posture:
+		a._posture.active = false
+	return true
+
+
+## Ends the ragdoll and moves the body to where it lies (turned along its spine), the pose kept exactly in place.
+func _settle_body() -> void:
+	var sk := a._skeleton()
+	var pel := a._ragdoll.pelvis_position()
+	var fwd := _ragdoll_forward()
+	var old_xf := sk.global_transform
+	a._ragdoll.freeze()   # the pose it came to rest in, kept on the skeleton
+	a._ragdoll = null
+	var ground := a.world.height_at(pel.x, pel.z) if a._off_heightmap else a.global_position.y
+	a.global_position = Vector3(pel.x, ground, pel.z)
+	a.rotation.y = atan2(-fwd.x, -fwd.z)
+	if a._model:
+		a._model.position = Vector3.ZERO
+		a._model.basis = Basis().scaled(a._model.basis.get_scale())
+	# the skeleton moved with the body: the root bones take the difference, so the lying pose stays where it lies
+	var new_xf := sk.global_transform
+	for i in sk.get_bone_count():
+		if sk.get_bone_parent(i) == -1:
+			var local := new_xf.affine_inverse() * old_xf * sk.get_bone_pose(i)
+			sk.set_bone_pose_position(i, local.origin)
+			sk.set_bone_pose_rotation(i, local.basis.get_rotation_quaternion())
+
+
+## The dead body has come to rest: it stays as it lies (the clips no longer move it).
+func lay_corpse() -> void:
+	_settle_body()
+	a._tumble = Animal.Tumble.NONE
+	if a._anim:
+		a._anim.stop(true)
+		a._anim.active = false
+	var sk := a._skeleton()
+	a._hold = PoseHold.new()
+	a._hold.name = "CorpsePose"
+	sk.add_child(a._hold)
+	a._hold.capture(sk)
+
+
+## Stands up out of the ragdoll: the body is set where the ragdoll lies, turned along its spine, and the lying pose
+## is held and faded into the getting-up clip.
+func get_up() -> void:
+	var sk := a._skeleton()
+	_settle_body()
+	a._hold = PoseHold.new()
+	a._hold.name = "GetUpBlend"
+	sk.add_child(a._hold)
+	a._hold.capture(sk)
+	a._hold.influence = 1.0
+	var length := a._anim.get_animation("death").length if a._anim and a._anim.has_animation("death") else 1.0
+	var rise := clampf(length / 1.6, 0.6, 1.4)
+	a.create_tween().tween_property(a._hold, "influence", 0.0, rise * 0.8).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	if a._anim and a._anim.has_animation("death"):
+		a._anim.play("death", 0.0, -1.6, true)   # its fall, backwards: legs gathered under it, up
+		a._anim.speed_scale = 1.0
+	a._cur_anim = "death_up"
+	a._tumble = Animal.Tumble.RISING
+	a._tumble_t = rise
+	a.collision_layer = Animal.LAYER_CREATURE
+	a.grip.unpile()
+	if a._posture:
+		a._posture.active = true
+
+
+## Which way the lying body points (pelvis toward the chest), flat.
+func _ragdoll_forward() -> Vector3:
+	var pel := a._ragdoll.pelvis_position()
+	var front := pel
+	for b in a._ragdoll.bones:
+		if b.bone_name == "head" or b.bone_name == "neck":
+			front = b.global_position
+			break
+	var f := front - pel
+	f.y = 0.0
+	return f.normalized() if f.length() > 0.05 else a.facing_of(a)
+
+
+func ragdoll_resting() -> bool:
+	for b in a._ragdoll.bones:
+		if b.linear_velocity.length_squared() > 0.5:
+			return false
+	return true
+
+
+func end_hold() -> void:
+	if a._hold and is_instance_valid(a._hold):
+		a._hold.queue_free()
+	a._hold = null
+
+
+## Starts a clip-driven fall (rigs without joints): the clip reaches the lying pose in `drop` s, then it lies `lie` s.
+func fall(drop: float, lie: float) -> void:
+	if a.is_dead() or a._anim == null or not a._anim.has_animation("death"):
+		a._stagger_t = maxf(a._stagger_t, drop + lie)
+		a._pinned_t = maxf(a._pinned_t, drop + lie)
+		return
+	if a._flinch_tw and a._flinch_tw.is_valid():
+		a._flinch_tw.kill()
+	if a._model:
+		a._model.position = Vector3.ZERO
+	a._tumble = Animal.Tumble.DOWN
+	a._tumble_t = drop + lie
+	a._lie_for = lie
+	a._stagger_t = maxf(a._stagger_t, 0.1)
+	a._pinned_t = maxf(a._pinned_t, drop + lie)
+	var length := a._anim.get_animation("death").length
+	a._cur_anim = "death"
+	a._anim.play("death", 0.08)
+	a._anim.speed_scale = clampf(length / maxf(drop, 0.2), 0.6, 4.0)
+	if a._posture:
+		a._posture.menace = 0.0
+		a._posture.snarl = 0.0
+		a._posture.lift = 0.0
+		a._posture.watch = Vector3.INF
+
+
+## Runs the fall each frame while it is down (in place of the usual animation). False once it stands again.
+func update_tumble(delta: float) -> bool:
+	if a._tumble == Animal.Tumble.NONE:
+		return false
+	a._stagger_t = maxf(a._stagger_t, 0.05)   # no thinking, steering or striking until it is up
+	match a._tumble:
+		Animal.Tumble.LIMP:
+			a._tumble_t -= delta
+			a._pinned_t = maxf(a._pinned_t, 0.1)
+			if a._ragdoll == null:
+				a._tumble = Animal.Tumble.NONE
+				return false
+			if a._tumble_t <= -4.0 or (a._tumble_t <= 0.0 and ragdoll_resting()):
+				get_up()
+		Animal.Tumble.FLYING:
+			a._air_time += delta
+			a._tumble_t -= delta
+			_roll(a._spin * a._spin_side * clampf(a._air_time / a._air_total, 0.0, 1.0))
+			if a._air <= 0.0 and a._air_time > 0.05:
+				_roll(0.0)
+				a._tumble = Animal.Tumble.DOWN
+				a._tumble_t = 0.2 + a._lie_for   # the clip settles just after it hits the ground
+				a._pinned_t = maxf(a._pinned_t, a._tumble_t)
+				Gore.burst(a.world, a.global_position + Vector3.UP * 0.3, Vector3.UP, 6)   # thrown down hard
+		Animal.Tumble.DOWN:
+			a._tumble_t -= delta
+			a._pinned_t = maxf(a._pinned_t, 0.1)
+			if a._tumble_t <= 0.0:
+				var length := a._anim.get_animation("death").length
+				a._anim.play("death", 0.05, -1.8, true)   # the fall in reverse: it scrambles up
+				a._anim.speed_scale = 1.0
+				a._cur_anim = "death_up"
+				a._tumble = Animal.Tumble.RISING
+				a._tumble_t = length / 1.8
+		Animal.Tumble.RISING:
+			a._tumble_t -= delta
+			if a._tumble_t <= 0.0:
+				a._tumble = Animal.Tumble.NONE
+				a._stagger_t = 0.0
+				a._pinned_t = 0.0
+				end_hold()
+				a._cur_anim = ""   # back to its own clips, blended
+				return false
+	return true
+
+
+## Rolls the body about its long axis through its middle (not its feet), keeping the model's scale.
+func _roll(angle: float) -> void:
+	if a._model == null:
+		return
+	var s := a._model.basis.get_scale()
+	var r := Basis(Vector3(0, 0, 1), angle)
+	var mid := Vector3.UP * float(a.def.get("height", 1.0)) * 0.5
+	a._model.basis = r.scaled(s)
+	a._model.position = mid - r * mid

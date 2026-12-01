@@ -101,6 +101,13 @@ against the JSON):
   strike lands (`strike_point`, `strike_landing`). The fight state (`_attack`, `_windup`, `_lunge`, cooldowns) stays
   on the Animal, which movement, animation and the brain also read. `animal.gd`: 2904 → 2166 lines.
 
+- **`world/animal_locomotion.gd`** (`AnimalLocomotion`, `Animal.locomotion`): `desired` (where it wants to go and
+  how fast, by state), `move` (turn rate, moving where it faces, braking, shoves), obstacle and herd steering, ground.
+- **`world/animal_falls.gd`** (`AnimalFalls`, `Animal.falls`): ragdoll falls, lying, getting up out of the pose,
+  thrown arcs and rolls for jointless rigs. `knock_down`, `toss`, `stagger` stay on Animal as the entry points.
+- `animal.gd`: 2904 → 1723 lines; the rest is the brain (states, `_think_*`, herd life), damage, perception,
+  presentation and persistence. A one-off split tool (tokenizer that prefixes the owner's members, checks name
+  clashes) did the mechanical moves; every step was benched and tested.
+
 Next in stage 2 (same method: move a cohesive part out, bench, test):
-- `AnimalLocomotion`: desired direction/speed, movement, falls and get-up.
 - `AnimalStamina` (new, stage 5 uses it) and the brain (`_think_*`) last, as it touches everything.

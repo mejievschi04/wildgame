@@ -924,7 +924,7 @@ func _process(delta: float) -> void:
 				first = f
 				break
 		if first and _n == int(_env("limp")):
-			print("LIMP start ", first.species, " ok=", first._ragdoll_fall(Vector3(1.5, 0, 0), 3.0, 2.0))
+			print("LIMP start ", first.species, " ok=", first.falls.ragdoll_fall(Vector3(1.5, 0, 0), 3.0, 2.0))
 		if first and first._ragdoll and _n % 3 == 0:
 			var rg: Ragdoll = first._ragdoll
 			var pel := rg.pelvis_position()

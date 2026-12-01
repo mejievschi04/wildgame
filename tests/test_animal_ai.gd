@@ -278,11 +278,11 @@ func test_species_habits_prey() -> void:
 	s.player.global_position = deer.global_position + Vector3(0, 0, 5)
 	deer._think(0.1)
 	eq(deer.state, Animal.State.FLEE, "the danger comes close: it bolts")
-	var d1: Vector3 = deer._desired().dir
+	var d1: Vector3 = deer.locomotion.desired().dir
 	var weave := 0.0
 	for i in 26:
 		deer.state_time += 0.1
-		weave = maxf(weave, d1.angle_to(deer._desired().dir))
+		weave = maxf(weave, d1.angle_to(deer.locomotion.desired().dir))
 	check(weave > 0.5, "and weaves as it runs (%.2f rad)" % weave)
 	# giant deer: runs, but cornered and wounded it turns and fights
 	var stag := await _held(s, &"megaloceros", base + Vector3(60, 0, 0))
@@ -379,9 +379,9 @@ func test_species_habits_giants() -> void:
 	rhino.behavior.mock_left = 0
 	rhino._think(0.1)
 	eq(rhino.state, Animal.State.CHASE, "a rhino charges what it hears")
-	var line: Vector3 = rhino._desired().dir
+	var line: Vector3 = rhino.locomotion.desired().dir
 	s.player.global_position += Vector3(6, 0, 0)   # sidestep
-	check(rhino._desired().dir.angle_to(line) < 0.05, "it keeps to its line: the player can sidestep")
+	check(rhino.locomotion.desired().dir.angle_to(line) < 0.05, "it keeps to its line: the player can sidestep")
 	rhino.behavior.charge_t = 5.0
 	rhino._think(0.1)
 	eq(rhino.state, Animal.State.ALERT, "after the charge it pulls up and turns")
