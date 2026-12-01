@@ -185,3 +185,24 @@ Needs clips for a finished look: limp walk, exhausted idle, directional stumbles
 - Arena label shows each member's role (`[lead]`, `[flank L]` …).
 Result: in the deer hunt all three wolves take one deer, lead + both flanks; kills in 16–25 s (33–36 before) with
 fewer bites; in the fights with big beasts all roles appear (lead, flanks, chaser, cut-off, recover).
+
+## Stage 7 — big beasts and species behaviour (2026-12-01)
+- **Weighing the fight** (`AnimalBrain._not_worth_it`, `give_up`): against a foe several times the whole pack's
+  weight (×3), a predator breaks off when the foe is still above 60 % after 25 s (35 % after 45 s), or it is below
+  half health against a foe above half; when the pack's leader breaks off, the pack goes with it. It runs, then
+  leaves that foe alone for 90 s. Mammoth vs 4 wolves and rhino vs 3 wolves now end with the wolves giving up at
+  ~32–34 s (were 90 s stand-offs); 3 wolves give up on the bear when it is clearly winning.
+- **The lead feints** (`AnimalBrain.may_strike`): in front of a beast over 4× its weight that is watching it, the
+  pack's lead does not go in: it holds the foe's eye while the flanks bite.
+- **Prey at bay** (`AnimalBehavior._at_bay`, habit `at_bay`, now on deer too with `bay_s`): fleeing prey that is
+  winded, held or below half health, with its attacker within 4 m, turns on it — any attacker, not only the player —
+  for a few seconds (antlers, hooves), then runs again; not again for 8 s.
+- Fights with any attacker no longer assume attack data a species may not have (deer): defaults for
+  attack_windup / attack_range / attack_cooldown / damage.
+- Arena judge: a side is beaten when all of it is dead or running; one standing its ground holds the field; if no
+  one fights and no one runs for 6 s, they broke it off.
+Already there per species (data habits): wolf pack_select; smilodon ambush + pounce bonus + drag; lion
+crouch_stalk + sprint_limit + day_rest; bear forage + mock charges; rhino blind/straight charge; bison trample;
+mammoth ring; deer freeze + zigzag; megaloceros at bay.
+Needs art: bear rearing on its hind legs (no clip; a procedural lift would read as fake), deer kick clip, a
+crocodile (model, rig, clips — the species does not exist).

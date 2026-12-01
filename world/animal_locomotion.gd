@@ -105,13 +105,13 @@ func desired() -> Dictionary:
 					if to_spot.length() > 0.8:
 						dir = to_spot
 				if (pack or a.circles()) and hold and d < 9.0:
-					var ring := 5.5 if pack else float(a.def.attack_range) + 1.7
+					var ring := 5.5 if pack else float(a.def.get("attack_range", 1.8)) + 1.7
 					if a._regroup_t > 0.0:
 						ring = 8.0   # bitten hard: falls back wide, licks its wounds, comes again
 					var flat := Vector3(dir.x, 0.0, dir.z).normalized()
 					dir = flat.cross(Vector3.UP) * a._orbit + flat * clampf((d - ring) * 0.6, -0.9, 0.9)
 					speed = walk * (2.4 if pack else 1.5)
-				elif not pack and not a.circles() and a._attack_cd > 0.35 and d < float(a.def.attack_range) + 1.5:
+				elif not pack and not a.circles() and a._attack_cd > 0.35 and d < float(a.def.get("attack_range", 1.8)) + 1.5:
 					# a bear or a bull does not back off between blows: it sways and paces side to side in front
 					# of you, head low, and comes again
 					var flat2 := Vector3(dir.x, 0.0, dir.z).normalized()

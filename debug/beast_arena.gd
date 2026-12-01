@@ -46,7 +46,8 @@ var _slow := false
 var _side_a: Array[Node3D] = []
 var _side_b: Array[Node3D] = []
 var _t0 := 0.0
-var _out := [0.0, 0.0]  # seconds each side has had nobody left fighting
+var _out := [0.0, 0.0]  # seconds each side has been beaten (all dead or running)
+var _calm_t := 0.0      # seconds nobody on either side has been fighting
 var _hp0 := {}          # fighter -> health at the start
 var _flung := 0.0       # the fastest any fighter was thrown (m/s): a blow must never launch a body
 ## The current match's outcome once decided ("" while it is on): who won, how long it took, the blows.
@@ -249,6 +250,7 @@ func start(i: int) -> void:
 	_side_b = b
 	_t0 = _now()
 	_out = [0.0, 0.0]
+	_calm_t = 0.0
 	_flung = 0.0
 	_hp0 = {}
 	for n in a + b:
@@ -303,13 +305,21 @@ func _judge(delta: float) -> void:
 							print("RAG FLUNG ", n.get("species"), " ", b.name, " v=", (b as RigidBody3D).linear_velocity,
 								" t=", snappedf(_now() - _t0, 0.01), " tumble=", n.get("_tumble"))
 	var hunt := String(MATCHES[match_i].mode) == "hunt"
+	# a side is beaten when every one of it is dead or running (one that stands its ground after the others
+	# broke off holds the field); if no one fights and no one runs for a while, they broke it off
+	var calm := true
 	for k in 2:
 		var side: Array[Node3D] = _side_a if k == 0 else _side_b
-		var any := false
+		var standing := false
 		for n in side:
-			if fighting(n) or (hunt and k == 1 and is_instance_valid(n) and not n.call("is_dead")):
-				any = true
-		_out[k] = 0.0 if any else _out[k] + delta
+			if fighting(n):
+				calm = false
+			if is_instance_valid(n) and not n.call("is_dead") and not _running(n):
+				standing = true
+			if hunt and k == 1 and is_instance_valid(n) and not n.call("is_dead"):
+				standing = true
+		_out[k] = 0.0 if standing else _out[k] + delta
+	_calm_t = _calm_t + delta if calm else 0.0
 	var t := _now() - _t0
 	var winner := ""
 	if hunt and _dead(_side_b) > 0:
@@ -320,6 +330,8 @@ func _judge(delta: float) -> void:
 		winner = "A"
 	elif _out[0] > 3.0:
 		winner = "B"
+	elif _calm_t > 6.0:
+		winner = "-"
 	elif t > 90.0:
 		winner = "-"
 	if winner == "":
@@ -329,6 +341,15 @@ func _judge(delta: float) -> void:
 	result = "%s: %s in %.0f s, fastest throw %.1f m/s | A %s | B %s" % [m.name, who, t, _flung,
 		_side_summary(_side_a), _side_summary(_side_b)]
 	print("ARENA RESULT ", result)
+
+
+## Running from the fight (or getting its breath back well away from it).
+static func _running(n: Node3D) -> bool:
+	if n is Animal:
+		return (n as Animal).state in [Animal.State.FLEE, Animal.State.RECOVER]
+	if n is HumanNPC:
+		return (n as HumanNPC).state in [HumanNPC.State.FLEE, HumanNPC.State.RECOVER]
+	return false
 
 
 func _dead(side: Array[Node3D]) -> int:

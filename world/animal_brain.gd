@@ -8,6 +8,9 @@ extends RefCounted
 ## the Animal.
 
 var a: Animal
+## Seconds it has been in its current fight with a beast (for weighing whether it is worth going on).
+var engaged := 0.0
+const GIVE_UP_RATIO := 3.0   # a foe this many times the whole pack's weight is one it weighs giving up on
 
 
 func _init(owner: Animal) -> void:
@@ -71,6 +74,38 @@ func flee_line() -> float:
 	return line
 
 
+## A fight it will not win: a foe several times its whole pack's weight that is still strong after a long go at it,
+## or its own wounds against a foe barely hurt — or its pack's leader has already broken off. (Wolves do not throw
+## themselves at a mammoth until they die.)
+func _not_worth_it() -> bool:
+	var foe := a.threat as Animal
+	if foe == null or not is_instance_valid(foe) or foe.is_prey() or a.grip.on != null:
+		return false
+	var lead := a.leader()
+	if lead != a and is_instance_valid(lead) and lead.brain.engaged == 0.0 and lead.calm_until > a._uptime \
+			and lead.state in [Animal.State.FLEE, Animal.State.RECOVER, Animal.State.IDLE, Animal.State.PATROL]:
+		return true   # the leader has gone: the pack goes with it
+	var pack_mass := 0.0
+	for m: Animal in a._herd_members():
+		if is_instance_valid(m) and not m.is_dead() and m.threat == foe:
+			pack_mass += HitPhysics.species_mass(m.species)
+	pack_mass = maxf(pack_mass, HitPhysics.species_mass(a.species))
+	if HitPhysics.species_mass(foe.species) < pack_mass * GIVE_UP_RATIO:
+		return false
+	var foe_fit := foe.health / maxf(foe.max_health, 1.0)
+	var own_fit := a.health / maxf(a.max_health, 1.0)
+	return (engaged > 25.0 and foe_fit > 0.6) or (own_fit < 0.5 and foe_fit > 0.5) or (engaged > 45.0 and foe_fit > 0.35)
+
+
+## Breaks off a fight: backs away and leaves it alone for a good while.
+func give_up() -> void:
+	a.calm_until = a._uptime + 90.0
+	a._waiting = false
+	a.grip.release()
+	a._set_state(Animal.State.FLEE)   # (a short run: FLEE ends when it is clear, then it settles)
+	engaged = 0.0
+
+
 ## Its foe is beaten: down, or running from it.
 func _foe_out() -> bool:
 	return _foe_down() or (a.threat is Animal and is_instance_valid(a.threat)
@@ -82,8 +117,14 @@ func _foe_out() -> bool:
 func may_strike() -> bool:
 	if a.threat == null or not is_instance_valid(a.threat):
 		return true
-	if AnimalPack.role_of(a) == AnimalPack.Role.RECOVER:
+	var role := AnimalPack.role_of(a)
+	if role == AnimalPack.Role.RECOVER:
 		return false   # spent or hurt: it hangs back until it has its breath
+	var big := a.threat as Animal
+	if role == AnimalPack.Role.LEAD and big and not big.is_prey() and big.threat == a \
+			and HitPhysics.species_mass(big.species) > HitPhysics.species_mass(a.species) * 4.0 \
+			and a._herd_members().size() > 1:
+		return false   # in front of a far bigger beast that watches it: it feints and holds its eye, the flanks bite
 	var n := 0
 	for m: Animal in a._herd_members():
 		if m == a or m.is_dead() or m.threat != a.threat:
@@ -151,6 +192,11 @@ func challenge(rival: Animal) -> void:
 
 func think(dt: float) -> void:
 	ambient_voice(dt)
+	var foe := a.threat as Animal
+	if foe and is_instance_valid(foe) and not foe.is_prey() and a.state in [Animal.State.CHASE, Animal.State.ATTACK]:
+		engaged += dt
+	elif a.state not in [Animal.State.CHASE, Animal.State.ATTACK]:
+		engaged = 0.0
 	var p := a._player()
 	var stim := a.perceive_player(p) if p else 0.0
 	if stim > 0.0:
@@ -325,6 +371,9 @@ func think_predator(_dt: float, p: Node3D, stim: float) -> void:
 		if _foe_out() and d > 6.0:
 			_won()   # it ran and no one else is on it: let it go
 			return
+		if _not_worth_it():
+			give_up()
+			return
 	if a.state == Animal.State.CHASE:
 		if a._faceoff_t > 0.0 and d < 2.6:
 			a._faceoff_t = 0.0   # the rival came on: no more sizing up
@@ -497,11 +546,11 @@ func pack_call(target: Node3D) -> void:
 
 ## A bite on prey: real damage (it bleeds and runs), not an instant kill. A kill is the predator's.
 func _bite(prey: Animal) -> void:
-	a._attack_cd = float(a.def.attack_cooldown) * 0.8
+	a._attack_cd = float(a.def.get("attack_cooldown", 2.0)) * 0.8
 	a._bite_anim_t = 0.45
 	a.voice(&"attack", 0.8)
 	var at := prey.global_position + Vector3.UP * float(prey.def.get("height", 1.0)) * 0.6
-	prey.take_damage(float(a.def.damage) * 1.5 * a.attack_bonus, a, at)
+	prey.take_damage(float(a.def.get("damage", 10.0)) * 1.5 * a.attack_bonus, a, at)
 	a.attack_bonus = 1.0
 	if prey.is_dead() and prey.killed_by != &"player":
 		prey.killed_by = a.species

@@ -257,6 +257,8 @@
 			"meat_raw": 6
 		},
 		"behavior": {
+			"at_bay": true,
+			"bay_s": 3,
 			"freeze": 2.5,
 			"zigzag": 0.45
 		},

@@ -141,8 +141,8 @@ func counter(source: Node3D) -> void:
 
 ## Its moves (the species' list, or its one plain attack), each complete with the defaults.
 func moves() -> Array[Dictionary]:
-	var base := {"clip": "attack", "windup": float(a.def.attack_windup), "damage": 1.0,
-		"range": float(a.def.attack_range), "arc": 0.4}
+	var base := {"clip": "attack", "windup": float(a.def.get("attack_windup", 0.5)), "damage": 1.0,
+		"range": float(a.def.get("attack_range", 1.8)), "arc": 0.4}
 	var list: Array = a.def.get("attacks", [])
 	if list.is_empty():
 		list = [base]
@@ -157,7 +157,7 @@ func moves() -> Array[Dictionary]:
 ## (measured from the clip), plus the lunge that carries it in.
 func move_reach(m: Dictionary) -> float:
 	var e: Dictionary = AnimalAnatomy.STRIKES.get(a.species, {}).get(String(m.clip), {})
-	var fwd := -float((e.at as Vector3).z) if e.has("at") else float(m.get("range", a.def.attack_range)) - 0.3
+	var fwd := -float((e.at as Vector3).z) if e.has("at") else float(m.get("range", a.def.get("attack_range", 1.8))) - 0.3
 	var lunge := float((m.lunge as Array)[2]) if m.has("lunge") else 0.0
 	return fwd + lunge + 0.3
 
@@ -245,7 +245,7 @@ func pick_engage() -> float:
 		pick -= _situation(m)
 		if pick <= 0.0:
 			return move_reach(m) - 0.15
-	return move_reach(pool[-1]) - 0.15 if not pool.is_empty() else float(a.def.attack_range)
+	return move_reach(pool[-1]) - 0.15 if not pool.is_empty() else float(a.def.get("attack_range", 1.8))
 
 
 ## In reach and a move fits: it picks it and goes in. If none fits yet it closes a little more.
@@ -299,7 +299,7 @@ func update(delta: float) -> void:
 	if a._windup >= 0.0:
 		a._windup -= delta
 		if a._windup < 0.0:
-			a._attack_cd = float(a.def.attack_cooldown) * float(a._attack.get("cooldown", 1.0)) * _fatigue_cooldown()
+			a._attack_cd = float(a.def.get("attack_cooldown", 2.0)) * float(a._attack.get("cooldown", 1.0)) * _fatigue_cooldown()
 			if a.stamina.winded() and a.threat is Animal and not (a.threat as Animal).is_prey():
 				# spent: it draws off to get its breath (a wolf or a cat out to the ring, a bear or a bull stands)
 				if a.circles():
@@ -316,7 +316,7 @@ func update(delta: float) -> void:
 					a._orbit = -a._orbit  # and come round the other way next time
 			var reach := float(a._attack.range) + 0.5
 			var arc := float(a._attack.arc)
-			var damage := float(a.def.damage) * float(a._attack.damage) * a.attack_bonus * _fatigue_damage()
+			var damage := float(a.def.get("damage", 10.0)) * float(a._attack.damage) * a.attack_bonus * _fatigue_damage()
 			a.attack_bonus = 1.0
 			var p := a._player()
 			if p and a.threat == p and p.global_position.distance_to(a.global_position) <= reach:
@@ -438,7 +438,7 @@ func max_reach() -> float:
 	var r := 0.0
 	for m in moves():
 		r = maxf(r, move_reach(m))
-	return r if r > 0.0 else float(a.def.attack_range)
+	return r if r > 0.0 else float(a.def.get("attack_range", 1.8))
 
 
 ## The move it strikes with: the one it chose because it fits where the foe is now (_ready_to_strike), else the
@@ -453,8 +453,8 @@ func pick_attack() -> Dictionary:
 		m = _choose_move()
 	if m.is_empty():
 		var all := moves()
-		m = all[a.rng.randi() % all.size()] if not all.is_empty() else {"clip": "attack", "windup": float(a.def.attack_windup),
-			"damage": 1.0, "range": float(a.def.attack_range), "arc": 0.4}
+		m = all[a.rng.randi() % all.size()] if not all.is_empty() else {"clip": "attack", "windup": float(a.def.get("attack_windup", 0.5)),
+			"damage": 1.0, "range": float(a.def.get("attack_range", 1.8)), "arc": 0.4}
 	a._last_clip = String(m.clip)
 	return m
 

@@ -31,6 +31,8 @@ var ambush_spot := Vector3.INF
 var drag_to := Vector3.INF
 var dragged: Animal = null
 var flank := 0.0
+var bay_until := 0.0   # at_bay: it turns to fight until this uptime, then runs again
+var bay_ready := 0.0   # …and not again before this
 var phase := 0.0
 
 
@@ -50,6 +52,10 @@ func has(key: String) -> bool:
 ## One think step before the shared machine. True: this species handled it.
 func think(a: Animal, dt: float, p: Node3D, stim: float) -> bool:
 	if a.fighting:
+		if has("at_bay") and a.is_prey() and a._uptime > bay_until and a.state != S.ATTACK:
+			a.fighting = false   # it has turned on them long enough: away again
+			a._set_state(S.FLEE)
+			return true
 		if a.state in [S.RECOVER, S.GRAZE, S.IDLE, S.FLEE]:
 			a.fighting = false
 		else:
@@ -95,7 +101,7 @@ func _sprint_spent(a: Animal) -> bool:
 	var t := a.threat
 	# a brawl is not a chase: circling a foe just out of reach (attack range + 1.7 m) between strikes does not
 	# spend the sprint (a lion fighting hunters gave up after 9 s while still trading blows)
-	if t and is_instance_valid(t) and t.global_position.distance_to(a.global_position) < float(a.def.attack_range) + 4.0:
+	if t and is_instance_valid(t) and t.global_position.distance_to(a.global_position) < float(a.def.get("attack_range", 1.8)) + 4.0:
 		return false
 	a.mind.fatigue = minf(a.mind.fatigue + 0.45, 1.0)
 	a.calm_until = a._uptime + 40.0
@@ -135,14 +141,20 @@ func _freeze(a: Animal, p: Node3D) -> bool:
 
 
 func _at_bay(a: Animal, p: Node3D) -> bool:
-	if a.state != S.FLEE or p == null or a.threat != p:
+	var foe: Node3D = a.threat if a.threat and is_instance_valid(a.threat) else p
+	if a.state != S.FLEE or foe == null or a._uptime < bay_ready:
 		return false
-	var d := p.global_position.distance_to(a.global_position)
-	var cornered := d < 5.0 and (a.health < a.max_health * 0.6 or a.state_time > 4.0 or a.mind.fatigue > 0.7)
-	if not cornered:
+	var d := foe.global_position.distance_to(a.global_position)
+	var spent := a.stamina.winded() or not a.grip.held_by.is_empty() or a.health < a.max_health * 0.5 \
+		or (foe == p and (a.state_time > 4.0 or a.mind.fatigue > 0.7))
+	if d > 4.0 or not spent:
 		return false
+	# cornered: it turns on what is on it, antlers and hooves, for a few seconds — then runs again
 	a.fighting = true
 	a.calm_until = 0.0
+	a.threat = foe
+	bay_until = a._uptime + float(cfg.get("bay_s", 3.5))
+	bay_ready = a._uptime + 8.0
 	a.voice(&"roar", 2.0)
 	a._set_state(S.CHASE)   # turns, antlers down
 	return true
@@ -355,7 +367,7 @@ func physics(a: Animal, delta: float) -> void:
 			var reach := float(a.def.get("radius", 0.5)) * 2.0 + 0.9
 			if off.length() < reach and (-a.global_transform.basis.z).dot(off.normalized()) > 0.2:
 				trample_cd = 1.2
-				p.take_hit(float(a.def.damage) * float(cfg.trample), a.species, 0.0, a.global_position, a)
+				p.take_hit(float(a.def.get("damage", 10.0)) * float(cfg.trample), a.species, 0.0, a.global_position, a)
 
 
 func animate(a: Animal) -> bool:

@@ -24,6 +24,8 @@ bold = 0.15
 curious = 0.4
 aggressive = 0.02
 habits = {
+"at_bay": true,
+"bay_s": 3.0,
 "freeze": 2.5,
 "zigzag": 0.45
 }
