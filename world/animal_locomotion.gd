@@ -43,11 +43,9 @@ func desired() -> Dictionary:
 			away = away.normalized() if away.length() > 0.01 else -a.global_transform.basis.z
 			dir = away if a._flee_dir == Vector3.ZERO else a._flee_dir * 0.6 + away * 0.4
 			dir += separation() * 0.8
-			# prey can't sprint for long: after a few seconds it slows down (wolves, built for endurance, close
-			# in); a wounded animal tires even faster
-			# (counted over the whole chase: every fresh alarm restarted FLEE, so a hunted deer never tired)
-			var tire := smoothstep(5.0, 14.0, a._run_t * (1.6 if a.health < a.max_health * 0.6 else 1.0))
-			speed = run * (lerpf(1.0, 0.68, tire) if a.is_prey() else 1.0) * a.mind.stamina()
+			# it can't sprint for long: as its stamina runs down it slows (a deer is spent in a dozen seconds,
+			# a wolf lasts twice as long; a wounded animal tires faster — AnimalStamina)
+			speed = run * a.stamina.speed_factor() * a.mind.stamina()
 		Animal.State.RECOVER:
 			dir = -a.global_transform.basis.z
 			speed = walk * 0.8
@@ -149,14 +147,26 @@ func desired() -> Dictionary:
 					and a.state_time >= float(a._lunge.start) and a.state_time <= float(a._lunge.end):
 				dir = dir.rotated(Vector3.UP, deg_to_rad(float(a._lunge.side)))
 				speed = float(a._lunge.speed)   # the lunge or leap carries it in (it lands where it jumped)
+				var pace := maxf(_fleeing_velocity(a.threat).dot(dir.normalized()), 0.0)   # (it keeps pace with a runner…)
+				speed = minf(speed + pace, maxf(speed, run * 1.4))   # (…but no leap is faster than its body can go)
 				if a.threat and is_instance_valid(a.threat) and a.contact_gap(a.combat.strike_point(), a.threat) <= 0.05:
 					speed = 0.0   # landed on it: no further, whatever the run-in left of the planned distance
 					a._halt = true
+			elif a.state == Animal.State.ATTACK and a._backstep_t <= 0.0 and a.threat and is_instance_valid(a.threat):
+				var tv := _fleeing_velocity(a.threat)
+				if tv.length() > 2.5:
+					# a running bite: it does not stop for the blow (the prey would be metres off by then) but runs
+					# with it, aimed where the body will be when the teeth land
+					var lead := maxf(a._windup, 0.0)
+					dir = a.near_spot(a.threat) + tv * lead - a.global_position
+					speed = clampf(tv.length() + a.nose_gap(a.threat) * 3.0, 0.0, run * 1.2)
 	if a._backstep_t > 0.0 and a.state in [Animal.State.CHASE, Animal.State.ATTACK] and a.threat and is_instance_valid(a.threat):
 		dir = a.threat.global_position - a.global_position
 		speed = -float(a.def.walk) * 1.8
 	if a._limp_t > 0.0 and speed > 0.0:
 		speed *= 0.6   # bitten in the legs
+	if speed > walk * 1.6 and a.state not in [Animal.State.FLEE, Animal.State.ATTACK]:
+		speed *= a.stamina.speed_factor()   # winded, it cannot keep up the pace
 	if not a.grip.held_by.is_empty():
 		speed *= a.grip.drag()   # dragging the ones hanging on it (pulling back against a hold, too)
 	dir.y = 0.0
@@ -252,3 +262,11 @@ func snap_ground() -> void:
 		return
 	a.global_position.y = a.world.height_at(a.global_position.x, a.global_position.z) + a._air
 	a.velocity.y = 0.0
+
+
+## How fast `n` is running (flat), zero for anything without a body speed.
+static func _fleeing_velocity(n: Node3D) -> Vector3:
+	if n is CharacterBody3D and is_instance_valid(n):
+		var v := (n as CharacterBody3D).velocity
+		return Vector3(v.x, 0.0, v.z)
+	return Vector3.ZERO

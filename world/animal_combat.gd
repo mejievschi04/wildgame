@@ -281,8 +281,9 @@ func update(delta: float) -> void:
 		a._windup -= delta
 		if a._windup < 0.0:
 			a._attack_cd = float(a.def.attack_cooldown) * float(a._attack.get("cooldown", 1.0))
-			if a.circles():
-				# bite and pull back out of reach once the clip has landed (wolves and cats never stand in the swing)
+			if a.circles() and not (a.threat is Animal and (a.threat as Animal).is_prey()):
+				# bite and pull back out of reach once the clip has landed (wolves and cats never stand in the swing;
+				# not from running prey: it stays on its heels)
 				var clip_len := a._anim.get_animation(String(a._attack.clip)).length if a._anim and a._anim.has_animation(String(a._attack.clip)) else 0.6
 				a._backstep_in = clampf((clip_len - float(a._attack.windup)) * 0.45, 0.08, 0.35)
 				a._engage_d = pick_engage()

@@ -461,11 +461,24 @@ func _process(delta: float) -> void:
 		if is_instance_valid(n) and not n.call("is_dead"):
 			alive.append(n)
 	var want := _site
-	if not alive.is_empty():
+	# the camera follows the fight itself — the ones biting, holding, held or down, and what they are on — not the
+	# middle of everyone (in a hunt the rest of the herd runs off and the kill fell out of the frame)
+	var focus: Array[Node3D] = []
+	for n in alive:
+		if n is Animal:
+			var an := n as Animal
+			if an.state == Animal.State.ATTACK or an.grip.on != null or not an.grip.held_by.is_empty() \
+					or an._tumble != Animal.Tumble.NONE:
+				focus.append(an)
+				if an.threat and is_instance_valid(an.threat) and not an.threat in focus:
+					focus.append(an.threat)
+	if focus.is_empty():
+		focus = alive
+	if not focus.is_empty():
 		want = Vector3.ZERO
-		for n in alive:
+		for n in focus:
 			want += n.global_position
-		want /= alive.size()
+		want /= focus.size()
 	_focus = _focus.lerp(want, 1.0 - exp(-real * 2.0))
 	var w := _session.world
 	var eye := _focus + Vector3(sin(_yaw), 0, cos(_yaw)) * _dist

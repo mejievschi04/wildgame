@@ -141,8 +141,19 @@ func _tear(v: Node3D) -> void:
 		if not va.is_prey():
 			dmg = minf(dmg * Animal.BEAST_DAMAGE, va.max_health * Animal.BEAST_HIT_CAP * 0.5)
 		va.take_damage(dmg, a, spot)
+		if va.is_prey() and not va.is_dead() and age > 0.6 and _pulls_down(va):
+			va.knock_down(1.6, a)   # dragged off its feet: the pack is on it
 	elif v is HumanNPC:
 		(v as HumanNPC).take_damage(dmg, a, spot)
+
+
+## Prey held long enough goes down: enough weight hanging on it (two wolves on a deer), or too hurt to keep its feet.
+func _pulls_down(prey: Animal) -> bool:
+	var weight_on := 0.0
+	for g in prey.grip.held_by:
+		if is_instance_valid(g):
+			weight_on += HitPhysics.species_mass(g.species)
+	return weight_on >= HitPhysics.species_mass(prey.species) * 0.7 or prey.health < prey.max_health * 0.4
 
 
 ## Held in the bite: the clip stays on the instant its jaws met the body, swinging a little either side.

@@ -119,3 +119,21 @@ against the JSON):
 Stage 2 is done: `animal.gd` 2904 → 1137 lines (body setup, perception, damage and death, shared queries, physics
 loop, presentation, persistence). Components reach the animal through `a`; the fight and fall state stays on the
 Animal so every component reads the same truth.
+
+## Stage 3 — wolf vs deer (2026-12-01)
+Diagnosis (arena match 3, 3 wolves on 4 deer): 69 of 77 bites missed by 2–3 m — the wolf stopped for its windup
+(0.4–0.6 s) while the deer ran on at 9.5 m/s; the deer, faster than the wolf (8.2), never tired; hunts broke off at
+90 s with no kill.
+Done:
+- **Fatigue slows** (`AnimalStamina.speed_factor`): below 40 % stamina the top speed falls to 60 % when empty; a
+  wounded animal spends 1.5× running. Replaces the old prey-only "tire" timer. Deer (7/s) are spent in ~12–14 s,
+  wolves (4/s) last twice as long — so the pack closes in on a herd that outran it at first.
+- **Running bites** (`AnimalLocomotion.desired`, ATTACK): on a target moving over 2.5 m/s the attacker keeps running
+  through its windup, aimed where the body will be when the teeth land; a leap keeps pace with a runner but no leap
+  goes faster than 1.4× the animal's run. No spring-back off running prey.
+- **Dragged down** (`AnimalGrip._pulls_down`): prey held long enough goes down when the weight hanging on it is
+  ≥ 70 % of its own (two wolves on a deer) or it is below 40 % health; then the "down" moves finish it.
+- Arena camera follows the fight (biting, holding, held, down), not the middle of a scattering herd.
+Result: hunts end in a kill in 19–36 s; the pack lands 5–13 of 8–24 bites (was 2–9 of 54–77); fastest body 11.5 m/s.
+Still for later stages: pack roles and cutting off the escape (stage 6), the deer kicking or turning at bay,
+herd mates scattering wider (stage 7/8), a dedicated hamstring-from-the-side approach.
