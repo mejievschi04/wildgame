@@ -25,10 +25,12 @@ func get_display_name() -> String:
 
 func get_interactions(player: Node) -> Array:
 	var check: Dictionary = player.can_sleep()
-	return [
+	var opts := [
 		{"action": &"interact", "text": Loc.t("ACT_SLEEP") if check.ok else check.reason, "hold": 0.0, "enabled": check.ok},
-		{"action": &"alt_interact", "text": Loc.t("ACT_DISMANTLE"), "hold": 1.0, "enabled": true},
 	]
+	if ForestWorld.is_player_structure(structure_id):
+		opts.append({"action": &"alt_interact", "text": Loc.t("ACT_DISMANTLE"), "hold": 1.0, "enabled": true})
+	return opts
 
 
 func perform_interaction(player: Node, action: StringName) -> void:
@@ -36,6 +38,8 @@ func perform_interaction(player: Node, action: StringName) -> void:
 		&"interact":
 			player.sleep_at(self)
 		&"alt_interact":
+			if not ForestWorld.is_player_structure(structure_id) or is_queued_for_deletion():
+				return
 			player.give_item(&"leaf_bed_kit", 1)
 			queue_free()
 

@@ -8,7 +8,8 @@ extends Node
 ## Why: under Jolt a PhysicalBone3D joint's softness / bias / relaxation are not used, and cone limits under ~40° fight
 ## the ground contact until the body is flung (Ragdoll.MIN_SPAN) — so a passive ragdoll's back bent 40° at every
 ## vertebra and a falling beast folded and wobbled like jelly. Games that look right (Euphoria, RDR2) drive the
-## bodies toward a pose instead of leaving them passive; this is the simple, velocity-level version of that.
+## bodies toward a pose instead of leaving them passive; this is the simple, velocity-level version of that, as
+## equal and opposite twists across each joint (_pull).
 
 const GAIN := 10.0          # 1/s: how fast an error in a joint's angle is taken back out
 const DEAD_FLOOR := 0.3     # × tone a dead body keeps (the spine still does not fold like cloth)
@@ -60,7 +61,33 @@ func _physics_process(delta: float) -> void:
 			err = -err
 		var angle := 2.0 * acos(clampf(err.w, -1.0, 1.0))
 		var axis := Vector3(err.x, err.y, err.z)
-		if angle < 0.002 or axis.length_squared() < 1e-10:
-			continue
-		var want := p.angular_velocity + (pb * axis.normalized()) * angle * GAIN
-		c.angular_velocity = c.angular_velocity.lerp(want, clampf(t, 0.0, 0.95))
+		var want := Vector3.ZERO   # the turn of the child against its parent it should have (rad/s, world)
+		if angle > 0.002 and axis.length_squared() > 1e-10:
+			want = (pb * axis.normalized()) * angle * GAIN
+		_pull(p, c, want, clampf(t, 0.0, 0.95))
+
+
+## A muscle across the joint: equal and opposite twists on the two bodies (inertia-weighted), so the pair turns toward
+## the angle it holds by `k` of the way per step while the joint itself carries the bodies along. Setting the child's
+## spin outright (as before) gave it a turn about its own middle that its joint did not allow: the solver pulled the
+## joint apart against it every step and the energy it put in grew until the body tore and the skin turned inside
+## out (a falling bear lay in shreds; with the tone off it stayed whole).
+func _pull(p: PhysicalBone3D, c: PhysicalBone3D, want: Vector3, k: float) -> void:
+	var sp := PhysicsServer3D.body_get_direct_state(p.get_rid())
+	var sc := PhysicsServer3D.body_get_direct_state(c.get_rid())
+	if sp == null or sc == null:
+		return
+	var rel := sc.angular_velocity - sp.angular_velocity
+	var dw := (want - rel) * k
+	if dw.length_squared() < 1e-8:
+		return
+	# impulse L with (I_c⁻¹ + I_p⁻¹) L = dw
+	var ic := sc.inverse_inertia_tensor
+	var ip := sp.inverse_inertia_tensor
+	var inv := Basis(ic.x + ip.x, ic.y + ip.y, ic.z + ip.z)
+	if absf(inv.determinant()) < 1e-12:
+		return
+	var l := inv.inverse() * dw
+	sc.apply_torque_impulse(l)
+	sp.apply_torque_impulse(-l)
+

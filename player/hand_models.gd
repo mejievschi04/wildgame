@@ -78,7 +78,9 @@ static func shows_hand(id: StringName) -> bool:
 ## Places a built item's Model (and the hand round it) at its hold, eased by `aim_w` (0..1) toward its aiming hold:
 ## rotations turned the shortest way so a shaft never loops round on the way.
 ## `combat_w` (0..1) eases it on toward the combat hold the blows and guard are tuned from (ViewmodelProfile).
-static func apply_hold(id: StringName, root: Node3D, aim_w := 0.0, combat_w := 0.0) -> void:
+## `roll` (degrees) turns the item further round its handle, the fist staying put: a blow that needs the edge facing
+## another way than the combat hold has it (Player.MOVES "roll": the overhead chop leads with the edge down).
+static func apply_hold(id: StringName, root: Node3D, aim_w := 0.0, combat_w := 0.0, roll := 0.0) -> void:
 	var m := root.get_node_or_null("Model") as Node3D
 	if m == null or id == &"bow" or id == &"":
 		return
@@ -88,6 +90,8 @@ static func apply_hold(id: StringName, root: Node3D, aim_w := 0.0, combat_w := 0
 	var sc := p.item_scale * VIEW_SCALE
 	var mq := p.item_basis().get_rotation_quaternion().slerp(p.item_basis(true).get_rotation_quaternion(), e)
 	mq = mq.slerp(p.item_basis(false, true).get_rotation_quaternion(), c)
+	if roll != 0.0:
+		mq = mq * Quaternion(Vector3.UP, deg_to_rad(-roll))
 	var mb := Basis(mq)
 	var hp := p.hand_point().lerp(p.hand_point(true), c)
 	m.basis = mb.scaled(Vector3.ONE * sc)
@@ -96,6 +100,8 @@ static func apply_hold(id: StringName, root: Node3D, aim_w := 0.0, combat_w := 0
 	if hand:
 		var hq := p.hand_basis().get_rotation_quaternion().slerp(p.hand_basis(true).get_rotation_quaternion(), e)
 		hq = hq.slerp(p.hand_basis(false, true).get_rotation_quaternion(), c)
+		if roll != 0.0:
+			hq = Quaternion(Vector3.UP, deg_to_rad(roll)) * hq
 		hand.basis = Basis(hq).scaled(hand.scale)
 		hand.position = hp
 	var lh := m.get_node_or_null("HandL") as Node3D

@@ -1,6 +1,6 @@
 class_name Vegetation
 extends Node3D
-## Streamed harvestable trees, plants and stones, with batched decorative ferns and shrubs.
+## Streamed harvestable trees, plants and stones, with batched decorative ferns.
 
 const CHUNK := 48.0
 const BUILD_BUDGET_USEC := 2500
@@ -271,9 +271,6 @@ func _place_ground_cover(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 	var f_xf: Array = []
 	for i in ferns.size():
 		f_xf.append([])
-	var p_xf: Array = []
-	for i in _ground_prop_meshes.size():
-		p_xf.append([])
 	for kind: StringName in [&"sticks", &"stones"]:
 		for i in 2:
 			var at := origin + Vector2(_rng.randf_range(2.0, CHUNK - 2.0), _rng.randf_range(2.0, CHUNK - 2.0))
@@ -305,7 +302,8 @@ func _place_ground_cover(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 		var scale := _rng.randf_range(0.8, 1.5)
 		var prop_xf := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * scale),
 			world.ground_point(x, z) - Vector3(0.0, 0.02, 0.0))
-		p_xf[index].append(prop_xf)
+		var id := "region_%d_%d_shrub_%d" % [key.x, key.y, i]
+		world.spawn_scattered_resource(root, id, &"bush", _ground_prop_meshes[index], prop_xf)
 	var n_fern := int(CHUNK * CHUNK * FERN_DENSITY)
 	if region == &"meyra":
 		n_fern = int(CHUNK * CHUNK * 0.08)
@@ -326,8 +324,6 @@ func _place_ground_cover(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 	_build_steps.push_front(_place_rocks.bind(key, origin, root, pile_positions))
 	for i in ferns.size():
 		_multimesh(ferns[i], f_xf[i], center, FERN_RANGE, root)
-	for i in _ground_prop_meshes.size():
-		_multimesh(_ground_prop_meshes[i], p_xf[i], center, FERN_RANGE, root)
 
 
 ## Rock on the slopes (as the Carpathian hills of Far Cry Primal, where no hillside is bare earth): mossy outcrops
@@ -488,7 +484,6 @@ func _place_outcrops(key: Vector2i, origin: Vector2, root: Node3D, occupied: Arr
 ## a lone bush now and then out in the meadow. Decorative (MultiMesh); saplings, logs and stumps block like the real
 ## thing (one static body per chunk). Own RNG, so the chunk's resources keep their places and saved states.
 const UNDERSTORY_TRIES := 42
-const BUSH_RANGE := 70.0
 const SAPLING_RANGE := 110.0
 
 
@@ -547,7 +542,8 @@ func _place_understory(key: Vector2i, origin: Vector2, species: StringName, root
 		match what:
 			&"bush":
 				var sc := rng.randf_range(0.75, 1.35) * lerpf(1.0, 0.55, tn)  # low, wind-cropped on the tundra
-				add.call(bush_pick[rng.randi() % 2],
+				var id := "region_%d_%d_underbush_%d" % [key.x, key.y, i]
+				world.spawn_scattered_resource(root, id, &"bush", bush_pick[rng.randi() % 2],
 					Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * sc), ground - Vector3(0, 0.05, 0)))
 			&"sapling":
 				var sp := species if rng.randf() < 0.6 else &"spruce"
@@ -599,13 +595,12 @@ func _place_understory(key: Vector2i, origin: Vector2, species: StringName, root
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		mmi.position = center
-		var is_bush := mesh in _bush_meshes
-		if not is_bush and ForestWorld.taiga_at(center.x, center.z) > 0.05:
+		if ForestWorld.taiga_at(center.x, center.z) > 0.05:
 			mmi.material_overlay = snow_overlay()
 		# only logs and stumps cast shadows: leaf cards in the shadow pass cost as much again as drawing them
-		var leafy := is_bush or not (mesh == _log_mesh or mesh in _stump_meshes)
+		var leafy := not (mesh == _log_mesh or mesh in _stump_meshes)
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if leafy else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		mmi.visibility_range_end = BUSH_RANGE if is_bush else SAPLING_RANGE
+		mmi.visibility_range_end = SAPLING_RANGE
 		mmi.visibility_range_end_margin = 10.0
 		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		root.add_child(mmi)
@@ -974,6 +969,10 @@ func _place_forest_floor(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 			var pz := z + (rng.randf_range(-spread, spread) if count > 1 else 0.0)
 			var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * sc * rng.randf_range(0.8, 1.2)),
 				world.ground_point(px, pz) - Vector3(0, 0.04, 0))
+			if kind == &"bush":
+				var id := "region_%d_%d_floorbush_%d_%d" % [key.x, key.y, i, c]
+				world.spawn_scattered_resource(root, id, kind, mesh, xf)
+				continue
 			if not xfs.has(mesh):
 				xfs[mesh] = []
 			xfs[mesh].append(xf)
@@ -1028,6 +1027,11 @@ func _scatter_decor(mask: Image) -> void:
 			var sc := _rng.randf_range(set[2], set[3])
 			var yaw := _rng.randf() * TAU
 			var at := world.ground_point(x, z) + Vector3(0, -0.06, 0)
+			if path in AssetLib.PLANTS[&"shrub"]:
+				var xf := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * sc), at)
+				world.spawn_scattered_resource(self, "scatter_bush_%03d" % placed, &"bush", AssetLib.mesh(path), xf)
+				placed += 1
+				continue
 			if path in rock_paths:
 				if not rock_meshes.has(path):
 					rock_meshes[path] = AssetLib.mesh(path)

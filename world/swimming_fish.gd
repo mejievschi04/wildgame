@@ -1,5 +1,5 @@
 extends Node3D
-## Small schools near the active camera reuse the same fish model as a fresh catch.
+## Small schools near the active camera follow the current water depth.
 
 const FISH := preload("res://world/catchable_fish.gd")
 const CELL := 10.0
@@ -26,7 +26,7 @@ func _physics_process(delta: float) -> void:
 		for fish: FISH in school.get_children():
 			var angle := phase + fish.swim_phase
 			fish.position = Vector3(1.5 * cos(angle), sin(angle * 2.0) * 0.04, sin(angle))
-			fish.rotation.y = atan2(-cos(angle), -1.5 * sin(angle)) + 0.09 * sin(angle * 14.0)
+			fish.rotation.y = atan2(-cos(angle), -1.5 * sin(angle))
 
 
 func _refresh(center: Vector2i) -> void:
@@ -64,8 +64,9 @@ func _make_school(cell: Vector2i) -> Node3D:
 	var school := Node3D.new()
 	school.position = Vector3(x, y, z)
 	add_child(school)
+	var species := rng.randi_range(0, FISH.MODELS.size() - 1)
 	for i in rng.randi_range(2, 4):
-		var fish := FISH.new()
+		var fish := FISH.new(species)
 		fish.swim_phase = i * 0.65
 		fish.scale = Vector3.ONE * rng.randf_range(0.9, 1.35)
 		school.add_child(fish)

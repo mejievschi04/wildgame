@@ -326,7 +326,8 @@ func get_interactions(player: Node) -> Array:
 				"hold": 1.0, "enabled": inv.count_of(item) > 0, "op": &"repair"})
 		elif tier < max_tier():
 			opts.append(_upgrade_option(inv))
-	opts.append({"action": &"alt_interact", "text": Loc.t("ACT_DISMANTLE"), "hold": 1.5, "enabled": true, "op": &"dismantle"})
+	if ForestWorld.is_player_structure(structure_id):
+		opts.append({"action": &"alt_interact", "text": Loc.t("ACT_DISMANTLE"), "hold": 1.5, "enabled": true, "op": &"dismantle"})
 	return opts
 
 

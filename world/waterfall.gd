@@ -1,9 +1,7 @@
 class_name Waterfall
 extends Node3D
-## A waterfall on the main river: a rock outcrop on the bank (a heightfield added on top of the terrain, so the
-## terrain, its saves and the seeded scatter are untouched) with a recessed alcove facing the water. A creek runs
-## across the plateau in a cut channel, pours over the lip and falls ~11 m into the river's edge; spray and mist
-## rise at its foot and white water streams downstream (water.gdshader "rapids").
+## A mountain spring above the head of a river. Its creek crosses a rocky shelf
+## and falls into the first section of the downhill channel.
 
 const CELL := 0.5
 const ALONG := 24.0      # half-length of the outcrop along the river
@@ -13,25 +11,20 @@ const HEIGHT := 15.0
 const NOTCH := 1.6       # depth of the creek's channel through the plateau
 
 var world: ForestWorld
-var z0 := -520.0
-var side := 1.0          # +1 east bank, −1 west bank
 var lip := Vector3.ZERO
 var foot := Vector3.ZERO
-var _c := Vector2.ZERO   # river centre at z0
-var _t := Vector2.ZERO   # along the river (downstream)
-var _n := Vector2.ZERO   # from the river toward this bank
+var _c := Vector2.ZERO
+var _t := Vector2.ZERO   # across the source cliff
+var _n := Vector2.ZERO   # uphill, away from the river
 var _noise := FastNoiseLite.new()
 
 
-func build(w: ForestWorld, p_z0: float, p_side: float) -> void:
+func build(w: ForestWorld, source: Vector2, downstream: Vector2) -> void:
 	world = w
-	z0 = p_z0
-	side = p_side
-	_c = Vector2(w.river_x(z0), z0)
-	_t = Vector2(w.river_x(z0 + 2.0) - w.river_x(z0 - 2.0), 4.0).normalized()
-	_n = Vector2(_t.y, -_t.x) * side
-	if _n.x * side < 0.0:
-		_n = -_n
+	_n = -downstream
+	_t = Vector2(downstream.y, -downstream.x)
+	# Place the lip over the channel's first cross-section.
+	_c = source - _n * (_foot_d(0.0) + 1.7)
 	_noise.seed = ForestWorld.SEED + 616
 	_noise.frequency = 0.15
 	_noise.fractal_octaves = 3
@@ -146,7 +139,7 @@ func _build_outcrop() -> void:
 	var lip_d := _foot_d(0.0) + 1.7
 	var lv := _vertex(0.0, lip_d)
 	lip = Vector3(lv.x, lv.y + 0.15, lv.z)
-	var fp := _world_xz(0.0, _foot_d(0.0) - 2.2)
+	var fp := _world_xz(0.0, lip_d - 2.1)
 	foot = Vector3(fp.x, ForestWorld.WATER_LEVEL, fp.y)
 	m.set_shader_parameter("fall_point", lip)
 	m.set_shader_parameter("fall_bottom", foot)

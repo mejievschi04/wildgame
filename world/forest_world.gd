@@ -68,6 +68,7 @@ var raids: Raids
 var npc_nav: NpcNav
 var meadow_grass: MeadowGrass
 var far_forest: FarForest
+var waterfalls: Array[Waterfall] = []
 var _water_mat: ShaderMaterial
 var _camp_sites: Array[Vector2] = []
 var _camp_clearings: Array[Vector2] = []
@@ -694,6 +695,14 @@ func _build_water() -> void:
 	for river: Dictionary in Layout.data.rivers:
 		var points: Array = river.points
 		var line := func(z: float) -> float: return Layout.river_x(river, z)
+		var source_z := float(points[0][0])
+		var source := Vector2(float(points[0][1]), source_z)
+		var downstream := Vector2(Layout.river_x(river, source_z + 1.0) - source.x, 1.0).normalized()
+		var falls := Waterfall.new()
+		falls.name = "%s_Waterfall" % river.name
+		add_child(falls)
+		falls.build(self, source, downstream)
+		waterfalls.append(falls)
 		_build_water_channel(river.name, float(points[0][0]), float(points[-1][0]), 15.0,
 			float(river.width) + 8.0, line, m, true)
 	if Layout.coast_z(0.0) < SIZE:   # no sea on the C3 world
@@ -881,7 +890,7 @@ func _build_water_channel(channel_name: String, start_z: float, end_z: float, st
 		var center := float(center_x.call(z))
 		var tangent := Vector2(float(center_x.call(next_z)) - float(center_x.call(prev_z)), next_z - prev_z).normalized()
 		var side := Vector2(tangent.y, -tangent.x)
-		var taper := 1.0
+		var taper := lerpf(2.6 / half_width, 1.0, smoothstep(start_z, start_z + half_width, z))
 		var spd := clampf(0.32 + (24.0 - half_width) * 0.018, 0.28, 0.85)
 		for edge: float in [-1.0, 1.0]:
 			var p: Vector2 = Vector2(center, z) + side * half_width * taper * edge
@@ -1377,6 +1386,12 @@ func spawn_pickup(stack: ItemStack, pos: Vector3) -> WorldPickup:
 	return p
 
 
+## Player placement allocates s_<counter>; authored camp and settlement structures use named IDs.
+## The same IDs are restored from saves.
+static func is_player_structure(id: String) -> bool:
+	return id.begins_with("s_") and id.substr(2).is_valid_int()
+
+
 func spawn_structure(type: StringName, xform: Transform3D, state: Dictionary = {}, id: String = "") -> Node3D:
 	if not STRUCTURE_SCRIPTS.has(type):
 		push_error("ForestWorld: unknown structure type %s" % type)
@@ -1393,6 +1408,8 @@ func spawn_structure(type: StringName, xform: Transform3D, state: Dictionary = {
 	s.global_transform = xform
 	if not state.is_empty():
 		s.load_state(state)
+		if float(state.get("burn_seconds", 0.0)) > 0.0:
+			StructureFire.ignite(s, float(state.burn_seconds), float(state.get("burn_duration", StructureFire.LEGACY_DURATION)))
 	return s
 
 
@@ -1422,7 +1439,7 @@ func dependents_of(piece: BuildingPiece) -> Array[BuildingPiece]:
 ## Removes a piece. Refund goes to `player` (dismantle) or is dropped as pickups (collapse).
 ## Dependents that lose all support collapse recursively (25 % refund dropped on the ground).
 func remove_piece(piece: BuildingPiece, ratio: float, player: Node) -> void:
-	if piece.is_queued_for_deletion():
+	if piece.is_queued_for_deletion() or (player != null and not is_player_structure(piece.structure_id)):
 		return
 	var refund := piece.refund(ratio)
 	if piece.storage:
@@ -1611,8 +1628,13 @@ func collect_save() -> Dictionary:
 		if s.is_queued_for_deletion():
 			continue
 		var o := s.global_position
+		var fire := s.get_node_or_null("StructureFire") as StructureFire
+		var state: Dictionary = s.save_state()
+		if fire:
+			state["burn_seconds"] = fire.seconds_left
+			state["burn_duration"] = fire.duration
 		structures.append({"type": String(s.get("structure_type")), "id": s.get("structure_id"),
-			"pos": [o.x, o.y, o.z], "yaw": s.global_rotation.y, "state": s.save_state()})
+			"pos": [o.x, o.y, o.z], "yaw": s.global_rotation.y, "state": state})
 	return {
 		"layout_version": Layout.VERSION,
 		"time_hours": day_night.time_hours, "day": day_night.day, "journal": journal.duplicate(),

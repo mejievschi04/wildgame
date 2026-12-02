@@ -67,3 +67,7 @@ The raw and cooked fish meshes (`SM_Item_fish_raw`, `SM_Item_fish_cooked`) are t
 | Asset | Type | Author | Source |
 |---|---|---|---|
 | Fish (`fish`) | model | Kenney | https://kenney.nl/assets/survival-kit |
+
+### Freshwater fish
+
+Rainbow Trout, Northern Pike and Largemouth Bass by vinish.dev. The game uses the original GLB meshes, materials and swimming animations. [Freshwater Fish Collection](https://vinish.dev/free-3d-models/freshwater-fish) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

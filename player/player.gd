@@ -42,6 +42,8 @@ var _aim_w := 0.0
 ## 0..1: how far the held item has gone from its rest hold into its combat hold (ViewmodelProfile.has_combat).
 var _combat_w := 0.0
 var _combat_applied := false
+var _edge_roll := 0.0  # degrees the held item is turned round its handle for the blow under way (MOVES "roll")
+const EDGE_ROLL_SPEED := 600.0  # °/s: the hand turns the edge over as the arm draws back
 var _aim_applied := false
 var body: PlayerBody
 ## Rest position of the held item / hand in camera space: low on the right, the fist in view.
@@ -768,11 +770,18 @@ func _process(delta: float) -> void:
 	# blows and the guard are tuned from the item's combat hold: eased into as they start, out after
 	var fighting := _swinging or _charging or blocking
 	_combat_w = move_toward(_combat_w, 1.0 if fighting else 0.0, delta / prof.combat_time)
-	var shifting := (prof.has_aim and (_aim_w > 0.0 or _aim_applied)) or (prof.has_combat and (_combat_w > 0.0 or _combat_applied))
+	# the edge turned to lead the blow under way (MOVES "roll"): the overhead chop comes down edge first
+	var roll_goal := 0.0
+	var held := inventory.hand.get_data() if inventory.hand else null
+	if (_swinging or _charging) and held and held.has_tag(&"tool_axe"):   # an edge to turn (a club has none)
+		roll_goal = float(MOVES[_move if _swinging else _swing_move(true)].get("roll", 0.0))
+	_edge_roll = move_toward(_edge_roll, roll_goal, delta * EDGE_ROLL_SPEED)
+	var shifting := (prof.has_aim and (_aim_w > 0.0 or _aim_applied)) or (prof.has_combat and (_combat_w > 0.0 or _combat_applied)) \
+		or _edge_roll != 0.0
 	if _hand_visual and is_instance_valid(_hand_visual) and shifting:
 		_aim_applied = _aim_w > 0.0
 		_combat_applied = _combat_w > 0.0
-		HandModels.apply_hold(_hand_item_id, _hand_visual, _aim_w, _combat_w)
+		HandModels.apply_hold(_hand_item_id, _hand_visual, _aim_w, _combat_w, _edge_roll)
 
 
 ## The bow in the view: raised before the eye while aiming or drawing, lowered on the left otherwise. The hands
@@ -929,7 +938,9 @@ func give_item(id: StringName, count: int, durability: int = -1) -> void:
 ## past the target ("through") before the arm is lifted back. Optional keys: "through" (follow-through pose on a
 ## miss), "cam" ([wind-up, through] view offset, degrees pitch/yaw/roll: the body coils and uncoils with the arm; it
 ## is zero at the contact so the hit ray is where the player aimed), "kick" (the view's jolt when the blade stops in
-## something), "hold" (seconds held at the top of the wind-up).
+## something), "hold" (seconds held at the top of the wind-up), "roll" (degrees the item turns round its handle from
+## its combat hold for this blow, the fist kept: the combat hold has the axe's edge facing left for the sideways
+## swing; the overhead chop turns it 90° to face forward, so it comes down edge first instead of cutting sideways).
 const MOVES := {
 	# drawn far back and up to the right (head beside the right edge, edge facing left), swept down-left across the
 	# view, edge first, and on a miss on down past the target to the lower left
@@ -938,9 +949,9 @@ const MOVES := {
 		"through": [Vector3(-24, 38, 10), Vector3(-0.07, -0.11, -0.09), 0.0],
 		"cam": [Vector3(1.2, -2.5, -1.5), Vector3(-1.5, 2.5, 2.0)], "kick": Vector3(0.8, -1.4, -1.2),
 		"hold": 0.05, "t": [0.17, 0.1, 0.36]},
-	# raised high over the right shoulder, then brought down and in, the edge (to the left) leading, and on a miss
-	# on down to the ground
-	&"overhead": {"windup": [Vector3(30, -10, -20), Vector3(0.02, 0.1, 0.04), 0.0],
+	# raised high over the right shoulder, then brought down and in, the edge leading (turned forward by "roll"), and
+	# on a miss on down to the ground
+	&"overhead": {"windup": [Vector3(30, -10, -20), Vector3(0.02, 0.1, 0.04), 0.0], "roll": 90.0,
 		"strike": [Vector3(-28, 11, -10), Vector3(-0.03, -0.01, -0.1), 0.0],
 		"through": [Vector3(-46, 16, -6), Vector3(-0.04, -0.12, -0.12), 0.0],
 		"cam": [Vector3(3.0, -1.0, -1.0), Vector3(-3.5, 0.5, 1.0)], "kick": Vector3(1.8, -0.3, -0.4),
@@ -1201,7 +1212,8 @@ func _resolve_swing() -> bool:
 			Events.toast(Loc.t("MSG_TOOL_BROKE", {"item": item.display_name()}), &"danger")
 		return true
 	var target := _find_interactable(hit as Node)
-	if target and target.has_method("on_hit") and target.on_hit(self, item):
+	var ignited := item != null and item.id == &"torch" and StructureFire.ignite(target)
+	if ignited or (target and target.has_method("on_hit") and target.on_hit(self, item)):
 		_hit_stop(0.05 if _heavy else 0.03)  # the blade bites: a beat of weight before it is pulled free
 		if inventory.wear_hand(1):
 			Events.toast(Loc.t("MSG_TOOL_BROKE", {"item": item.display_name()}), &"danger")

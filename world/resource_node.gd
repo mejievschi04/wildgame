@@ -10,6 +10,7 @@ var capacity := 1
 var remaining := 1
 var regrow_seconds := 0.0
 var regrow_left := 0.0
+var _cut := false
 
 var _full_parts: Array[Node3D] = []
 var _depleted_parts: Array[Node3D] = []
@@ -80,11 +81,15 @@ func is_modified() -> bool:
 
 
 func save_state() -> Dictionary:
-	return {"r": remaining, "g": regrow_left}
+	var state := {"r": remaining, "g": regrow_left}
+	if _cut:
+		state["cut"] = true
+	return state
 
 
 func load_state(d: Dictionary) -> void:
 	remaining = clampi(int(d.get("r", capacity)), 0, capacity)
+	_cut = bool(d.get("cut", false)) and remaining == 0
 	regrow_left = float(d.get("g", 0.0))
 	_refresh()
 
@@ -113,6 +118,12 @@ func get_interactions(player: Node) -> Array:
 func perform_interaction(player: Node, action: StringName) -> void:
 	if action != &"interact" or remaining <= 0 or not cfg.has("hand_yield"):
 		return
+	_give_hand_yield(player)
+	_consume_one()
+	Sfx.play(&"stone_knock" if kind in [&"stones", &"loose_stone"] else &"rustle", global_position + Vector3.UP * 0.3, -4.0)
+
+
+func _give_hand_yield(player: Node) -> void:
 	# The right tool in the pack doubles the take (a sickle for grain and flax, a digging stick for roots).
 	var mult := 1
 	var bonus_tag := StringName(str(cfg.get("bonus_tag", "")))
@@ -124,12 +135,23 @@ func perform_interaction(player: Node, action: StringName) -> void:
 	for id: String in extra.keys():
 		if randf() < float(extra[id]):
 			player.give_item(StringName(id), 1)
-	_consume_one()
-	Sfx.play(&"stone_knock" if kind in [&"stones", &"loose_stone"] else &"rustle", global_position + Vector3.UP * 0.3, -4.0)
 
 
 ## LMB swing with the equipped item. Returns true when the hit landed (tool wears).
 func on_hit(player: Node, item: ItemData) -> bool:
+	if kind in [&"bush", &"hazel", &"deadwood"]:
+		if _cut or item == null or not item.is_equippable():
+			return false
+		var fiber := remaining * 2
+		_cut = true
+		remaining = 0
+		if regrow_left <= 0.0:
+			regrow_left = regrow_seconds
+		_refresh()
+		if fiber > 0:
+			player.give_item(&"fiber", fiber)
+		Sfx.play(&"rustle", global_position)
+		return true
 	if remaining <= 0 or not cfg.has("hit_tag"):
 		return false
 	var tag := StringName(str(cfg.hit_tag))
@@ -150,6 +172,7 @@ func simulate(seconds: float) -> void:
 	regrow_left -= seconds
 	if regrow_left <= 0.0:
 		regrow_left = 0.0
+		_cut = false
 		remaining = capacity
 		_refresh()
 
@@ -187,6 +210,7 @@ func _set_simulating(active: bool) -> void:
 
 func _refresh() -> void:
 	_set_simulating(regrow_seconds > 0.0 and remaining < capacity and regrow_left > 0.0)
+	_visual.visible = not _cut
 	var depleted := remaining <= 0
 	var visible_parts := _full_parts.size()
 	if kind == &"stones":
@@ -200,8 +224,8 @@ func _refresh() -> void:
 		for p in _full_parts:
 			p.scale = p.get_meta("base_scale", Vector3.ONE) * k
 	if _shape:
-		var hide_when_empty := _scattered_mesh != null or kind in [&"sticks", &"deadwood", &"stones", &"mushroom", &"rock", &"flint", &"clay", &"wild_grain", &"wild_carrot", &"herbs", &"flax", &"reeds"]
-		_shape.set_deferred("disabled", depleted and hide_when_empty)
+		var hide_when_empty := _scattered_mesh != null or kind in [&"sticks", &"stones", &"mushroom", &"rock", &"flint", &"clay", &"wild_grain", &"wild_carrot", &"herbs", &"flax", &"reeds"]
+		_shape.set_deferred("disabled", _cut or (depleted and hide_when_empty))
 		if _scattered_mesh and not depleted:
 			var ratio := lerpf(0.45, 1.0, float(remaining) / float(capacity)) if kind == &"rock" else 1.0
 			_shape.position = _scattered_basis * (_scattered_bounds.get_center() * ratio)

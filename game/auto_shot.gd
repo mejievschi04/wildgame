@@ -524,10 +524,10 @@ func _ready() -> void:
 		p.head.rotation.x = 0.35
 	if scenario == "waterfall":  # the falls from across the river, a little downstream
 		session.world.wildlife.enabled = false
-		var wf: Waterfall = session.world.waterfall
+		var wf: Waterfall = session.world.waterfalls[0]
 		var back := float(_env("dist")) if _env("dist") != "" else 34.0
 		var slant := float(_env("slant")) if _env("slant") != "" else 0.55
-		var at := Vector2(wf.foot.x, wf.foot.z) + Vector2(-wf.side * back, back * slant)
+		var at := Vector2(wf.foot.x, wf.foot.z) + Vector2(back * slant, back)
 		print("WATERFALL lip=", wf.lip, " foot=", wf.foot)
 		p.global_position = session.world.ground_point(at.x, at.y) + Vector3.UP * 0.3
 		p.look_at(Vector3(wf.foot.x, p.global_position.y, wf.foot.z))
@@ -921,8 +921,8 @@ func _process(delta: float) -> void:
 	if scenario == "arena" and session and _env("limp") != "":  # SHOT_LIMP=frame: the first beast goes limp then; traced
 		var arena3 := get_node("/root/BeastArena")
 		var first: Animal = null
-		for f: Node in arena3._cast:
-			if is_instance_valid(f) and f is Animal:
+		for f: Node in arena3._cast:   # SHOT_LIMPSP=deer: that species instead of the first beast
+			if is_instance_valid(f) and f is Animal and (_env("limpsp") == "" or String(f.species) == _env("limpsp")):
 				first = f
 				break
 		if first and _n == int(_env("limp")):
@@ -1005,7 +1005,7 @@ func _process(delta: float) -> void:
 	if scenario == "chop" and _env("pose") == "" and _env("poses") == "" and _chop_tree and _chop_tree.stage == TreeNode.Stage.STANDING and _n > 30 and _n % 45 == 0:
 		var pl := (get_parent() as GameSession).player
 		pl.stats.stamina = 100.0
-		pl.swing()
+		pl.swing(_env("heavy") != "")
 	if scenario == "chop" and _chop_tree and _chop_tree.stage == TreeNode.Stage.FALLING and _n % 20 == 0:
 		# Look at the falling crown.
 		var pl2 := (get_parent() as GameSession).player

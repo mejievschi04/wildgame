@@ -35,8 +35,11 @@ func ragdoll_fall(v: Vector3, down: float, spin: float) -> bool:
 		for i in sk.get_bone_count():
 			_before.append([sk.get_bone_pose_position(i), sk.get_bone_pose_rotation(i)])
 		a._ragdoll = Ragdoll.go_limp(sk, a._rag_spec, PackedStringArray(), v, not a.is_dead(), a._anim, "death", a.species == &"wolf")
-		if a.species == &"wolf" and a._anim:
-			a._anim.pause() # the ragdoll owns the pose until recovery begins
+		if a._anim:
+			a._anim.pause()   # the ragdoll owns the pose until it gets up: the clip under it (a run, a bite) froze too
+		if a.lion and a.lion.body:
+			a.lion.body.active = false   # its back, tail and shoulder layer is for a lion on its feet (it twisted the
+			# limp hips and turned the rump's skin inside out)
 		var axis := a.facing_of(a) * (1.0 if a.rng.randf() < 0.5 else -1.0)
 		for b in a._ragdoll.bones:
 			b.angular_velocity = axis * spin
@@ -114,6 +117,8 @@ func get_up() -> void:
 	var rise := clampf(length / 1.6, 0.6, 1.4)
 	a.create_tween().tween_property(a._hold, "influence", 0.0, rise * 0.8).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	var own := a.lion.get_up_clip() if a.lion else ""
+	if a._anim:
+		a._anim.stop(true)   # paused while limp: a paused clip played again resumes where it was, not from its end
 	if own != "" and a._anim.has_animation(own):
 		a._anim.play(own, 0.0)   # the lion gets up from the side it lies on (its own clip)
 		a._anim.speed_scale = 1.0
@@ -127,6 +132,8 @@ func get_up() -> void:
 	a.grip.unpile()
 	if a._posture:
 		a._posture.active = true
+	if a.lion and a.lion.body:
+		a.lion.body.active = true
 
 
 ## Which way the lying body points (pelvis toward the chest), flat.
