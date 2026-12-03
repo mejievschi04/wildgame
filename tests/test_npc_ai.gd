@@ -21,8 +21,23 @@ func _teardown(s: GameSession) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
+func _ensure(s: GameSession, base: String) -> void:
+	if s.world.camps.npcs.has("npc_base_%s_0" % base):
+		return
+	var c := Camps.site(Camps.REGIONAL_BASES[base])
+	var center := s.world.ground_point(c.x, c.y)
+	s.player.global_position = center + Vector3(120.0, 1.0, 0.0)
+	s.world.camps._spawn_regional_guards(base, c, int(Camps.REGIONAL_BASES[base].level))
+
+
 func _npc(s: GameSession, faction: String, i: int = 0) -> HumanNPC:
-	return s.world.camps.npcs["npc_%s_%d" % [faction, i]]
+	_ensure(s, faction)
+	return s.world.camps.npcs["npc_base_%s_%d" % [faction, i]]
+
+
+func _resident(s: GameSession, base: String, i: int = 0) -> HumanNPC:
+	_ensure(s, base)
+	return s.world.camps.groups["residents_%s" % base].members[i]
 
 
 func _hold(n: HumanNPC) -> void:
@@ -37,12 +52,12 @@ func _beast(s: GameSession, species: StringName, at: Vector3) -> Animal:
 
 func test_clan_are_neanderthals_with_new_clips() -> void:
 	var s: GameSession = await _boot()
-	var n := _npc(s, "clan", 0)
-	eq(n._body_model, "NeanderthalM", "the clan is Neanderthal")
-	eq(_npc(s, "clan", 2)._body_model, "NeanderthalF", "with Neanderthal women")
+	var n := _npc(s, "kharum", 0)
+	eq(n._body_model, "NeanderthalM", "Skyrang is Neanderthal")
+	eq(_npc(s, "kharum", 2)._body_model, "NeanderthalF", "with Neanderthal women")
 	for clip in ["life/sleep", "life/work", "life/step", "combat/throw", "combat/feint", "combat/hit_l", "combat/hit_r"]:
-		check(n._anim.has_animation(clip), "clan member has %s" % clip)
-	check(_npc(s, "gatherers", 0)._anim.has_animation("life/sleep"), "sapiens also sleep")
+		check(n._anim.has_animation(clip), "Skyrang member has %s" % clip)
+	check(_npc(s, "north", 0)._anim.has_animation("life/sleep"), "Frosttusk sapiens also sleep")
 	eq(n._look_mods.size(), 2, "head and neck look-at modifiers")
 	check(n.find_children("*", "SpringBoneSimulator3D", true, false).size() == 1, "skirt and hair swing")
 	await _teardown(s)
@@ -52,7 +67,8 @@ func test_night_sleep_watch_and_morning() -> void:
 	var s: GameSession = await _boot()
 	var dn := s.world.day_night
 	dn.time_hours = 23.0
-	var g: TribeGroup = s.world.camps.groups["camp_hunters"]
+	_ensure(s, "kharum")
+	var g: TribeGroup = s.world.camps.groups["base_kharum"]
 	var sleepers := 0
 	var watch := 0
 	for n: HumanNPC in g.members:
@@ -63,8 +79,9 @@ func test_night_sleep_watch_and_morning() -> void:
 			sleepers += 1
 		elif n.state == HumanNPC.State.SIT:
 			watch += 1
-	eq(watch, 1, "one hunter keeps watch by the fire")
-	eq(sleepers, 2, "the others sleep")
+	var expect_watch := (g.members.size() + 1) / 2
+	eq(watch, expect_watch, "the garrison keeps every other guard awake")
+	eq(sleepers, g.members.size() - expect_watch, "the others sleep")
 	var sleeper: HumanNPC = g.members[1]
 	check(sleeper._goal.distance_to(g.home) < 3.5, "they sleep around the hearth")
 	check(sleeper._sees(s.player) < 0.01 or sleeper.global_position.distance_to(s.player.global_position) < 8.0,
@@ -78,14 +95,15 @@ func test_night_sleep_watch_and_morning() -> void:
 func test_camp_paths_go_around_the_fire() -> void:
 	var s: GameSession = await _boot()
 	var nav := s.world.npc_nav
+	_ensure(s, "kharum")
 	for i in 240:
-		if nav.is_ready("camp_gatherers"):
+		if nav.is_ready("base_kharum"):
 			break
 		await tree.physics_frame
 	for i in 4:
 		await tree.physics_frame
-	check(nav.is_ready("camp_gatherers"), "camp navigation mesh baked")
-	var g: TribeGroup = s.world.camps.groups["camp_gatherers"]
+	check(nav.is_ready("base_kharum"), "city navigation mesh baked")
+	var g: TribeGroup = s.world.camps.groups["base_kharum"]
 	var a := s.world.ground_point(g.home.x - 5.0, g.home.z)
 	var b := s.world.ground_point(g.home.x + 5.0, g.home.z)
 	var path := nav.path(a, b)
@@ -101,7 +119,8 @@ func test_camp_paths_go_around_the_fire() -> void:
 
 func test_armed_people_fight_a_wolf_together() -> void:
 	var s: GameSession = await _boot()
-	var g: TribeGroup = s.world.camps.groups["camp_hunters"]
+	_ensure(s, "kharum")
+	var g: TribeGroup = s.world.camps.groups["base_kharum"]
 	var n: HumanNPC = g.members[0]
 	var wolf := _beast(s, &"wolf", n.global_position + Vector3(6, 0, 0))
 	wolf.threat = n
@@ -120,19 +139,19 @@ func test_armed_people_fight_a_wolf_together() -> void:
 
 func test_unarmed_run_to_the_fire_and_bears_need_three() -> void:
 	var s: GameSession = await _boot()
-	var gatherer := _npc(s, "gatherers", 0)
+	var gatherer := _resident(s, "kharum")
 	gatherer.global_position = gatherer.home + Vector3(9, 0, 0)
 	var wolf := _beast(s, &"wolf", gatherer.global_position + Vector3(5, 0, 0))
 	wolf.threat = gatherer
 	wolf._set_state(Animal.State.CHASE)
 	gatherer._scan_t = 0.0
 	gatherer._think(0.12)
-	eq(gatherer.state, HumanNPC.State.FLEE, "an unarmed gatherer flees")
+	eq(gatherer.state, HumanNPC.State.FLEE, "an unarmed resident flees")
 	var dir: Vector3 = gatherer._desired().dir
 	check(dir.dot((gatherer.home - gatherer.global_position).normalized()) > 0.5, "toward the fire")
 	wolf.queue_free()
-	var hunter: HumanNPC = (s.world.camps.groups["camp_hunters"] as TribeGroup).members[0]
-	for m: HumanNPC in (s.world.camps.groups["camp_hunters"] as TribeGroup).members:
+	var hunter: HumanNPC = (s.world.camps.groups["base_kharum"] as TribeGroup).members[0]
+	for m: HumanNPC in (s.world.camps.groups["base_kharum"] as TribeGroup).members:
 		if m != hunter:
 			m.global_position = hunter.global_position + Vector3(0, 0, 60)  # alone
 	var bear := _beast(s, &"bear", hunter.global_position + Vector3(7, 0, 0))
@@ -140,15 +159,19 @@ func test_unarmed_run_to_the_fire_and_bears_need_three() -> void:
 	bear._set_state(Animal.State.CHASE)
 	hunter._scan_t = 0.0
 	hunter._think(0.12)
-	eq(hunter.state, HumanNPC.State.FLEE, "a lone hunter doesn't face a bear")
+	eq(hunter.state, HumanNPC.State.FLEE, "a lone guard doesn't face a bear")
 	await _teardown(s)
 
 
 func test_wolf_bites_people_and_spears_hurt_beasts() -> void:
 	var s: GameSession = await _boot()
-	var n := _npc(s, "hunters", 1)
+	var n := _npc(s, "north", 0)
 	_hold(n)
-	var wolf := _beast(s, &"wolf", n.global_position + n.global_transform.basis.z * 1.2)
+	var flat := s.world.ground_point(ForestWorld.SPAWN.x, ForestWorld.SPAWN.y)
+	n.rotation = Vector3.ZERO
+	n.global_position = flat
+	# The bite is judged on the jaw at the start of the clip. On level ground, 1.1 m puts those teeth on the body.
+	var wolf := _beast(s, &"wolf", flat + Vector3(0.0, 0.0, 1.11))
 	wolf.look_at(n.global_position, Vector3.UP)
 	wolf.threat = n
 	wolf._set_state(Animal.State.ATTACK)
@@ -170,7 +193,7 @@ func test_wolf_bites_people_and_spears_hurt_beasts() -> void:
 
 func test_spear_thrown_from_range() -> void:
 	var s: GameSession = await _boot()
-	var n := _npc(s, "hunters", 0)
+	var n := _npc(s, "kharum", 0)
 	_hold(n)
 	var p := s.player
 	var out := (n.global_position - n.home).normalized()  # away from the fire, over open ground
@@ -189,10 +212,11 @@ func test_spear_thrown_from_range() -> void:
 
 func test_attackers_share_tokens_and_slots() -> void:
 	var s: GameSession = await _boot()
-	var g: TribeGroup = s.world.camps.groups["camp_clan"]
+	_ensure(s, "kharum")
+	var g: TribeGroup = s.world.camps.groups["base_kharum"]
 	var p := s.player
 	var fighters: Array = []
-	for n: HumanNPC in g.members:
+	for n: HumanNPC in g.members.slice(0, 4):
 		_hold(n)
 		n.foe = p
 		n.state = HumanNPC.State.COMBAT
@@ -201,7 +225,7 @@ func test_attackers_share_tokens_and_slots() -> void:
 	for n: HumanNPC in fighters:
 		if g.request_attack(n, p):
 			granted += 1
-	eq(granted, TribeGroup.MAX_ATTACKERS, "only two close in at once")
+	eq(granted, TribeGroup.MAX_ATTACKERS, "only one closes in at once")
 	var slots: Array = []
 	for n: HumanNPC in fighters:
 		slots.append(g.slot_for(n, p))
@@ -221,7 +245,7 @@ func test_attackers_share_tokens_and_slots() -> void:
 
 func test_hit_during_windup_interrupts_and_feint_does_no_harm() -> void:
 	var s: GameSession = await _boot()
-	var n := _npc(s, "clan", 1)
+	var n := _npc(s, "kharum", 1)
 	_hold(n)
 	var p := s.player
 	var at := n.global_position + n.global_transform.basis.z * 1.5
@@ -245,18 +269,11 @@ func test_hit_during_windup_interrupts_and_feint_does_no_harm() -> void:
 func test_hunting_party_and_caring_for_the_wounded() -> void:
 	var s: GameSession = await _boot()
 	s.world.day_night.time_hours = 9.0
-	var g: TribeGroup = s.world.camps.groups["camp_hunters"]
-	for n: HumanNPC in g.members:
-		_hold(n)
-		n.state = HumanNPC.State.IDLE
-	(g.members[0] as HumanNPC)._choose_activity(&"day")
-	var out := g.members.filter(func(n: HumanNPC) -> bool: return n.state == HumanNPC.State.HUNT)
-	eq(out.size(), 2, "two hunters set out")
-	check((out[0] as HumanNPC)._hunt_goal.distance_to(g.home) > 40.0, "to hunting grounds away from camp")
-	(g.members[2] as HumanNPC)._choose_activity(&"day")
-	check((g.members[2] as HumanNPC).state != HumanNPC.State.HUNT, "only one party a day")
-	var hurt := _npc(s, "gatherers", 0)
-	var carer := _npc(s, "gatherers", 1)
+	_ensure(s, "kharum")
+	var g: TribeGroup = s.world.camps.groups["base_kharum"]
+	check(g.plan_hunt(s.world.day_night.day).is_empty(), "the garrison stays in the city")
+	var hurt := _resident(s, "kharum", 0)
+	var carer := _resident(s, "kharum", 1)
 	_hold(hurt)
 	_hold(carer)
 	hurt.state = HumanNPC.State.IDLE
@@ -275,7 +292,7 @@ func test_hunting_party_and_caring_for_the_wounded() -> void:
 func test_gatherers_bring_food_to_the_store() -> void:
 	var s: GameSession = await _boot()
 	s.world.day_night.time_hours = 11.0
-	var n := _npc(s, "gatherers", 2)
+	var n := _resident(s, "kharum", 2)
 	_hold(n)
 	var g: TribeGroup = n.group
 	n._set_state(HumanNPC.State.GATHER)
@@ -297,7 +314,7 @@ func test_gatherers_bring_food_to_the_store() -> void:
 
 func test_throw_clip_draws_the_spear_back_over_the_shoulder() -> void:
 	var s: GameSession = await _boot()
-	var n := _npc(s, "clan", 0)
+	var n := _npc(s, "kharum", 0)
 	_hold(n)
 	var sk := n._skel
 	var hand := sk.find_bone("hand_r")
@@ -320,7 +337,9 @@ func test_throw_clip_draws_the_spear_back_over_the_shoulder() -> void:
 
 func test_legs_stand_under_the_hips() -> void:
 	var s: GameSession = await _boot()
-	for id in ["npc_clan_0", "npc_clan_2", "npc_gatherers_0", "npc_gatherers_1"]:
+	_ensure(s, "kharum")
+	_ensure(s, "north")
+	for id in ["npc_base_kharum_0", "npc_base_kharum_2", "npc_base_north_0", "npc_base_north_1"]:
 		var n: HumanNPC = s.world.camps.npcs[id]
 		_hold(n)
 		var sk := n._skel

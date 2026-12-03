@@ -111,14 +111,20 @@ def relief(x, z):
     rolling = fbm(Noise(207), x/340, z/340, 3)
     # long ridge lines (few octaves: the high ones crumpled the ranges like paper); the hydraulic erosion in main()
     # cuts the valleys and spurs into them, as water does
-    ridge = ridged(Noise(206), wx/620, wz/620, 4, gain=.45)
+    # A structural grain links summits along the Stone Spine. The northern chain turns
+    # across the plateau, with shorter oblique spurs draining its flanks.
+    strike = .32 + 1.04 * smoothstep(-1550, -3150, z)
+    along = wx*np.sin(strike) + wz*np.cos(strike)
+    across = wx*np.cos(strike) - wz*np.sin(strike)
+    ridge = ridged(Noise(206), across/520, along/1500, 3, gain=.38)
     crest = np.clip((ridge - .2)/.7, 0, 1)
-    fine = np.clip((ridged(Noise(210), wx/260, wz/260, 3) - .25)/.7, 0, 1)   # secondary ridges
+    fine = np.clip((ridged(Noise(210), (across + .4*along)/300, along/640, 2) - .25)/.7, 0, 1)   # secondary ridges
     snowy = smoothstep(.12, .45, c["snow_wide"])
     redw = smoothstep(.22, .55, c["red_wide"])
     sandw = smoothstep(.25, .6, c["sand_wide"])
     # the world's rim: mountains close it beyond the painting's edge
-    edge = np.maximum(np.abs(x), np.abs(z))
+    # Offset the foothills along each border to give the horizon saddles and headlands.
+    edge = np.maximum(np.abs(x), np.abs(z)) + 180*broad
     rim = smoothstep(3550.0, 4150.0, edge)
     # where the painting is mostly forest, meadow, steppe, sand or water the land stays low
     lowland = smoothstep(.45, .72, c["lowland"]) * (1 - snowy)
@@ -135,14 +141,14 @@ def relief(x, z):
     soft = smoothstep(.2, .95, .3*c["range"] + .3*c["wide"] + .4*c["range_xl"]) * (1 - .85*redw) \
         * (1 - smoothstep(.45, .8, c["lowland_xl"]) * (1 - snowy))
     dome = np.clip(np.maximum(soft, rim), 0, 1)
-    massif = dome ** 1.5 * (120 + 300*snowy + 160*rim)
-    spires = dome ** 2.2 * (.65*crest + .15*fine + .2*crest*fine) * (70 + 160*snowy + 80*rim)
+    massif = dome ** 1.35 * (90 + 210*snowy + 110*rim)
+    spires = dome ** 1.65 * crest * (.78 + .22*fine) * (135 + 255*snowy + 145*rim)
     peaks = massif + spires
     # mesas: flat tops in steps, cut by gullies (badlands, canyon corridor)
     t4 = (fbm(Noise(212), x/420, z/420, 3) + .5) * 4.0 + fbm(Noise(213), x/90, z/90, 2) * .35
     step = (np.floor(t4) + smoothstep(.62, 1.0, t4 - np.floor(t4))) / 4.0   # terraces with sloping risers
     mesa = redw * (30 + 70*np.clip(step, 0, 1)) * (.75 + .25*smoothstep(.2, .6, c["core"]))
-    hills = (uplift + 25) * (.25*rolling + .1*detail) + c["painted"] * core * 22
+    hills = (uplift + 25) * (.25*rolling + .1*detail) + 6*detail*core
     valleys = smoothstep(50.0, 260.0, river_distance(x, z))   # the rivers wind through valleys
     open_ground = site_clearance(x, z)
     keep = .3 + .7 * valleys * open_ground
@@ -226,19 +232,18 @@ def cut_features(h, x, z):
         # (a 380 m valley all the way up left flat round plates at the river heads).
         z0 = river["points"][0][0]
         opening = smoothstep(z0 - 60.0, z0 + 900.0, z)
-        slope = .11 + .5*(1 - opening) + 1.1*np.clip((h - 50.0)/220.0, 0, 1)  # steep sides in the mountains
-        # The valley is as wide as its sides need to climb back to the land around, at most a few hundred metres:
-        # through the ranges the rivers run in gorges (C3: the canyon corridor, the passes)
-        reach = np.clip((h - 4.0)/slope, width*1.5, 420.0)
-        valley = (1 - smoothstep(reach*.8, reach*1.15, d)) * .9
-        # Valley sides keep a natural, uneven surface instead of a smooth cone.
-        rough = fbm(Noise(208), x/160, z/160, 3)
-        side = 4 + d*slope*(1 + .45*rough) + 5*fbm(Noise(209), x/55, z/55, 3)
-        h = h * (1 - valley) + valley * np.minimum(h, side)
-        wobble = np.sin(x*.052+z*.032)*2.0 + np.sin(z*.111)*.8
-        bed = -1.65 + np.maximum(d + wobble - width*.44, 0) * .25 \
-            + smoothstep(reach*.8, reach*1.25, d) * 2000  # inside the valley only, not a cone over the whole map
-        h = np.minimum(h, bed)
+        # A low alluvial bench follows the channel. Through high country the
+        # floodplain pinches out and the valley sides meet the mountain flanks.
+        upland = smoothstep(35, 180, h)
+        rough = fbm(Noise(208), x/240, z/240, 3)
+        bank = np.maximum(0, d - width*.44 + 1.6*np.sin(z*.052 + x*.032))
+        bench = (20 + 75*opening) * (1 - .82*upland) * (1 + .4*rough)
+        foot = np.maximum(0, bank - bench)
+        side_slope = (.12 + .46*upland + .16*(1 - opening)) * (1 + .35*rough)
+        # Smoothly roll off the bank, then steepen from the bench into the flank.
+        profile = -1.65 + 4.5*(1 - np.exp(-bank/16)) + .035*bank
+        profile += side_slope * foot**2 / (foot + 32)
+        h = np.minimum(h, profile)
     # the Great Freshwater Lake (and the other big painted water): its shore follows the painting
     c = _CONCEPT(x, z)
     # big bodies only (the painted rivers are thin; the game's rivers cut their own beds); not on the plateau
@@ -247,7 +252,7 @@ def cut_features(h, x, z):
     if np.any(big > 0):
         depth = -1.2 - 5.5 * smoothstep(.45, .85, c["water_wide"])   # a clear, shallow-looking lake
         shore = 0.8 + smoothstep(.5, .0, c["water"]) * 28.0   # the shore rises gently away from the water
-        h = np.where(big > 0, np.minimum(h, np.where(lake > .5, depth, h * (1 - big) + shore * big)), h)
+        h = np.minimum(h, (1 - big)*h + big*shore + smoothstep(.15, .85, lake)*(depth - shore))
     return h
 
 

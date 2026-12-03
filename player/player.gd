@@ -75,6 +75,7 @@ var _swing_cd := 0.0
 var _crouching := false
 var _sprint_toggled := false
 var _bob_t := 0.0
+var _bleed_drip := 0.0
 var _last_step_sign := 1.0
 var _fall_speed := 0.0
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
@@ -99,6 +100,7 @@ var _gesture_t := 0.0
 var _shake := 0.0
 var spectating := false  # watching from the beast arena (debug/beast_arena.gd): nothing sees or hunts the player
 var _knock_v := Vector3.ZERO  # shove from a hit (m/s, horizontal), see take_hit
+var _reeling := 0.0  # >0: a blow just landed on you, the swing is broken and the next one waits
 ## Footprint under the crosshair (read by the HUD): {species, age, yaw} or {}.
 var look_track: Dictionary = {}
 
@@ -155,6 +157,8 @@ func _ready() -> void:
 	body = PlayerBody.new()
 	add_child(body)
 	body.setup(self)
+	if world and world.snow:
+		SnowInteractor3D.attach(self,body.shadow_model.find_children("*","Skeleton3D",true,false)[0],world.snow,&"human",body._anims[1],body._skel)
 	for item: ItemData in ItemDB.items.values():
 		if item.is_equippable():
 			_prepare_hand_model(item.id)
@@ -360,6 +364,7 @@ func _physics_work(delta: float) -> void:
 	_move_noise = 0.05 if not moving else (1.0 if sprinting else (0.12 if _crouching else 0.45))
 	_noise_burst = maxf(_noise_burst - delta, 0.0)
 	_gesture_t = maxf(_gesture_t - delta, 0.0)
+	_reeling = maxf(_reeling - delta, 0.0)
 	if _charging:
 		_charge_t += delta
 		if _charge_t > 1.4:
@@ -395,6 +400,7 @@ func _physics_work(delta: float) -> void:
 		_on_landed(_fall_speed)
 	if is_on_floor():
 		_fall_speed = 0.0
+	_bleed_trail(delta)
 
 	_update_head(delta, move.length() > 0.1 and is_on_floor(), sprinting)
 	_sprinting = sprinting and move.length() > 0.1
@@ -435,7 +441,7 @@ func survival_env(sleeping: bool = false, sprinting: bool = false) -> Dictionary
 
 
 func _begin_charge() -> void:
-	if _swing_cd > 0.0 or _swinging or dead or blocking:
+	if _swing_cd > 0.0 or _swinging or dead or blocking or _reeling > 0.0:
 		return
 	_charging = true
 	_charge_t = 0.0
@@ -512,6 +518,21 @@ func visibility_factor() -> float:
 	return v
 
 
+## A bleeding wound drips on the spot, and flicks a smear when he runs. Water carries it off.
+func _bleed_trail(delta: float) -> void:
+	if dead or world == null or not stats.has_condition(&"bleeding") or water_depth > 0.15:
+		return
+	_bleed_drip += delta * (0.38 + _planar_speed * 0.2)
+	if _bleed_drip < 1.0:
+		return
+	_bleed_drip = 0.0
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	var along := Vector3.ZERO
+	if flat.length() > 1.3:
+		along = flat.normalized() * clampf(flat.length() / 2.0, 1.2, 2.2)
+	Gore.decal(world, global_position, 0.09 if along != Vector3.ZERO else 0.13, along)
+
+
 ## Damage from a creature (wolf bite): may cause bleeding.
 func take_hit(amount: float, cause: StringName, bleed_chance: float = 0.0, from_pos: Vector3 = Vector3.ZERO,
 		attacker: Node = null) -> void:
@@ -538,9 +559,15 @@ func take_hit(amount: float, cause: StringName, bleed_chance: float = 0.0, from_
 				_set_blocking(false)
 				Events.toast(Loc.t("MSG_GUARD_BROKEN"), &"warn")
 	stats.damage(amount, cause)
-	if randf() < bleed_chance:
+	var opened := randf() < bleed_chance
+	if opened:
 		stats.add_condition(&"bleeding")
 		Events.toast(Loc.t("MSG_BLEEDING"), &"danger")
+	if world and amount > 0.4:
+		var from := from_pos - global_position if from_pos != Vector3.ZERO else global_transform.basis.z
+		from.y = 0.0
+		var away := -from.normalized() if from.length() > 0.05 else -global_transform.basis.z
+		Gore.burst(world, global_position + Vector3.UP * 1.15, away, 16 if opened else 11)
 	if not bool(Settings.get_value("accessibility", "reduce_motion")):
 		_shake = 1.0
 	if from_pos != Vector3.ZERO:
@@ -552,6 +579,10 @@ func take_hit(amount: float, cause: StringName, bleed_chance: float = 0.0, from_
 		_knock_v = push.normalized() * strength
 		if heft > 600.0 and is_on_floor():
 			velocity.y = maxf(velocity.y, minf(heft / 600.0, 4.5))  # off your feet
+		if heft > 450.0:
+			_reeling = maxf(_reeling, 0.95)  # a bear or a bull puts you down for a beat
+	if not blocking:
+		_reel(amount)  # the blow breaks whatever you were swinging and shoves the view
 	Sfx.play(&"hurt", null)
 	hurt.emit(amount)
 
@@ -820,6 +851,10 @@ func _disturb_water(strength: float) -> void:
 
 
 func _footstep(sprinting: bool) -> void:
+	if world and world.snow and water_depth < 0.12 and world.snow.depth_at(global_position) > 0.012:
+		for i in get_slide_collision_count():
+			if get_slide_collision(i).get_collider().is_in_group("terrain"):
+				return  # the planted foot emits its snow sound
 	var surface := &"step_grass"
 	if water_depth > 0.12:
 		surface = &"step_water"
@@ -942,18 +977,18 @@ func give_item(id: StringName, count: int, durability: int = -1) -> void:
 ## its combat hold for this blow, the fist kept: the combat hold has the axe's edge facing left for the sideways
 ## swing; the overhead chop turns it 90° to face forward, so it comes down edge first instead of cutting sideways).
 const MOVES := {
-	# drawn far back and up to the right (head beside the right edge, edge facing left), swept down-left across the
-	# view, edge first, and on a miss on down past the target to the lower left
-	&"side": {"windup": [Vector3(25, -55, -5), Vector3(0.12, 0.06, 0.04), 0.0],
-		"strike": [Vector3(-14, 8, 0), Vector3(-0.02, -0.04, -0.08), 0.0],
-		"through": [Vector3(-24, 38, 10), Vector3(-0.07, -0.11, -0.09), 0.0],
+	# cocked up and to the right with the fist still in the corner, swept edge-first onto the crosshair, and on a
+	# miss on to the left. The arc stays short enough that the hand never leaves the view.
+	&"side": {"windup": [Vector3(18, -32, -10), Vector3(-0.02, 0.05, 0.02), 0.0],
+		"strike": [Vector3(-7, -1, 0), Vector3(0.025, 0.02, -0.03), 0.0],
+		"through": [Vector3(-18, 36, 6), Vector3(-0.05, 0.04, -0.04), 0.0],
 		"cam": [Vector3(1.2, -2.5, -1.5), Vector3(-1.5, 2.5, 2.0)], "kick": Vector3(0.8, -1.4, -1.2),
 		"hold": 0.05, "t": [0.17, 0.1, 0.36]},
-	# raised high over the right shoulder, then brought down and in, the edge leading (turned forward by "roll"), and
-	# on a miss on down to the ground
-	&"overhead": {"windup": [Vector3(30, -10, -20), Vector3(0.02, 0.1, 0.04), 0.0], "roll": 90.0,
-		"strike": [Vector3(-28, 11, -10), Vector3(-0.03, -0.01, -0.1), 0.0],
-		"through": [Vector3(-46, 16, -6), Vector3(-0.04, -0.12, -0.12), 0.0],
+	# raised over the right shoulder with the head still in view, then brought down edge-first (roll) onto the
+	# crosshair, and on a miss a short way past it. The hand stays in the frame the whole way.
+	&"overhead": {"windup": [Vector3(24, -18, -4), Vector3(0.04, 0.09, 0.02), 0.0], "roll": -20.0,
+		"strike": [Vector3(-5, -2, 2), Vector3(0.02, 0.02, -0.04), 0.0],
+		"through": [Vector3(-40, 14, -4), Vector3(-0.02, 0.14, -0.04), 0.0],
 		"cam": [Vector3(3.0, -1.0, -1.0), Vector3(-3.5, 0.5, 1.0)], "kick": Vector3(1.8, -0.3, -0.4),
 		"hold": 0.07, "t": [0.3, 0.12, 0.44]},
 	# knives and torches: alternating slashes, forehand (right to left) then backhand
@@ -988,6 +1023,7 @@ var _cam_kick := Vector3.ZERO
 var _swing_tw: Tween
 var _contact_at := 0.0  # Time (s) the blade of the blow under way reaches the target
 var _glanced := false  # the blow under way was caught on a raised guard (it bounces off instead of biting)
+var _fatal := false  # the blow under way killed: the weapon stays in the body a beat longer
 
 
 ## The move a blow uses with the item in hand.
@@ -1073,7 +1109,7 @@ var _bare_raise := 0.0
 ## and it is wrenched free; or on a miss the arm carries on past the target and is lifted back. The next blow can
 ## start once the recovery is half done (it picks the arm up from wherever it is).
 func swing(heavy: bool = false) -> void:
-	if _swing_cd > 0.0 or dead or _swinging:
+	if _swing_cd > 0.0 or dead or _swinging or _reeling > 0.0:
 		return
 	_heavy = heavy
 	if not stats.use_stamina(SWING_COST * (1.8 if heavy else 1.0)):
@@ -1133,16 +1169,17 @@ func _after_impact(hit: bool, mv: Dictionary, recover: float) -> void:
 		_kick(Vector3(-absf(k.x) * 1.2, -k.y * 1.5, -k.z) * (1.4 if _heavy else 1.0))
 		recover *= 1.3  # thrown off: the next blow comes later
 	elif hit:
-		var bite := _pose_lerp(strike, wind, -0.04)
+		var bite := _pose_lerp(strike, wind, -0.1 if _fatal else -0.04)
 		_tween_pose(tw, bite, 0.035, Tween.TRANS_SINE, Tween.EASE_OUT)
-		var stuck := 0.14 if _heavy else 0.09
-		tw.tween_interval(stuck)  # the blade stuck in the wood
+		var stuck := 0.34 if _fatal else (0.14 if _heavy else 0.09)
+		_fatal = false
+		tw.tween_interval(stuck)  # the blade stuck in the wood, longer when the blow killed
 		# wrenched out: a short tug back toward the wind-up (and toward the body) before the arm comes home
 		var tug := _pose_lerp(strike, wind, 0.2)
 		tug[1] = (strike[1] as Vector3).lerp(wind[1], 0.3) + Vector3(0, 0, 0.04)
 		_tween_pose(tw, tug, 0.12, Tween.TRANS_BACK, Tween.EASE_OUT)
 		lead = 0.035 + stuck + 0.12
-		_kick(mv.get("kick", Vector3(0.8, 0.0, 0.0)) * (1.4 if _heavy else 1.0))
+		_kick(mv.get("kick", Vector3(0.8, 0.0, 0.0)) * (1.8 if stuck > 0.2 else (1.4 if _heavy else 1.0)))
 	elif big:
 		var cams := _cams(mv)
 		var through := _through(mv)
@@ -1200,14 +1237,34 @@ func _resolve_swing() -> bool:
 	if creature:
 		_glanced = hit is HumanNPC and (hit as HumanNPC).is_guarding() \
 			and (hit as Node3D).global_transform.basis.z.dot(((global_position - (hit as Node3D).global_position) * Vector3(1, 0, 1)).normalized()) > 0.3
+		var gap := (hit as Node3D).global_position.distance_to(global_position)
+		# A haft needs room: in your chest an axe or a club only glances. A knife is the weapon for that distance.
+		var haft := item != null and (item.has_tag(&"tool_axe") or item.has_tag(&"blunt")) and not item.has_tag(&"spear")
+		var knife := item != null and item.has_tag(&"tool_knife")
+		var cramped := haft and gap < 1.05
 		var dmg := (item.damage if item and item.damage > 0.0 else 3.0) * (1.8 if _heavy else 1.0)
-		hit.take_damage(dmg, self, ray.get_collision_point(), item, _heavy)
+		if cramped:
+			dmg *= 0.45
+			_glanced = true  # no room to swing: the haft bounces off instead of biting
+		elif knife and gap < 1.45:
+			dmg *= 1.55
+		var heavy_blow := _heavy and not cramped
+		# A man already staggered, or a wolf already off its feet, dies on the next clean blow.
+		if not _glanced and not cramped and dmg >= 8.0 and _open_for_finish(hit):
+			if hit is HumanNPC:
+				dmg = maxf(dmg, (hit as HumanNPC).health)
+			elif hit is Animal:
+				dmg = maxf(dmg, (hit as Animal).health)
+		var alive := (hit is Animal and not (hit as Animal).is_dead()) or (hit is HumanNPC and not (hit as HumanNPC).is_dead())
+		hit.take_damage(dmg, self, ray.get_collision_point(), item, heavy_blow)
+		_fatal = alive and is_instance_valid(hit) and ((hit is Animal and (hit as Animal).is_dead()) \
+			or (hit is HumanNPC and (hit as HumanNPC).is_dead()))
 		# the weight of the blow: shoves the body away along the swing (staggers a wolf, not a mammoth)
-		if is_instance_valid(hit) and hit.has_method("hit_impulse"):
-			hit.hit_impulse(HitPhysics.melee_impulse(item, _heavy), -camera.global_transform.basis.z)
+		if is_instance_valid(hit) and hit.has_method("hit_impulse") and not cramped:
+			hit.hit_impulse(HitPhysics.melee_impulse(item, heavy_blow), -camera.global_transform.basis.z)
 		if not _glanced:  # a parried blow only knocks on the shaft (HumanNPC plays that)
 			Sfx.play(&"axe_chop" if item and item.has_tag(&"tool_axe") else &"chop", ray.get_collision_point(), -4.0)
-		_hit_stop(0.07 if _heavy else 0.04)
+		_hit_stop(0.12 if _fatal else (0.07 if _heavy else 0.04))
 		if item and inventory.wear_hand(1):
 			Events.toast(Loc.t("MSG_TOOL_BROKE", {"item": item.display_name()}), &"danger")
 		return true
@@ -1220,6 +1277,32 @@ func _resolve_swing() -> bool:
 			Sfx.play(&"tool_break", null)
 		return true
 	return hit is StaticBody3D
+
+
+## A staggered person, or a wolf, lion or sabre-cat already knocked off its stride, is open for the killing blow.
+func _open_for_finish(hit: Object) -> bool:
+	if hit is HumanNPC:
+		return (hit as HumanNPC).is_staggered()
+	if hit is Animal:
+		var beast := hit as Animal
+		return beast.species in [&"wolf", &"lion", &"smilodon"] and beast._stagger_t > 0.15
+	return false
+
+
+## A blow that got through: the arm drops, the view jolts, and nothing new starts until it passes.
+func _reel(amount: float) -> void:
+	_reeling = maxf(_reeling, 0.34 if amount < 18.0 else 0.62)
+	if _charging or _swinging:
+		_charging = false
+		_swinging = false
+		_swing_cd = _reeling
+		if _swing_tw and _swing_tw.is_valid():
+			_swing_tw.kill()
+		swing_rot *= 0.35
+		swing_pos = Vector3(0.04, -0.08, 0.08)
+	if not bool(Settings.get_value("accessibility", "reduce_motion")):
+		_shake = maxf(_shake, 0.85)
+		_cam_kick += Vector3(clampf(amount * 0.055, 0.5, 2.2), 0.4, 0.12)
 
 
 ## Brief freeze on impact — sells the weight of a blow.
@@ -1530,8 +1613,6 @@ func sleep_at(bed: Node3D) -> void:
 		Events.toast(Loc.t("MSG_WOKE_COLD"), &"danger")
 	else:
 		Events.toast(Loc.t("MSG_SLEPT", {"h": snappedf(hours, 0.1)}), &"good")
-	if world.day_night.day >= 2:
-		world.add_journal("JOURNAL_FIRST_NIGHT")
 
 
 # ---------------------------------------------------------------- life & death

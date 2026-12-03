@@ -39,8 +39,8 @@ func test_who_raids() -> void:
 	var r := s.world.raids
 	var who := r.raiders()
 	check(who.get(&"varkai", 0.0) == 3.0, "the hostile red tribe raids most (%s)" % [who])
-	check(who.has(&"kharum") and who.has(&"north") and who.has(&"clan"), "wary territorial tribes raid sometimes")
-	check(not who.has(&"gatherers") and not who.has(&"hunters"), "peaceful and neutral people never raid")
+	check(who.has(&"kharum") and who.has(&"north"), "the wary clans raid sometimes")
+	eq(who.size(), 3, "only the three clans raid")
 	s.world.factions.change(&"varkai", 200.0)
 	check(not r.raiders().has(&"varkai"), "good relations stop the raids")
 	await _teardown(s)

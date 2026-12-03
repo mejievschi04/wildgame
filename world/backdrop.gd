@@ -1,8 +1,7 @@
 class_name Backdrop
 extends Node3D
 ## The world's borders, beyond the playable map (out to ±EXTENT m): a high snowy range closes the north.
-## East, west and south stay low — the horizon there is open country, not a wall of peaks. The ash plume
-## rises from the crater near Varkai.
+## East, west and south stay low — the horizon there is open country, not a wall of peaks.
 ## The relief is baked offline with hydraulic erosion (tools/gen_backdrop.py → assets/textures/backdrop): height
 ## above the map's edge, water flow, sediment, normals and AO. At start-up a worker thread turns it into one mesh
 ## (40 m cells near the map, coarser further out) standing on the terrain's edge heights, plus an absolute-height
@@ -18,8 +17,6 @@ const N_PATH := "res://assets/textures/backdrop/T_Backdrop_N.png"
 var world: ForestWorld
 var _mesh_inst: MeshInstance3D
 var _material: ShaderMaterial
-var _column: CPUParticles3D
-var _smoke: ShaderMaterial
 var _task := -1
 var _abort := false
 var _n := 0
@@ -50,8 +47,6 @@ func build(w: ForestWorld) -> void:
 	_material.set_shader_parameter("map_half", INNER)
 	if world._terrain_mat:
 		_material.set_shader_parameter("rock_tex", world._terrain_mat.get_shader_parameter("albedo_tex"))
-	if absf(ForestWorld.VOLCANO.x) < ForestWorld.SIZE and absf(ForestWorld.VOLCANO.y) < ForestWorld.SIZE:
-		_build_smoke(noise)   # none on the C3 world (no volcano)
 	var img := hm.get_image()
 	if img.is_compressed():
 		img.decompress()
@@ -102,17 +97,22 @@ func _edge(x: float, z: float) -> float:
 func _masks(x: float, z: float) -> Color:
 	var cheb := maxf(absf(x), absf(z))
 	var nz := -z / maxf(cheb, 1.0)
-	return Color(smoothstep(0.45, 0.95, nz), smoothstep(0.45, 0.95, -nz), 0.0, 1.0)
+	return Color(smoothstep(0.45, 0.95, nz), smoothstep(0.45, 0.95, -nz), _range_keep(x, z), 1.0)
 
 
 ## How much of the baked border relief stays. The northern arc keeps its range; every other horizon
 ## drops to a low rise so peaks are not the skyline from every camp.
 func _range_keep(x: float, z: float) -> float:
 	var cheb := maxf(absf(x), absf(z))
-	if cheb <= INNER:
-		return 1.0
 	var nz := -z / maxf(cheb, 1.0)
-	return lerpf(0.035, 1.0, smoothstep(0.25, 0.78, nz))
+	return lerpf(0.035, 0.68, smoothstep(0.25, 0.78, nz))
+
+
+## Carry the playable slope into the foothills, then let the distant range take
+## over. Extending each edge sample to the horizon made straight radial ridges.
+func _border_height(edge: float, rise: float, x: float, z: float) -> float:
+	var inland_fade := smoothstep(INNER, INNER + 1500.0, maxf(absf(x), absf(z)))
+	return lerpf(edge, 60.0, inland_fade) + rise * _range_keep(x, z)
 
 
 func _compute(img: Image) -> void:
@@ -147,8 +147,9 @@ func _compute(img: Image) -> void:
 					e = en[ix] if z < 0.0 else es[ix]
 				else:
 					e = ew[iz] if x < 0.0 else ee[iz]
-				rise *= _range_keep(x, z)
-			abs_h[iz * _n + ix] = rise + e
+				abs_h[iz * _n + ix] = _border_height(e, rise, x, z)
+			else:
+				abs_h[iz * _n + ix] = rise + e
 	if _abort:
 		return
 	var ax := _axis()
@@ -168,7 +169,7 @@ func _compute(img: Image) -> void:
 			if cheb <= INNER:  # the overlap ring under the terrain's edge, tucked a little lower inward
 				y = world._terrain_height(x, z) - 25.0 * smoothstep(0.0, 60.0, INNER - cheb)
 			else:
-				y = _edge(x, z) + _bake_at(x, z) * _range_keep(x, z)
+				y = _border_height(_edge(x, z), _bake_at(x, z), x, z)
 			verts[iz * n + ix] = Vector3(x, y, z)
 			cols[iz * n + ix] = _masks(x, z)
 	var normals := PackedVector3Array()
@@ -241,12 +242,6 @@ func _process_work(_delta: float) -> void:
 	var h := dn.time_hours
 	var morning := clampf(1.0 - absf(h - 7.0) / 3.0, 0.0, 1.0)
 	_material.set_shader_parameter("mist", 0.18 + 0.35 * morning)
-	var light := (dn.sun.light_color * clampf(dn.sun.light_energy * 0.5, 0.0, 1.0)).lerp(Color(0.12, 0.14, 0.2), 1.0 - day)
-	var wd := world.weather.wind_dir.normalized() if world.weather else Vector2(0.8, 0.6)
-	if _smoke:
-		_smoke.set_shader_parameter("ash_light", light)
-		var wind := wd * (0.25 + world.weather.wind if world.weather else 0.45)
-		_column.gravity = Vector3(wind.x, 0.12, wind.y)
 
 
 func _exit_tree() -> void:
@@ -255,45 +250,3 @@ func _exit_tree() -> void:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
 
-
-func _build_smoke(noise: Texture2D) -> void:
-	var vent := ForestWorld.VOLCANO
-	_smoke = ShaderMaterial.new()
-	_smoke.shader = preload("res://world/shaders/volcano_smoke.gdshader")
-	_smoke.set_shader_parameter("noise_tex", noise)
-	_column = CPUParticles3D.new()
-	_column.name = "VolcanoSmoke"
-	_column.amount = 54
-	_column.lifetime = 18.0
-	_column.preprocess = 18.0
-	_column.position = world.ground_point(vent.x, vent.y)
-	_column.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	_column.emission_sphere_radius = 7.0
-	_column.direction = Vector3.UP
-	_column.spread = 9.0
-	_column.initial_velocity_min = 13.0
-	_column.initial_velocity_max = 18.0
-	_column.gravity = Vector3(0.4, 0.12, 0.2)
-	_column.angle_min = -180.0
-	_column.angle_max = 180.0
-	_column.angular_velocity_min = -6.0
-	_column.angular_velocity_max = 6.0
-	var growth := Curve.new()
-	growth.add_point(Vector2(0.0, 0.22))
-	growth.add_point(Vector2(0.5, 0.63))
-	growth.add_point(Vector2(1.0, 1.0))
-	_column.scale_amount_curve = growth
-	_column.scale_amount_min = 72.0
-	_column.scale_amount_max = 115.0
-	var ash := Gradient.new()
-	ash.set_color(0, Color(0.24, 0.20, 0.18, 0.6))
-	ash.add_point(0.3, Color(0.30, 0.29, 0.28, 0.76))
-	ash.add_point(0.75, Color(0.48, 0.47, 0.46, 0.42))
-	ash.set_color(ash.get_point_count() - 1, Color(0.58, 0.58, 0.59, 0.0))
-	_column.color_ramp = ash
-	var quad := QuadMesh.new()
-	quad.material = _smoke
-	_column.mesh = quad
-	_column.draw_order = CPUParticles3D.DRAW_ORDER_VIEW_DEPTH
-	_column.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_column)

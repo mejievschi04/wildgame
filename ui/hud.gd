@@ -13,7 +13,6 @@ const MAX_MARKERS := 3
 ## Set while a full-screen menu (inventory / craft) covers the game.
 var suppressed := false
 var player: Player
-var opening_cache: Stash
 
 var _health: ProgressBar
 var _stamina: ProgressBar
@@ -46,7 +45,6 @@ var _caption: Label
 var _build_title: Label
 var _build_info: Label
 var _build_keys: Label
-var _opening_goal: Label
 
 
 func _ready() -> void:
@@ -61,12 +59,6 @@ func _ready() -> void:
 	_build_hotbar()
 	_build_toasts()
 	_build_build_hint()
-	_opening_goal = UITheme.caption(Loc.t("OPENING_GOAL"), 22, UITheme.BONE_HI, 600)
-	_opening_goal.position = Vector2(32, 30)
-	_opening_goal.add_theme_color_override("font_outline_color", Color.BLACK)
-	_opening_goal.add_theme_constant_override("outline_size", 7)
-	_opening_goal.hide()
-	add_child(_opening_goal)
 	_caption = UITheme.label("", "SmallLabel")
 	_caption.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_caption.offset_top = -250
@@ -95,10 +87,8 @@ func bind(p: Player) -> void:
 	p.hurt.connect(func(_a: float) -> void: _hit_flash())
 
 
-func _on_journal_added(key: String) -> void:
-	var message := "OPENING_CLUE" if key == "JOURNAL_OLD_CAMP" and is_instance_valid(opening_cache) \
-		else "MSG_JOURNAL_UPDATED"
-	_on_notify(Loc.t(message), &"good")
+func _on_journal_added(_key: String) -> void:
+	_on_notify(Loc.t("MSG_JOURNAL_UPDATED"), &"good")
 
 
 func _build_vignette() -> void:
@@ -182,11 +172,6 @@ func _draw_markers() -> void:
 	var size := _markers.size
 	var centre := size * 0.5
 	_draw_waypoint_marker(cam, size, centre)
-	if _opening_goal.visible:
-		var target := opening_cache.global_position
-		var distance := player.global_position.distance_to(target)
-		if distance > 4.0:
-			_draw_target_marker(cam, size, centre, target + Vector3.UP * 1.4, distance, UITheme.GOLD_HI, true)
 	var fires: Array = []
 	for f: Campfire in get_tree().get_nodes_in_group("campfire"):
 		if f.eternal or f.is_queued_for_deletion():
@@ -528,7 +513,6 @@ func _process_work(_delta: float) -> void:
 	_update_prompt()
 	_update_build_hint()
 	_update_equipped()
-	_opening_goal.visible = is_instance_valid(opening_cache) and not opening_cache.looted
 	_reticle.queue_redraw()
 	_markers.queue_redraw()
 	if _hit_t > 0.0:

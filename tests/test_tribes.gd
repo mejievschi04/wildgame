@@ -18,8 +18,24 @@ func _teardown(s: GameSession) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
+## The three clans live in their cities. Streaming keeps them while the player stands just outside the walls.
+func _ensure(s: GameSession, base: String) -> void:
+	if s.world.camps.npcs.has("npc_base_%s_0" % base):
+		return
+	var c := Camps.site(Camps.REGIONAL_BASES[base])
+	var center := s.world.ground_point(c.x, c.y)
+	s.player.global_position = center + Vector3(120.0, 1.0, 0.0)
+	s.world.camps._spawn_regional_guards(base, c, int(Camps.REGIONAL_BASES[base].level))
+
+
 func _npc(s: GameSession, faction: String, i: int = 0) -> HumanNPC:
-	return s.world.camps.npcs["npc_%s_%d" % [faction, i]]
+	_ensure(s, faction)
+	return s.world.camps.npcs["npc_base_%s_%d" % [faction, i]]
+
+
+func _resident(s: GameSession, base: String, i: int = 0) -> HumanNPC:
+	_ensure(s, base)
+	return s.world.camps.groups["residents_%s" % base].members[i]
 
 
 func _near(s: GameSession, npc: HumanNPC, dist: float) -> void:
@@ -30,14 +46,11 @@ func _near(s: GameSession, npc: HumanNPC, dist: float) -> void:
 
 func test_camps_and_people_exist() -> void:
 	var s: GameSession = await _boot()
-	eq(s.world.camps.npcs.size(), 10, "ten camp residents; the start has no built camp and no guard")
-	for f in ["hunters", "clan", "gatherers"]:
-		var fire: Campfire = s.world.structures_root.get_node("camp_%s_fire" % f)
-		check(fire and fire.lit and fire.eternal, "%s camp fire burns" % f)
+	eq(s.world.camps.npcs.size(), 0, "the valley starts empty; people live in the three cities")
 	check(s.world.structures_root.get_node_or_null("player_camp_fire") == null, "the player builds their own camp")
 	check(not s.world.camps.has_node("PlayerCampMarker"), "no hall or tower is waiting at the start")
-	eq(s.world.factions.stance(&"clan"), &"wary", "clan starts wary")
-	eq(s.world.factions.stance(&"gatherers"), &"neutral", "gatherers start neutral")
+	eq(s.world.factions.stance(&"kharum"), &"wary", "Skyrang starts wary")
+	eq(s.world.factions.stance(&"varkai"), &"hostile", "Bloodleaf starts hostile")
 	var tower = s.world.camps.get_node("Kharum/LookoutTower")
 	s.player.teleport_to(tower.to_global(tower.foot))
 	for endpoint: Vector3 in [tower.LANDING, tower.foot]:
@@ -48,7 +61,7 @@ func test_camps_and_people_exist() -> void:
 				break
 			s.player._physics_process(1.0 / 60.0)
 		check(s.player.global_position.distance_to(tower.to_global(endpoint)) < 0.1, "ladder reaches endpoint")
-	var hunter := _npc(s, "hunters")
+	var hunter := _npc(s, "kharum")
 	check(hunter._anim.has_animation("combat/thrust"), "armed NPC receives the authored thrust")
 	var root_position := NodePath("Human_rig/Skeleton3D:Root")
 	for gait in ["walk", "run"]:
@@ -133,35 +146,36 @@ func test_regional_bases_migrate_old_saves_without_resetting_new_ones() -> void:
 
 func test_clan_warns_then_attacks_trespasser() -> void:
 	var s: GameSession = await _boot()
-	var n := _npc(s, "clan", 0)
+	var n := _npc(s, "kharum", 0)
 	_near(s, n, 6.0)
 	n.awareness = 1.0
 	n._think(0.1)
 	eq(n.state, HumanNPC.State.WARN, "warns a trespasser first")
-	var before := s.world.factions.relation(&"clan")
-	n.state_time = HumanNPC.WARN_TIME + 0.5
+	var before := s.world.factions.relation(&"kharum")
+	n.state_time = n.warn_time + 0.5
 	n.awareness = 1.0
 	n._think(0.1)
 	eq(n.state, HumanNPC.State.COMBAT, "attacks if the warning is ignored")
-	check(s.world.factions.relation(&"clan") < before, "trespassing costs trust")
+	check(s.world.factions.relation(&"kharum") < before, "trespassing costs trust")
 	await _teardown(s)
 
 
 func test_gesture_and_offering() -> void:
 	var s: GameSession = await _boot()
 	var f := s.world.factions
-	var r0 := f.relation(&"hunters")
-	check(f.gesture_seen(&"hunters"), "gesture counts")
-	check(not f.gesture_seen(&"hunters"), "but not spammable")
-	near(f.relation(&"hunters"), r0 + 4.0, 0.01, "gesture +4")
-	var n := _npc(s, "hunters", 0)
+	f.relations[&"kharum"] = 0.0
+	var r0 := f.relation(&"kharum")
+	check(f.gesture_seen(&"kharum"), "gesture counts")
+	check(not f.gesture_seen(&"kharum"), "but not spammable")
+	near(f.relation(&"kharum"), r0 + 4.0, 0.01, "gesture +4")
+	var n := _npc(s, "kharum", 0)
 	var p := s.player
 	p.inventory.add_item(&"flint", 2)
 	var opts := n.get_interactions(p)
 	check(not opts.is_empty() and opts[0].enabled, "can offer flint")
 	n.perform_interaction(p, &"interact")
 	eq(p.inventory.count_of(&"flint"), 1, "offering given")
-	near(f.relation(&"hunters"), r0 + 4.0 + 6.0, 0.01, "offering raises trust by the item's value")
+	near(f.relation(&"kharum"), r0 + 4.0 + 6.0, 0.01, "offering raises trust by the item's value")
 	n.perform_interaction(p, &"alt_interact")
 	var got := 0
 	for id in ["meat_dried", "spear", "bandage"]:
@@ -172,20 +186,20 @@ func test_gesture_and_offering() -> void:
 
 func test_attacking_rallies_the_tribe() -> void:
 	var s: GameSession = await _boot()
-	var a := _npc(s, "clan", 0)
-	var b := _npc(s, "clan", 1)
+	var a := _npc(s, "kharum", 0)
+	var b := _npc(s, "kharum", 1)
 	a.take_damage(10.0, s.player)
-	check(s.world.factions.relation(&"clan") <= Factions.HOSTILE, "clan turns hostile")
+	check(s.world.factions.relation(&"kharum") <= Factions.HOSTILE, "Skyrang turns hostile")
 	eq(b.state, HumanNPC.State.COMBAT, "armed kin join the fight")
-	var g := _npc(s, "gatherers", 0)
+	var g := _resident(s, "kharum")
 	g.take_damage(10.0, s.player)
-	eq(g.state, HumanNPC.State.FLEE, "unarmed gatherer flees")
+	eq(g.state, HumanNPC.State.FLEE, "an unarmed resident flees")
 	await _teardown(s)
 
 
 func test_npc_spear_hits_player() -> void:
 	var s: GameSession = await _boot()
-	var n := _npc(s, "hunters", 1)
+	var n := _npc(s, "kharum", 1)
 	var p := s.player
 	_near(s, n, 1.4)
 	n._face(p.global_position)
@@ -221,10 +235,10 @@ func test_npc_spear_hits_player() -> void:
 func test_discovery_journal_and_sleep_safety() -> void:
 	var s: GameSession = await _boot()
 	var f := s.world.factions
-	for k in ["hunters", "clan", "gatherers"]:
+	for k in ["kharum", "north", "varkai"]:
 		f.meet(StringName(k))
-	check("JOURNAL_CLAN" in s.world.journal and "JOURNAL_ACT2" in s.world.journal, "Act II journal after meeting all three")
-	_near(s, _npc(s, "clan", 0), 10.0)
+	check("JOURNAL_KHARUM" in s.world.journal and "JOURNAL_NORTH" in s.world.journal and "JOURNAL_VARKAI" in s.world.journal, "each clan writes its own journal")
+	_near(s, _npc(s, "kharum", 0), 10.0)
 	s.world.day_night.time_hours = 23.0
 	check(not s.player._safe_to_sleep(), "unsafe to sleep next to wary armed strangers")
 	await _teardown(s)
@@ -232,26 +246,26 @@ func test_discovery_journal_and_sleep_safety() -> void:
 
 func test_relations_and_deaths_persist() -> void:
 	var s: GameSession = await _boot()
-	s.world.factions.change(&"gatherers", 37.0)
-	s.world.factions.meet(&"gatherers")
-	_npc(s, "hunters", 2).take_damage(1000.0, null)
+	s.world.factions.change(&"north", 37.0)
+	s.world.factions.meet(&"north")
+	_npc(s, "kharum", 2).take_damage(1000.0, null)
 	var data: Dictionary = JSON.parse_string(JSON.stringify(s.build_save()))
 	await _teardown(s)
 	Game.pending_save = data
 	var s2: GameSession = load("res://scenes/game.tscn").instantiate()
 	tree.root.add_child(s2)
 	await tree.physics_frame
-	near(s2.world.factions.relation(&"gatherers"), 57.0, 0.01, "relation restored")
-	check(s2.world.factions.known.has(&"gatherers"), "discovery restored")
-	check(_npc(s2, "hunters", 2).is_dead(), "dead stay dead")
+	near(s2.world.factions.relation(&"north"), -20.0 + 37.0, 0.01, "relation restored")
+	check(s2.world.factions.known.has(&"north"), "discovery restored")
+	check(_npc(s2, "kharum", 2).is_dead(), "dead stay dead")
 	await _teardown(s2)
 
 
 func test_faces_follow_behaviour() -> void:
 	var s: GameSession = await _boot()
-	var npc := _npc(s, "gatherers", 0)
+	var npc := _npc(s, "north", 2)
 	npc.set_physics_process(false)  # hold the state; drive the face directly
-	check(npc.expression_weight(&"angry") == 0.0, "sapiens gatherer starts with a neutral face")
+	check(npc.expression_weight(&"angry") == 0.0, "a Frosttusk sapiens starts with a neutral face")
 	npc.state = HumanNPC.State.WARN
 	for i in 30:
 		npc._update_face(0.05)
@@ -269,7 +283,7 @@ func test_faces_follow_behaviour() -> void:
 
 func test_sapiens_have_spring_cloth_and_hair() -> void:
 	var s: GameSession = await _boot()
-	var npc := _npc(s, "gatherers", 0)
+	var npc := _npc(s, "north", 1)
 	var sims := npc.find_children("*", "SpringBoneSimulator3D", true, false)
 	check(sims.size() == 1, "hominin NPC gets a spring-bone simulator")
 	if sims.size() == 1:

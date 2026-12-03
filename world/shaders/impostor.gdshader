@@ -17,7 +17,8 @@ global uniform vec2 wind_direction;
 
 void vertex() {
 	v_y = clamp(VERTEX.y / height, 0.0, 1.0);
-	v_snow = taiga_at((MODEL_MATRIX * vec4(VERTEX, 1.0)).xz);
+	vec3 at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_snow = max(max(taiga_at(at.xz), tundra_at(at.xz)), smoothstep(230.0, 300.0, at.y));
 	NORMAL = normalize(vec3(VERTEX.x, (VERTEX.y - height * 0.55) * 0.3, VERTEX.z) + NORMAL * 0.3);
 	if (distance(MODEL_MATRIX[3].xz, INV_VIEW_MATRIX[3].xz) < far_begin) {
 		VERTEX = vec3(0.0);
@@ -31,8 +32,9 @@ void vertex() {
 
 void fragment() {
 	vec4 c = texture(albedo_tex, UV);
-	ALBEDO = c.rgb * mix(0.65, 1.0, v_y);
-	ALBEDO = mix(ALBEDO, vec3(0.84, 0.87, 0.91) * mix(0.75, 1.0, v_y), v_snow * 0.6);  // snow-laden crowns
+	ALBEDO = c.rgb * mix(0.45, 1.0, v_y);
+	// dark needles below, a white load on the top of the crown
+	ALBEDO = mix(ALBEDO, vec3(0.92, 0.94, 0.97), v_snow * smoothstep(0.32, 0.8, v_y));
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 	ROUGHNESS = 0.85;

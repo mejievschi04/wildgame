@@ -19,7 +19,6 @@ var _win_sum := 0.0
 var _win_n := 0
 var _win_min := 10000.0
 var _spike := 0
-var _rows: Array[String] = []
 var _soak := false
 var _phase := ""
 var _phase_t := 0.0
@@ -61,7 +60,7 @@ func _ready() -> void:
 func _begin_soak() -> void:
 	_phase = "boot"
 	await get_tree().process_frame
-	Game.new_game(false)
+	Game.new_game()
 
 
 func _build_overlay() -> void:
@@ -122,7 +121,6 @@ func _process(delta: float) -> void:
 	if _log:
 		_log.store_line(row)
 		_log.flush()
-	_rows.append(row)
 	_win_sum = 0.0
 	_win_n = 0
 	_win_min = 10000.0

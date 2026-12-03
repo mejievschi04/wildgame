@@ -298,12 +298,21 @@ func _think_prey(_dt: float, p: Node3D, stim: float) -> void:
 		Animal.State.IDLE, Animal.State.GRAZE, Animal.State.WANDER, Animal.State.REST, Animal.State.DRINK:
 			var person := _person_close(10.0)
 			var hunter := a._predator_near()
+			var scent := a._scented_predator() if hunter == null else null
 			if hunter:
 				a.mind.scare(0.5)
 				a.mind.remember_danger(hunter.global_position, a._uptime)
 				a._alarm_herd(hunter)
 				a.threat = hunter
 				a._set_state(Animal.State.FLEE)
+			elif scent:
+				# the wind brought a hunter it cannot see: head up, facing the smell, not yet running
+				a.threat = scent
+				a.last_known = a._scent_point(scent)
+				a.awareness = maxf(a.awareness, 0.5)
+				a.mind.scare(0.2)
+				a._set_state(Animal.State.ALERT)
+				_herd_alert(scent)
 			elif a.awareness > a.mind.alert_threshold(0.5 if a.state == Animal.State.REST else 0.35, a._uptime):
 				a.threat = p
 				a._set_state(Animal.State.ALERT)
@@ -315,8 +324,18 @@ func _think_prey(_dt: float, p: Node3D, stim: float) -> void:
 			else:
 				herd_routine()
 		Animal.State.ALERT:
+			var scent := a._scented_predator()
+			if scent:
+				a.awareness = maxf(a.awareness, 0.5)
+				a.last_known = a._scent_point(scent)
 			if a.threat is HumanNPC and is_instance_valid(a.threat) and a.threat.global_position.distance_to(a.global_position) < 8.0:
 				a._alarm_herd(a.threat)
+				a._set_state(Animal.State.FLEE)
+			elif scent and a.state_time > 2.2 and scent.global_position.distance_to(a.global_position) < float(a.def.get("smell", 50.0)) * 0.5:
+				# the smell stayed and got no weaker: there is a hunter out there
+				a.threat = scent
+				a.mind.remember_danger(scent.global_position, a._uptime)
+				a._alarm_herd(scent)
 				a._set_state(Animal.State.FLEE)
 			elif a.awareness > a.mind.alert_threshold(0.85, a._uptime) or (d < 9.0 + 6.0 * a.mind.fear and stim > 0.25):
 				a.mind.remember_danger(p.global_position, a._uptime)
@@ -468,6 +487,9 @@ func think_predator(_dt: float, p: Node3D, stim: float) -> void:
 			elif carcass:
 				a._carcass = carcass
 				a._set_state(Animal.State.FEED)
+			elif a.hungry and a._scent_lead() != Vector3.INF:
+				a.last_known = a._scent_lead()
+				a._set_state(Animal.State.INVESTIGATE)
 			elif person:
 				a.threat = person
 				a._set_state(Animal.State.CHASE)
@@ -495,6 +517,9 @@ func think_predator(_dt: float, p: Node3D, stim: float) -> void:
 					a._set_state(Animal.State.THREAT)   # a bear or a cat warns an intruder before it charges
 				else:
 					a._set_state(Animal.State.STALK if d > 14.0 else Animal.State.CHASE)
+			elif a.global_position.distance_to(a.last_known) < 2.5 and a.hungry and a.state_time < 25.0 and stim < 0.2 \
+					and a._scent_lead() != Vector3.INF:
+				a.last_known = a._scent_lead()   # still on the scent: further upwind, not back to roaming
 			elif a.global_position.distance_to(a.last_known) < 2.5 or a.state_time > 18.0:
 				a._set_state(Animal.State.PATROL)
 		Animal.State.STALK:

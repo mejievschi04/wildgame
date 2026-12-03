@@ -11,9 +11,16 @@ varying float v_bright;
 void vertex() {
 	float tw = 0.75 + 0.25 * sin(TIME * (1.3 + UV.x * 2.7) + UV.x * 40.0);
 	v_bright = COLOR.a * tw;
-	POINT_SIZE = (1.0 + COLOR.a * 1.8) * point_scale;
+	POINT_SIZE = (1.4 + COLOR.a * 2.6) * point_scale;
 }
 
 void fragment() {
-	ALBEDO = COLOR.rgb * v_bright * night * 1.4;
+	// A round spark, not a square. The brightest few cross the bloom threshold.
+	float d = length(POINT_COORD - vec2(0.5));
+	if (d > 0.5) {
+		discard;
+	}
+	float core = smoothstep(0.5, 0.05, d);
+	ALBEDO = COLOR.rgb * v_bright * night * 2.1 * core;
+	ALPHA = core;
 }

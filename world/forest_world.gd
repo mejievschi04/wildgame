@@ -11,7 +11,6 @@ const WATER_LEVEL := 0.0
 const PLAYABLE := 4000.0
 const Layout := preload("res://world/world_layout.gd")
 static var SPAWN := Layout.point("player_camp")
-static var VOLCANO := Layout.point("volcano")   # far off the map on C3 (no volcano): its smoke is not built
 static var OLD_CAMP := SPAWN + Vector2(55.0, -58.0)
 ## Standing water outside the rivers (x, z, radius x, radius z): the Great Freshwater Lake and the swamp's pools,
 ## written by the terrain bake (tools/bake_reference_world.py bake_lakes) round the water painted on the concept.
@@ -29,9 +28,6 @@ const STREAMS_JSON := Layout.TERRAIN_DIR + "streams.json"
 const CAVES_JSON := Layout.TERRAIN_DIR + "caves.json"
 const BAKE_N := 4097
 const BAKE_CELL := SIZE / (BAKE_N - 1)
-## Shallow crossings of the main river: river z, half-length along the river (m), bed height (water ~0.15 m deep).
-## None on the C3 world (the old map's fords were cut by its bake; the rivers now run through gorges and the lake).
-static var FORDS: Dictionary = {}
 const CREEK_HASH := 32.0
 
 ## Region centers (the areas of the C3 world concept) also anchor the strategic map and the clan strongholds.
@@ -59,6 +55,7 @@ const STRUCTURE_SCRIPTS := {
 ## true when used as the main-menu backdrop: no gameplay simulation.
 var menu_mode := false
 var day_night: DayNight
+var snow: SnowDeformationManager
 var weather: Weather
 var tracks: Tracks
 var wildlife: Wildlife
@@ -139,6 +136,10 @@ func _ready() -> void:
 	weather.world = self
 	add_child(weather)
 	_build_terrain()
+	if not menu_mode and OS.get_environment("WILD_SNOW_OFF") != "1":
+		snow = SnowDeformationManager.new()
+		snow.name = "SnowDeformationManager"
+		add_child(snow)
 	_build_caves()
 	_build_water()
 	_build_bounds()
@@ -607,18 +608,9 @@ static func cold_at(x: float, z: float) -> float:
 	return maxf(tundra_at(x, z), taiga_at(x, z))
 
 
-## No glacier on the C3 world (kept for the callers: always 0).
-static func glacier_at(_x: float, _z: float) -> float:
-	return 0.0
-
-
 ## Dry, walkable ground well inside the map (hunting grounds, forage spots).
 func habitat_ok_for_people(p: Vector3) -> bool:
 	return height_at(p.x, p.z) > WATER_LEVEL + 0.4 and absf(p.x) < PLAYABLE - 20.0 and absf(p.z) < PLAYABLE - 20.0
-
-
-static func on_volcanic_rock(x: float, z: float) -> bool:
-	return VOLCANO.distance_squared_to(Vector2(x, z)) < 185.0 * 185.0
 
 
 func height_at(x: float, z: float) -> float:
@@ -646,7 +638,6 @@ func _build_terrain() -> void:
 	_terrain_mat.set_shader_parameter("arm_tex", load("res://assets/textures/terrain/T_Terrain_arm.jpg"))
 	_terrain_mat.set_shader_parameter("map_size", SIZE)
 	_terrain_mat.set_shader_parameter("water_level", WATER_LEVEL)
-	_terrain_mat.set_shader_parameter("vent", VOLCANO)
 	_terrain_mat.set_shader_parameter("biome_tint", ImageTexture.create_from_image(_build_biome_tint()))
 	if ResourceLoader.exists(TERRAIN_MASKS):
 		_terrain_mat.set_shader_parameter("terrain_masks", load(TERRAIN_MASKS))
@@ -704,7 +695,7 @@ func _build_water() -> void:
 		falls.build(self, source, downstream)
 		waterfalls.append(falls)
 		_build_water_channel(river.name, float(points[0][0]), float(points[-1][0]), 15.0,
-			float(river.width) + 8.0, line, m, true)
+			float(river.width) + 8.0, line, m, true, falls.rapids())
 	if Layout.coast_z(0.0) < SIZE:   # no sea on the C3 world
 		_build_ocean(m)
 	_build_lake(m)
@@ -860,7 +851,7 @@ func _build_one_lake(index: int, lk: Vector4, material: ShaderMaterial) -> void:
 	add_child(lake)
 	lake.setup_ellipse(lk.z, lk.w, WATER_LEVEL)
 	lake.position = Vector3(lk.x, 0.0, lk.y)
-	if taiga_at(lk.x, lk.y) > 0.5:
+	if cold_at(lk.x, lk.y) > 0.5:
 		_add_ice(surface.mesh, "Lake%d_Ice" % index)
 
 
@@ -879,26 +870,29 @@ func _add_ice(mesh: Mesh, ice_name: String) -> void:
 
 
 func _build_water_channel(channel_name: String, start_z: float, end_z: float, step: float,
-		half_width: float, center_x: Callable, material: ShaderMaterial, interactable: bool) -> void:
+		half_width: float, center_x: Callable, material: ShaderMaterial, interactable: bool, rapids: Vector4) -> void:
 	var sections := maxi(2, ceili((end_z - start_z) / step))
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in range(sections + 1):
-		var z := lerpf(start_z, end_z, float(i) / sections)
+	var section_length := (end_z - start_z) / sections
+	var ice_start := start_z + ceilf(rapids.z * 2.0 / section_length) * section_length
+	# Extend the first cross-section under the banks around the rounded head of the baked river.
+	for i in range(-1, sections + 1):
+		var z := lerpf(start_z, end_z, float(maxi(i, 0)) / sections)
 		var prev_z := maxf(start_z, z - 1.0)
 		var next_z := minf(end_z, z + 1.0)
 		var center := float(center_x.call(z))
 		var tangent := Vector2(float(center_x.call(next_z)) - float(center_x.call(prev_z)), next_z - prev_z).normalized()
 		var side := Vector2(tangent.y, -tangent.x)
-		var taper := lerpf(2.6 / half_width, 1.0, smoothstep(start_z, start_z + half_width, z))
+		var upstream := -tangent * half_width if i < 0 else Vector2.ZERO
 		var spd := clampf(0.32 + (24.0 - half_width) * 0.018, 0.28, 0.85)
 		for edge: float in [-1.0, 1.0]:
-			var p: Vector2 = Vector2(center, z) + side * half_width * taper * edge
+			var p: Vector2 = Vector2(center, z) + side * half_width * edge + upstream
 			st.set_normal(Vector3.UP)
 			st.set_color(_water_color(0.0, tangent, spd))
 			st.set_uv(Vector2(z / 18.0, edge * 0.5 + 0.5))
 			st.add_vertex(Vector3(p.x, WATER_LEVEL + 0.025, p.y))
-	for i in sections:
+	for i in sections + 1:
 		var a := i * 2
 		var b := a + 1
 		var c := a + 2
@@ -914,7 +908,9 @@ func _build_water_channel(channel_name: String, start_z: float, end_z: float, st
 	surface.name = "%s_Surface" % channel_name
 	surface.mesh = st.commit()
 	surface.material_override = material
+	surface.set_instance_shader_parameter("rapids", rapids)
 	surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	surface.set_instance_shader_parameter("ice_start", ice_start)
 	add_child(surface)
 	# in the cold north the river is frozen over: walkable ice along that stretch
 	var ice := SurfaceTool.new()
@@ -923,7 +919,9 @@ func _build_water_channel(channel_name: String, start_z: float, end_z: float, st
 	for i in sections:
 		var za := lerpf(start_z, end_z, float(i) / sections)
 		var zb := lerpf(start_z, end_z, float(i + 1) / sections)
-		if taiga_at(float(center_x.call(za)), za) < 0.5 or taiga_at(float(center_x.call(zb)), zb) < 0.5:
+		if i < roundi((ice_start - start_z) / section_length):
+			continue  # turbulent plunge pool stays open
+		if cold_at(float(center_x.call(za)), za) < 0.5 or cold_at(float(center_x.call(zb)), zb) < 0.5:
 			continue
 		var quad: Array[Vector3] = []
 		for z: float in [za, zb]:
@@ -1016,6 +1014,9 @@ func spawn_region_resource(root: Node3D, id: String, kind: StringName, at: Vecto
 	else:
 		n = ResourceNode.new()
 	n.setup(id, kind, size_scale, yaw)
+	if species == &"spruce" and ForestWorld.tundra_at(at.x, at.y) > 0.45:
+		var lean := 0.16 + float(absi(hash(id + "lean")) % 100) / 100.0 * 0.26
+		n.set_lean(lean, float(absi(hash(id + "axis")) % 628) / 100.0)
 	n.position = ground_point(at.x, at.y)
 	_register_resource(root, n)
 	return true
@@ -1293,9 +1294,6 @@ func _build_pois() -> void:
 		var xf := Transform3D(Basis(Vector3.UP, a).scaled(Vector3.ONE * scale), pos)
 		spawn_scattered_resource(camp, "old_camp_stone_%d" % i, &"loose_stone", mesh, xf)
 
-	if FORDS.has(&"stone_ford"):
-		_build_stone_ford()
-
 	# Fresh kill on the near river bank.
 	var cz := SPAWN.y + 26.0
 	var cx := river_x(cz) - 10.0
@@ -1308,34 +1306,6 @@ func _build_pois() -> void:
 	_nodes[carcass.save_id] = carcass
 
 
-## Vadul de Piatră: a line of stepping stones across the gravel bar (solid rocks: they can be broken for stone).
-func _build_stone_ford() -> void:
-	var ford: Vector3 = FORDS[&"stone_ford"]
-	var z := ford.x
-	var c := Vector2(river_x(z), z)
-	var t := Vector2(river_x(z + 2.0) - river_x(z - 2.0), 4.0).normalized()
-	var across := Vector2(t.y, -t.x)
-	var root := Node3D.new()
-	root.name = "POI_StoneFord"
-	add_child(root)
-	var meshes: Array[Mesh] = []
-	for path: String in AssetLib.ROCKS[&"medium"]:
-		meshes.append(AssetLib.mesh(path))
-	var r := RandomNumberGenerator.new()
-	r.seed = SEED + 777
-	var off := -13.0
-	var i := 0
-	while off <= 13.0:
-		var p := c + across * off + t * r.randf_range(-0.6, 0.6)
-		var sc := r.randf_range(0.6, 0.85)
-		var basis := Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3.ONE * sc)
-		var at := Vector3(p.x, minf(height_at(p.x, p.y), 0.0) - 0.12 * sc, p.y)
-		spawn_scattered_resource(root, "stone_ford_%d" % i, &"rock", meshes[i % meshes.size()], Transform3D(basis, at))
-		_occupy(p.x, p.y, 1.0)
-		off += r.randf_range(1.9, 2.4)
-		i += 1
-
-
 # ---------------------------------------------------------------- gameplay queries
 
 func spawn_position() -> Vector3:
@@ -1346,8 +1316,7 @@ func ambient_temperature_at(pos: Vector3) -> float:
 	var t := day_night.ambient_temperature()
 	# climate bands: the tundra is ~10 °C colder (taiga a little), the southern jungle ~8 °C warmer
 	t += 8.0 * jungle_at(pos.x, pos.z) - 10.0 * tundra_at(pos.x, pos.z) - 3.0 * (1.0 - smoothstep(-1200.0, -800.0, pos.z))
-	# the snowy taiga beyond the range is bitter (~ -16 °C colder), the glacier colder still
-	t -= 16.0 * taiga_at(pos.x, pos.z) + 6.0 * glacier_at(pos.x, pos.z)
+	t -= 16.0 * taiga_at(pos.x, pos.z)
 	if weather:
 		t += weather.temp_offset + weather.wind_chill_at(pos)
 	if submersion_depth(pos) > 0.3:
@@ -1637,6 +1606,7 @@ func collect_save() -> Dictionary:
 			"pos": [o.x, o.y, o.z], "yaw": s.global_rotation.y, "state": state})
 	return {
 		"layout_version": Layout.VERSION,
+		"snow": snow.save_state() if snow else {},
 		"time_hours": day_night.time_hours, "day": day_night.day, "journal": journal.duplicate(),
 		"map_fog": Marshalls.raw_to_base64(map_fog.compress(FileAccess.COMPRESSION_DEFLATE)),
 		"waypoint": [] if waypoint == Vector3.INF else [waypoint.x, waypoint.y, waypoint.z],
@@ -1650,6 +1620,8 @@ func collect_save() -> Dictionary:
 
 func apply_save(d: Dictionary) -> void:
 	var current := uses_current_layout(d)
+	if snow and current:
+		snow.restore(d.get("snow",{}))
 	day_night.time_hours = float(d.get("time_hours", 12.0))
 	day_night.day = int(d.get("day", 1))
 	if d.has("weather"):

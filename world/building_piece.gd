@@ -71,6 +71,9 @@ func _make_visual() -> void:
 		_visual.queue_free()
 	_visual = BuildingPiece.build_visual(piece_id, tier, hash(structure_id))
 	add_child(_visual)
+	if piece_id in [&"roof",&"canopy",&"house",&"hut",&"longhouse"]:
+		for mesh: MeshInstance3D in _visual.find_children("*","MeshInstance3D",true,false):
+			mesh.material_overlay = Vegetation.snow_overlay()
 	_hinge = _visual.get_node_or_null("Hinge")
 	_dry_root = _visual.get_node_or_null("DryRoot")
 	_stages_shown = -1

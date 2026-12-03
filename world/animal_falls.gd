@@ -9,6 +9,7 @@ extends RefCounted
 
 var a: Animal
 var _before: Array = []   # [position, rotation] per bone, as it stood when it went limp
+var _pose_lock: SkeletonModifier3D = null   # holds bone lengths (and the jiggle bones) while a fall clip plays
 
 
 func _init(owner: Animal) -> void:
@@ -34,15 +35,13 @@ func ragdoll_fall(v: Vector3, down: float, spin: float) -> bool:
 		_before.clear()   # the skeleton as it stood: bones no clip moves (the root) go back to it when it is up
 		for i in sk.get_bone_count():
 			_before.append([sk.get_bone_pose_position(i), sk.get_bone_pose_rotation(i)])
-		a._ragdoll = Ragdoll.go_limp(sk, a._rag_spec, PackedStringArray(), v, not a.is_dead(), a._anim, "death", a.species == &"wolf")
+		a._ragdoll = Ragdoll.go_limp(sk, a._rag_spec, PackedStringArray(), v, not a.is_dead(), a._anim, "death", true)
 		if a._anim:
 			a._anim.pause()   # the ragdoll owns the pose until it gets up: the clip under it (a run, a bite) froze too
 		if a.lion and a.lion.body:
 			a.lion.body.active = false   # its back, tail and shoulder layer is for a lion on its feet (it twisted the
 			# limp hips and turned the rump's skin inside out)
-		var axis := a.facing_of(a) * (1.0 if a.rng.randf() < 0.5 else -1.0)
-		for b in a._ragdoll.bones:
-			b.angular_velocity = axis * spin
+		_spin_as_one(v, spin)
 	else:
 		for b in a._ragdoll.bones:
 			b.linear_velocity += v
@@ -57,6 +56,17 @@ func ragdoll_fall(v: Vector3, down: float, spin: float) -> bool:
 	if a._posture:
 		a._posture.active = false
 	return true
+
+
+## One angular velocity for the whole body, and each bone's linear velocity to match, so the joints are not asked to
+## spin every limb about its own middle (that tore a heavy hide apart and left it wobbling).
+func _spin_as_one(v: Vector3, spin: float) -> void:
+	var axis := a.facing_of(a) * (1.0 if a.rng.randf() < 0.5 else -1.0)
+	var w := axis * spin
+	var center := a._ragdoll.pelvis_position()
+	for b in a._ragdoll.bones:
+		b.angular_velocity = w
+		b.linear_velocity = v + w.cross(b.global_position - center)
 
 
 ## Ends the ragdoll and moves the body to where it lies (turned along its spine), the pose kept exactly in place.
@@ -172,6 +182,7 @@ func fall(drop: float, lie: float) -> void:
 		a._flinch_tw.kill()
 	if a._model:
 		a._model.position = Vector3.ZERO
+	_lock_fall_pose()
 	a._tumble = Animal.Tumble.DOWN
 	thud(drop)
 	a._tumble_t = drop + lie
@@ -231,6 +242,7 @@ func update_tumble(delta: float) -> bool:
 				a._stagger_t = 0.0
 				a._pinned_t = 0.0
 				end_hold()
+				_unlock_fall_pose()
 				a._cur_anim = ""   # back to its own clips, blended
 				return false
 	return true
@@ -245,6 +257,29 @@ func _roll(angle: float) -> void:
 	var mid := Vector3.UP * float(a.def.get("height", 1.0)) * 0.5
 	a._model.basis = r.scaled(s)
 	a._model.position = mid - r * mid
+
+
+## The hide keeps the shape it had on its feet. A fall clip may still rotate the spine and the legs; it may not slide
+## those bones apart, and the jiggle and fur bones stay where they were instead of whipping into a blob.
+func _lock_fall_pose() -> void:
+	var sk := a._skeleton()
+	if sk == null or _pose_lock != null:
+		return
+	var lock := preload("res://core/ragdoll_bone_lengths.gd").new()
+	lock.name = "FallPoseLock"
+	for i in sk.get_bone_count():
+		lock.local_positions.append(sk.get_bone_pose_position(i))
+		lock.local_rotations.append(sk.get_bone_pose_rotation(i))
+		var bone := sk.get_bone_name(i)
+		lock.pin_rotation.append(1 if ("Jiggle" in bone or "Fur" in bone or "Vfx" in bone) else 0)
+	sk.add_child(lock)
+	_pose_lock = lock
+
+
+func _unlock_fall_pose() -> void:
+	if _pose_lock and is_instance_valid(_pose_lock):
+		_pose_lock.queue_free()
+	_pose_lock = null
 
 
 ## The body hits the ground in `delay` s: a puff of dust (a splash in water) and the thump, both by its weight.

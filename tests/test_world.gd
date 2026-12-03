@@ -436,6 +436,28 @@ func test_relief_creeks_and_fords() -> void:
 	await _teardown(s)
 
 
+func test_waterfalls_feed_the_rivers() -> void:
+	var s := await _boot()
+	var w := s.world
+	eq(w.waterfalls.size(), ForestWorld.Layout.data.rivers.size(), "one spring per river")
+	for wf in w.waterfalls:
+		var feeder: PackedVector3Array = wf.get_node("Creek").mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var fall: PackedVector3Array = wf.get_node("Fall").mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var previous := INF
+		for i in range(0, feeder.size(), 6):
+			check(feeder[i].y <= previous + 0.01, "feeder runs downhill at %s" % wf.name)
+			previous = feeder[i].y
+		var mouth := (feeder[-4] + feeder[-1]) * 0.5
+		var start := (fall[0] + fall[1]) * 0.5
+		check(mouth.distance_to(start) < 0.01, "feeder joins the lip at %s" % wf.name)
+		var impact := (fall[-4] + fall[-1]) * 0.5
+		check(Vector2(impact.x, impact.z).distance_to(Vector2(wf.foot.x, wf.foot.z)) < 0.01,
+				"spray and falling water meet at %s" % wf.name)
+		check(w.height_at(impact.x, impact.z) < impact.y and impact.y < ForestWorld.WATER_LEVEL,
+				"fall enters the plunge pool at %s" % wf.name)
+	await _teardown(s)
+
+
 ## The terrain is drawn from the bake: full-resolution chunks around the camera over a coarse far mesh, and its
 ## collision (one heightmap) agrees with height_at() everywhere, near or far from the player.
 func test_terrain_lod_and_collision() -> void:

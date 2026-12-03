@@ -86,16 +86,28 @@ func test_fall_is_physical_and_lands() -> void:
 func test_trunk_hurts_whoever_is_under_it() -> void:
 	var s: GameSession = await _boot()
 	var p := s.player
+	var above: TreeNode = s.world.get_node_by_save_id("tree_pine_009")
+	_stand_at(p, above, Vector3(1, 0, 0))
+	var axe := _axe(p)
+	for i in above.fell_hits:
+		above.on_hit(p, axe)
+	p.global_position = above.global_position + Vector3.UP * (above.height + 4.0)
+	p.set_physics_process(false)
+	var safe := p.stats.health
+	var frames := 0
+	while above.stage == TreeNode.Stage.FALLING and frames < 600:
+		await tree.physics_frame
+		frames += 1
+	near(p.stats.health, safe, 0.01, "someone above the whole fall is not hit")
 	var t: TreeNode = s.world.get_node_by_save_id("tree_pine_011")
 	_stand_at(p, t, Vector3(0, 0, 1))
-	var axe := _axe(p)
 	for i in t.fell_hits:
 		t.on_hit(p, axe)
 	# Walk under the falling trunk.
 	p.global_position = t.global_position + t.fall_dir * 5.0 + Vector3.UP * 0.5
 	p.set_physics_process(false)
 	var hp := p.stats.health
-	var frames := 0
+	frames = 0
 	while t.stage == TreeNode.Stage.FALLING and frames < 600:
 		await tree.physics_frame
 		frames += 1

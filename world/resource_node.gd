@@ -47,6 +47,12 @@ func setup(p_id: String, p_kind: StringName, size_scale: float = 1.0, yaw: float
 	_refresh()
 
 
+## Tip a tundra spruce downwind. The yaw stays; the lean is the other two axes.
+func set_lean(amount: float, axis: float) -> void:
+	_visual.rotation.x = sin(axis) * amount
+	_visual.rotation.z = cos(axis) * amount
+
+
 ## Keep the exact mesh, orientation and scale of the generated object.
 func setup_scattered(id: String, resource_kind: StringName, mesh: Mesh, xf: Transform3D) -> void:
 	add_to_group("scattered_resource")

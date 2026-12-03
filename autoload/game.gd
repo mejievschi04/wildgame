@@ -7,16 +7,14 @@ const ARENA_SCENE := "res://scenes/arena.tscn"
 
 ## Save data the next GameSession applies on _ready (empty = new game).
 var pending_save: Dictionary = {}
-var pending_opening := false
 var current_slot := "slot1"
 var _loading: LoadingScreen
 
 
-func new_game(with_opening := false) -> void:
+func new_game() -> void:
 	if _loading:
 		return
 	pending_save = {}
-	pending_opening = with_opening
 	_enter_game()
 
 
@@ -25,7 +23,6 @@ func enter_arena() -> void:
 	if _loading:
 		return
 	pending_save = {}
-	pending_opening = false
 	_enter_game(ARENA_SCENE)
 
 
@@ -42,7 +39,6 @@ func load_slot(slot: String) -> bool:
 		Events.toast(TranslationServer.translate("MSG_LOAD_FAILED"), &"danger")
 		return false
 	pending_save = data
-	pending_opening = false
 	if slot != "autosave":
 		current_slot = slot
 	_enter_game()
@@ -100,5 +96,3 @@ func _enter_game(scene_path := GAME_SCENE) -> void:
 	_loading.finish()
 	await _loading.finished
 	_loading = null
-	if is_instance_valid(session) and tree.current_scene == session:
-		session.play_opening()

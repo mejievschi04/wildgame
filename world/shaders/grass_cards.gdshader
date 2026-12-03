@@ -78,11 +78,11 @@ void vertex() {
 		float want = texture(grass_mask, wrapped / map_size + 0.5).r
 			* (1.0 - smoothstep(0.25, 0.55, texture(terrain_masks, wrapped / map_size + 0.5).r));  // not in creek beds
 		tg = taiga_at(wrapped);
-		want *= (1.0 - 0.88 * tg) * (1.0 - glacier_at(wrapped));
+		want *= (1.0 - 0.55 * tg);   // tufts poke through the taiga snow; the blanket stays the ground
 		// bare red rock of the badlands and the canyon, the sand of the Arun basin: only a few tufts
 		want *= (1.0 - 0.85 * redrock_at(wrapped)) * (1.0 - 0.9 * sand_at(wrapped));
 		tn = tundra_at(wrapped);
-		visible_card = hash(inst.xz) <= want && hash(inst.xz + 53.0) <= 1.0 - 0.45 * tn;
+		visible_card = hash(inst.xz) <= want && hash(inst.xz + 53.0) <= 1.0 - 0.62 * tn;
 	}
 	for (int i = 0; i < 12 && visible_card; i++) {
 		if (bare[i].z > 0.0 && distance(wrapped, bare[i].xy) < bare[i].z) {
@@ -116,12 +116,6 @@ void vertex() {
 		}
 		// climate: lush, tall jungle undergrowth in the south; short, sparse, rusty tundra sward in the north
 		float jg = jungle_at(wrapped);
-		v_jungle = 0.0;
-		if (forest_floor && hash(inst.xz + 77.0) < jg) {
-			v_jungle = 1.0;
-			col = floor(hash(inst.xz + 91.0) * 3.99);
-			hmul = col == 2.0 ? 2.6 : (col == 0.0 ? 2.0 : 1.6);
-		}
 		float st = steppe_at(wrapped);
 		float swp = swamp_at(wrapped);
 		if (!forest_floor) {
@@ -133,14 +127,29 @@ void vertex() {
 			if (tn > 0.3 && r2 < tn * 0.6) col = 2.0;
 			hmul = mix(hmul, hmul * 1.35, jg);
 		}
+		// Elephant ear and the seedling shrub. The heliconia column is a flat orange spike, and the palm
+		// frond stands up like a ladder, so neither is used on a card.
+		v_jungle = 0.0;
+		if (jg > 0.45 && (forest_floor || hash(inst.xz + 77.0) < jg * 0.7)) {
+			v_jungle = 1.0;
+			col = hash(inst.xz + 91.0) < 0.6 ? 0.0 : 3.0;
+			hmul = col < 0.5 ? 1.8 : 1.45;
+		} else if (jg > 0.45 && col > 2.5) {
+			col = 0.0; // the meadow's flowering clump does not belong under this canopy
+		}
+		// the north: short straw tufts, no flowers. The dry clump, not the lush meadow.
+		if (max(tn, tg) > 0.4 && v_jungle < 0.5) {
+			col = 2.0;
+			hmul = mix(0.55, 0.32, tn);
+		}
 		v_tundra = max(tn, tg);
 		v_col = col;
 		v_dry = max(dryness, st);
 		v_tint = 0.85 + 0.3 * hash(inst.xz + 5.0);
-		if (tg > 0.5) { col = 2.0; hmul *= 0.8; }
+		if (tg > 0.5) hmul *= 0.75;
 		vec3 local = VERTEX - inst;
-		float hscale = (forest_floor || col == 4.0 ? hmul : (col == 1.0 ? 1.5 : 1.0) * mix(1.0, 1.35, jg)) * mix(0.75, 1.25, hash(inst.xz + 9.0));
-		hscale *= mix(1.0, 0.55, tn);                    // tundra: everything hugs the ground
+		float hscale = (forest_floor || v_jungle > 0.5 || col == 4.0 ? hmul : (col == 1.0 ? 1.5 : 1.0) * mix(1.0, 1.35, jg)) * mix(0.75, 1.25, hash(inst.xz + 9.0));
+		hscale *= mix(1.0, 0.34, tn) * mix(1.0, 0.5, smoothstep(0.35, 0.8, tg));  // straw tufts: shorter on the tundra, poking through taiga snow
 		hscale *= mix(1.0, 1.55, st) * mix(1.0, 1.4, swp);   // the steppe's and the swamp's tall grass
 		local.y *= fade * hscale;
 		local.xz *= fade;
@@ -178,7 +187,7 @@ void fragment() {
 	float top = 1.0 - UV.y;
 	vec3 albedo = c.rgb * v_tint * (forest_floor ? vec3(0.8) : mix(vec3(0.86, 1.0, 1.05), vec3(1.05, 1.0, 0.85), v_dry * 0.6));
 	albedo = mix(albedo, vec3(dot(albedo, vec3(0.3, 0.59, 0.11))), 0.18);  // natural, not neon
-	albedo = mix(albedo, albedo * vec3(1.12, 0.92, 0.7) + vec3(0.03, 0.0, 0.0), v_tundra * 0.7);  // rusty tundra
+	albedo = mix(albedo, vec3(0.46, 0.40, 0.26), v_tundra * 0.72);  // dead straw, not a rusty meadow
 	ALBEDO = albedo * mix(0.45, 1.0, smoothstep(0.0, 0.45, top)) * mix(1.0, 0.58, v_cloud);  // self-shadowed base
 	ROUGHNESS = 0.78;
 	SPECULAR = 0.3;

@@ -5,6 +5,7 @@ render_mode unshaded, fog_disabled, blend_mix, cull_disabled, shadows_disabled, 
 
 uniform float phase = 0.5;        // 0..1 lunar cycle
 uniform float visibility = 1.0;   // fades out by day / below the horizon
+uniform float low = 0.0;          // 1 on the horizon: thicker air, warmer and dimmer
 uniform vec3 tint : source_color = vec3(1.0, 0.97, 0.9);
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -35,12 +36,13 @@ void fragment() {
 		craters += smoothstep(0.22, 0.12, d) * step(0.72, hash(floor(c) + 9.0)) * 0.12;
 	}
 	float albedo = 0.92 - maria * 0.3 - craters + (noise(p * 14.0) - 0.5) * 0.06;
+	vec3 face = mix(tint, vec3(1.0, 0.78, 0.55), low * 0.7);
 	// Phase: the sun goes around the moon once a cycle.
 	float a = phase * 6.2831853;
 	vec3 sun_dir = normalize(vec3(sin(a), 0.0, -cos(a)));
 	float lit = smoothstep(-0.03, 0.08, dot(n, sun_dir));
 	float limb = 0.75 + 0.25 * n.z;  // gentle limb darkening
-	vec3 col = tint * albedo * limb * (lit + 0.035);
+	vec3 col = face * albedo * limb * (lit + 0.045);
 	ALBEDO = col * 1.6;
-	ALPHA = visibility * smoothstep(1.0, 0.97, r) * clamp(lit + 0.25, 0.0, 1.0);
+	ALPHA = visibility * mix(1.0, 0.75, low) * smoothstep(1.0, 0.97, r) * clamp(lit + 0.25, 0.0, 1.0);
 }

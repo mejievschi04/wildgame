@@ -7,8 +7,8 @@ const CELL := 0.5
 const ALONG := 24.0      # half-length of the outcrop along the river
 const D_MIN := 6.0       # distance from the river centre where the mesh starts…
 const D_MAX := 52.0      # …and ends
-const HEIGHT := 15.0
-const NOTCH := 1.6       # depth of the creek's channel through the plateau
+const LIP_D := 12.0
+const SPRING_D := 44.0
 
 var world: ForestWorld
 var lip := Vector3.ZERO
@@ -16,6 +16,8 @@ var foot := Vector3.ZERO
 var _c := Vector2.ZERO
 var _t := Vector2.ZERO   # across the source cliff
 var _n := Vector2.ZERO   # uphill, away from the river
+var _lip_bed := 0.0
+var _grade := 0.0
 var _noise := FastNoiseLite.new()
 
 
@@ -24,7 +26,11 @@ func build(w: ForestWorld, source: Vector2, downstream: Vector2) -> void:
 	_n = -downstream
 	_t = Vector2(downstream.y, -downstream.x)
 	# Place the lip over the channel's first cross-section.
-	_c = source - _n * (_foot_d(0.0) + 1.7)
+	_c = source - _n * LIP_D
+	var spring := _world_xz(0.0, SPRING_D)
+	var spring_bed := world.height_at(spring.x, spring.y) + 0.15
+	_lip_bed = maxf(2.2, spring_bed * 0.77)
+	_grade = maxf(0.018, (spring_bed - _lip_bed) / (SPRING_D - LIP_D))
 	_noise.seed = ForestWorld.SEED + 616
 	_noise.frequency = 0.15
 	_noise.fractal_octaves = 3
@@ -50,24 +56,20 @@ func _world_xz(along: float, d: float) -> Vector2:
 ## Face foot distance from the river centre: an alcove at the middle where the water falls, wrapping round at the
 ## ends of the wall.
 func _foot_d(along: float) -> float:
-	return 9.0 + 2.6 * pow(clampf(absf(along) / 14.0, 0.0, 1.0), 2.0) - 0.8 * exp(-pow(along / 4.0, 2.0))
+	return 8.2 + 0.12 * along + 1.7 * sin(along * 0.24)
 
 
-## Height added on top of the terrain at (along, d).
 func _add(along: float, d: float) -> float:
-	var foot_d := _foot_d(along) + _noise.get_noise_2d(along * 0.6, 3.0) * 1.4
-	var rise := smoothstep(foot_d, foot_d + 1.6, d)
-	var back := 1.0 - smoothstep(30.0, 36.0, d + _noise.get_noise_2d(along * 0.4, 11.0) * 3.0)
-	var ends := 1.0 - smoothstep(15.0, 19.0, absf(along) + _noise.get_noise_2d(d * 0.4, 7.0) * 2.0)
-	var h := HEIGHT * rise * back * ends
-	# rugged top and ledges on the face
-	h += (_noise.get_noise_2d(along, d) * 1.2 + _noise.get_noise_2d(along * 3.0, d * 3.0) * 0.35) * smoothstep(0.5, 3.0, h)
-	# buttresses and gullies down the face: the wall steps in and out along the river
-	h += _noise.get_noise_2d(along * 1.8, 40.0) * 2.5 * (smoothstep(foot_d, foot_d + 1.6, d) - smoothstep(foot_d + 1.6, foot_d + 5.0, d))
-	# the creek's channel across the plateau, notching the lip
-	var notch := (1.0 - smoothstep(1.5, 3.0, absf(along))) * smoothstep(foot_d + 0.8, foot_d + 2.2, d)
-	h -= NOTCH * notch * smoothstep(2.0, 6.0, h)
-	return maxf(h, 0.0)
+	var p := _world_xz(along, d)
+	var bed := _lip_bed + (d - LIP_D) * _grade
+	var bank := smoothstep(1.35, 4.5, absf(along))
+	var stone := _noise.get_noise_2d(along, d)
+	var top := bed + bank * (1.6 + 1.4 * stone)
+	var front := _foot_d(along)
+	var face := smoothstep(front, front + 2.6, d)
+	var sides := 1.0 - smoothstep(5.0, ALONG - 1.0, absf(along) + stone * 2.0)
+	var back := 1.0 - smoothstep(SPRING_D, D_MAX - 1.0, d)
+	return maxf(0.0, top - world.height_at(p.x, p.y)) * face * sides * back
 
 
 func _vertex(along: float, d: float) -> Vector3:
@@ -107,7 +109,7 @@ func _build_outcrop() -> void:
 				continue
 			var tri := [k, k + nd, k + 1, k + 1, k + nd, k + nd + 1]
 			var face := (verts[k + nd] - verts[k]).cross(verts[k + 1] - verts[k])
-			if face.dot(normals[k]) < 0.0:
+			if face.dot(normals[k]) > 0.0:  # Godot front faces wind clockwise
 				tri = [k, k + 1, k + nd, k + 1, k + nd + 1, k + nd]
 			idx.append_array(tri)
 	var arrays := []
@@ -136,10 +138,10 @@ func _build_outcrop() -> void:
 	body.add_child(cs)
 	add_child(body)
 	# the lip (where the creek pours over) and the foot of the fall
-	var lip_d := _foot_d(0.0) + 1.7
+	var lip_d := LIP_D
 	var lv := _vertex(0.0, lip_d)
 	lip = Vector3(lv.x, lv.y + 0.15, lv.z)
-	var fp := _world_xz(0.0, lip_d - 2.1)
+	var fp := _world_xz(0.0, lip_d - 4.8)
 	foot = Vector3(fp.x, ForestWorld.WATER_LEVEL, fp.y)
 	m.set_shader_parameter("fall_point", lip)
 	m.set_shader_parameter("fall_bottom", foot)
@@ -162,7 +164,7 @@ func _ribbon(points: PackedVector3Array, widths: PackedFloat32Array, across: Vec
 		var vb := dist[i + 1] / total
 		for v: Array in [[a - wa, 0.0, va], [a + wa, 1.0, va], [b - wb, 0.0, vb], [b - wb, 0.0, vb], [a + wa, 1.0, va], [b + wb, 1.0, vb]]:
 			st.set_uv(Vector2(v[1], v[2]))
-			st.set_normal(Vector3.UP)
+			st.set_normal((b - a).cross(across).normalized())
 			st.add_vertex(v[0])
 	return st.commit()
 
@@ -187,16 +189,16 @@ func _build_water() -> void:
 	# the creek: from the back of the plateau down its channel to the lip
 	var creek := PackedVector3Array()
 	var cw := PackedFloat32Array()
-	var lip_d := _foot_d(0.0) + 1.7
-	var d := 30.0
+	var lip_d := LIP_D
+	var d := SPRING_D
 	while d > lip_d:
 		var v := _vertex(0.0, d)
-		creek.append(v + Vector3.UP * 0.12)
-		cw.append(2.8)
+		creek.append(Vector3(v.x, _lip_bed + (d - LIP_D) * _grade + 0.15, v.z))
+		cw.append(lerpf(3.2, 0.6, smoothstep(LIP_D, SPRING_D, d)))
 		d -= 1.0
 	creek.append(lip)
 	cw.append(3.2)
-	_water_mesh(_ribbon(creek, cw, across), 1.2, 0.15, 20.0, "Creek")
+	_water_mesh(_ribbon(creek, cw, across), 1.2, 0.15, SPRING_D - LIP_D, "Creek")
 	# the fall: thrown a little out from the lip, then straight down into the river
 	var fall := PackedVector3Array()
 	var fw := PackedFloat32Array()
@@ -204,23 +206,26 @@ func _build_water() -> void:
 	var drop := lip.y - ForestWorld.WATER_LEVEL + 0.3
 	for i in 17:
 		var s := i / 16.0
-		fall.append(lip + out * (1.9 * sqrt(s) + 0.2) - Vector3.UP * drop * s * s * 0.15 - Vector3.UP * drop * s * 0.85)
-		fw.append(lerpf(3.2, 5.0, s))
+		fall.append(lip + out * 4.8 * s - Vector3.UP * drop * s * s)
+		fw.append(3.2 - 0.55 * sin(s * PI) + 0.65 * s * s)
 	_water_mesh(_ribbon(fall, fw, across), 3.2, 1.0, drop, "Fall")
-	# drinkable / fishable creek
-	var mid := _vertex(0.0, lip_d + 7.0)
-	var wb := WaterBody.new()
-	wb.setup(2.4, mid.y + 0.12, 12.0)
-	wb.position = Vector3(mid.x, 0.0, mid.z)
-	wb.rotation.y = atan2(_n.x, _n.y)
-	add_child(wb)
+	# Follow the grade of the feeder with short interaction volumes.
+	for i in 8:
+		var at_d := LIP_D + (i + 0.5) * 4.0
+		var mid := _world_xz(0.0, at_d)
+		var wb := WaterBody.new()
+		wb.setup(lerpf(3.2, 0.6, smoothstep(LIP_D, SPRING_D, at_d)),
+				_lip_bed + (at_d - LIP_D) * _grade + 0.15, 4.0)
+		wb.position = Vector3(mid.x, 0.0, mid.y)
+		wb.rotation.y = atan2(_n.x, _n.y)
+		add_child(wb)
 
 
 func _build_spray() -> void:
 	var p := GPUParticles3D.new()
 	p.name = "Spray"
-	p.amount = 60
-	p.lifetime = 3.5
+	p.amount = 32
+	p.lifetime = 1.8
 	p.preprocess = 3.5
 	p.position = foot + Vector3.UP * 0.3
 	p.visibility_aabb = AABB(Vector3(-12, -2, -12), Vector3(24, 14, 24))
@@ -231,7 +236,7 @@ func _build_spray() -> void:
 	pm.spread = 70.0
 	pm.initial_velocity_min = 0.6
 	pm.initial_velocity_max = 2.2
-	pm.gravity = Vector3(0, 0.15, 0.25)  # mist lifts and drifts downstream
+	pm.gravity = Vector3(-_n.x * 0.5, -0.45, -_n.y * 0.5)  # mist lifts and drifts downstream
 	pm.damping_min = 0.3
 	pm.damping_max = 0.8
 	pm.scale_min = 1.0
@@ -244,7 +249,7 @@ func _build_spray() -> void:
 	pm.color_ramp = ramp
 	p.process_material = pm
 	var quad := QuadMesh.new()
-	quad.size = Vector2(2.2, 2.2)
+	quad.size = Vector2(1.2, 1.2)
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES

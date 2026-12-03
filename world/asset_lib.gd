@@ -10,7 +10,7 @@ const TREES := {
 	&"spruce": ["res://assets/models/trees/SM_Spruce_01.gltf", "res://assets/models/trees/SM_Spruce_02.gltf", "res://assets/models/trees/SM_Spruce_03.gltf", "res://assets/models/trees/SM_Spruce_04.gltf", "res://assets/models/trees/SM_Spruce_05.gltf", "res://assets/models/trees/SM_Spruce_06.gltf"],
 	&"pine": ["res://assets/models/trees/SM_Pine_01.gltf", "res://assets/models/trees/SM_Pine_02.gltf", "res://assets/models/trees/SM_Pine_03.gltf", "res://assets/models/trees/SM_Pine_04.gltf"],
 	&"alder": ["res://assets/models/trees/SM_Alder_01.gltf", "res://assets/models/trees/SM_Alder_02.gltf", "res://assets/models/trees/SM_Alder_03.gltf", "res://assets/models/trees/SM_Alder_04.gltf"],
-	&"jungle": [JUNGLE_TREE],
+	&"jungle": ["res://assets/models/trees/SM_Jungle_01.gltf", "res://assets/models/trees/SM_Jungle_02.gltf"],
 	&"palm": ["res://assets/models/trees/SM_Palm_01.gltf", "res://assets/models/trees/SM_Palm_02.gltf"],
 	&"stump": ["res://assets/models/trees/SM_Stump_01.gltf", "res://assets/models/trees/SM_Stump_02.gltf"],
 	&"dead_trunk": ["res://assets/models/trees/SM_DeadTrunk_01.gltf", "res://assets/models/trees/SM_DeadTrunk_02.gltf"],
@@ -127,6 +127,7 @@ static func tuned(m: Material, profile: StringName = &"ground") -> Material:
 			var conifer := "Spruce" in mname or "Pine" in mname
 			var tropical := "Jungle" in mname or "Palm" in mname
 			f.set_shader_parameter("crown", true)
+			f.set_shader_parameter("snow_crown", conifer)
 			f.set_shader_parameter("crown_center", 15.0 if "Jungle" in mname else (8.5 if "Palm" in mname else (8.0 if conifer else 10.0)))
 			f.set_shader_parameter("crown_radius", 5.0 if "Jungle" in mname else (3.5 if "Palm" in mname else (3.0 if conifer else 4.0)))
 			f.set_shader_parameter("color_mul", Vector3(1.0, 1.05, 0.95) if tropical else (Vector3(0.82, 0.92, 0.7) if not conifer else Vector3(0.95, 1.05, 0.88)))

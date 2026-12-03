@@ -1,6 +1,6 @@
 class_name Camps
 extends Node3D
-## Builds small field camps, the three clan settlements (Frosttusk, Skyrang, Bloodleaf) and the Ruins of Arun. City populations stream near the player.
+## Builds the three clan settlements (Frosttusk, Skyrang, Bloodleaf) and the Ruins of Arun. City populations stream near the player.
 
 const Layout := preload("res://world/settlement_layout.gd")
 const Geography := preload("res://world/world_layout.gd")
@@ -57,7 +57,7 @@ func build_structures() -> void:
 			var yaw := atan2(center.x - pos.x, center.z - pos.z)
 			world.spawn_structure(&"piece", Transform3D(Basis(Vector3.UP, yaw), world.ground_point(pos.x, pos.z)),
 				{"piece": "hut", "built": true}, "camp_%s_shelter%d" % [f, i])
-		var extra := "drying_rack" if f == &"hunters" else "storage"
+		var extra := "storage"
 		var ep := center + Vector3(-3.5, 0, 2.5)
 		world.spawn_structure(&"piece", Transform3D(Basis(Vector3.UP, 0.4), world.ground_point(ep.x, ep.z)),
 			{"piece": extra, "built": true}, "camp_%s_%s" % [f, extra])

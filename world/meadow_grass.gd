@@ -31,6 +31,7 @@ func build(w: ForestWorld, heights: PackedFloat32Array, forest_mask: Image, macr
 	_material = ShaderMaterial.new()
 	_material.shader = preload("res://world/shaders/grass_cards.gdshader")
 	_material.set_shader_parameter("atlas", preload("res://assets/textures/vegetation/T_GrassCards_D.png"))
+	_material.set_shader_parameter("atlas_jungle", preload("res://assets/textures/vegetation/T_JungleCards_D.png"))
 	_material.set_shader_parameter("height_tex", ImageTexture.create_from_image(img))
 	var dry := _ground_cover(w)
 	_material.set_shader_parameter("grass_mask", ImageTexture.create_from_image(_grass_mask(heights, forest_mask, 1.15, false, dry)))

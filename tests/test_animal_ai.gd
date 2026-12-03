@@ -508,6 +508,34 @@ func test_beast_fight_styles() -> void:
 	await _teardown(s)
 
 
+func test_scent_makes_prey_look_up_and_hunters_circle() -> void:
+	var s: GameSession = await _boot()
+	var w := s.world
+	w.weather.wind_dir = Vector2(-1, 0)  # blows toward -X: a wolf standing east of a deer is upwind of it
+	var deer := w.wildlife.spawn(&"deer", s.player.global_position + Vector3(0, 0, -80))
+	var wolf := w.wildlife.spawn(&"wolf", deer.global_position + Vector3(30, 0, 0))
+	await tree.physics_frame
+	deer.set_physics_process(false)
+	wolf.set_physics_process(false)
+	deer._set_state(Animal.State.GRAZE)
+	check(deer.smells(wolf.global_position), "the deer is downwind of the wolf")
+	deer.brain.think(0.2)
+	eq(deer.state, Animal.State.ALERT, "a scent it cannot place lifts its head")
+	check(deer.threat == wolf, "it turns toward the animal it smells")
+	wolf.threat = deer
+	wolf._set_state(Animal.State.STALK)
+	var want: Dictionary = wolf.locomotion.desired()
+	var at_deer := deer.global_position - wolf.global_position
+	at_deer.y = 0.0
+	var heading: Vector3 = want.dir
+	check(heading.normalized().dot(at_deer.normalized()) < 0.45, "upwind, the wolf circles instead of walking straight in")
+	w.weather.wind_dir = Vector2(1, 0)  # now the wolf is downwind: the deer cannot smell it
+	check(not deer.smells(wolf.global_position), "downwind, the scent is gone")
+	want = wolf.locomotion.desired()
+	check(want.dir.normalized().dot(at_deer.normalized()) > 0.9, "downwind, it closes")
+	await _teardown(s)
+
+
 func test_shoved_person_is_not_launched() -> void:
 	var s: GameSession = await _boot()
 	var n: HumanNPC = s.world.camps.npcs.values()[0]

@@ -15,28 +15,31 @@ func _ready() -> void:
 	add_to_group("time_sim")
 
 
-func add(species: StringName, kind: String, pos: Vector3, yaw: float) -> void:
+func add(species: StringName, kind: String, pos: Vector3, yaw: float, readable_only := false) -> void:
 	_left = not _left
 	var sc0 := float(ItemDB.get_animal(species).get("track_scale", 1.0)) if ItemDB.animals.has(species) else 1.0
 	var side := Vector3(cos(yaw), 0, -sin(yaw)) * (0.11 if _left else -0.11) * sc0
-	var p := pos + side
-	var d := Decal.new()
-	d.texture_albedo = _texture(kind)
-	d.size = Vector3(0.16, 0.5, 0.2) if kind == "hoof" else Vector3(0.14, 0.5, 0.16)
-	var sc := float(ItemDB.get_animal(species).get("track_scale", 1.0)) if ItemDB.animals.has(species) else 1.0
-	d.size *= Vector3(sc, 1.0, sc)
-	d.modulate = Color(0.16, 0.12, 0.09, 0.85)
-	d.distance_fade_enabled = true
-	d.distance_fade_begin = 22.0
-	d.distance_fade_length = 8.0
-	d.cull_mask = 1
-	add_child(d)
-	d.global_position = p + Vector3.UP * 0.15
-	d.rotation.y = yaw
+	var p := pos if readable_only else pos + side
+	var d: Decal
+	if not readable_only:
+		d = Decal.new()
+		d.texture_albedo = _texture(kind)
+		d.size = Vector3(0.16, 0.5, 0.2) if kind == "hoof" else Vector3(0.14, 0.5, 0.16)
+		var sc := float(ItemDB.get_animal(species).get("track_scale", 1.0)) if ItemDB.animals.has(species) else 1.0
+		d.size *= Vector3(sc, 1.0, sc)
+		d.modulate = Color(0.16, 0.12, 0.09, 0.85)
+		d.distance_fade_enabled = true
+		d.distance_fade_begin = 22.0
+		d.distance_fade_length = 8.0
+		d.cull_mask = 1
+		add_child(d)
+		d.global_position = p + Vector3.UP * 0.15
+		d.rotation.y = yaw
 	_tracks.append({"species": species, "pos": p, "yaw": yaw, "born": _time, "decal": d})
 	while _tracks.size() > MAX:
 		var old: Dictionary = _tracks.pop_front()
-		(old.decal as Node).queue_free()
+		if old.decal:
+			(old.decal as Node).queue_free()
 
 
 var _fade_acc := 0.0
@@ -58,10 +61,12 @@ func simulate(seconds: float) -> void:
 		var t: Dictionary = _tracks[i]
 		var age := _time - float(t.born)
 		if age > LIFETIME:
-			(t.decal as Node).queue_free()
+			if t.decal:
+				(t.decal as Node).queue_free()
 			_tracks.remove_at(i)
 			continue
-		(t.decal as Decal).modulate.a = 0.85 * (1.0 - age / LIFETIME)
+		if t.decal:
+			(t.decal as Decal).modulate.a = 0.85 * (1.0 - age / LIFETIME)
 		i += 1
 
 

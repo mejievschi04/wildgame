@@ -1,11 +1,11 @@
 class_name TribeGroup
 extends RefCounted
 ## The people of one camp or base, working together: where they sleep, cook and store food, what the camp
-## has gathered, who goes hunting today, and how fighters share a target (attack slots around it, one or two
-## at a time, the rest circle and feint). Members are HumanNPC; the group never moves anyone itself.
+## has gathered, who goes hunting today, and how fighters share a target (attack slots around it, one
+## in your face at a time, the rest a spear-length back). Members are HumanNPC; the group never moves anyone itself.
 
-const MAX_ATTACKERS := 2
-const SLOT_RADIUS := 3.0
+const MAX_ATTACKERS := 1
+const SLOT_RADIUS := 4.4
 
 var id := ""
 var faction: StringName

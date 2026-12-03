@@ -327,6 +327,21 @@ func _play_pitched(name: StringName, pos: Vector3, volume_db: float, pitch: floa
 	p.play()
 
 
+func play_snow_contact(index: int, pos: Vector3, volume: float, pitch: float) -> void:
+	var samples: Array = _variants.get(&"step_snow", [])
+	if samples.is_empty():
+		return
+	var p := _pool3d[_next3d]
+	_next3d = (_next3d + 1) % POOL_3D
+	p.stream = samples[mini(index,samples.size()-1)]
+	p.global_position = pos
+	p.volume_db = volume
+	p.max_distance = 35
+	p.unit_size = 4
+	p.pitch_scale = pitch * randf_range(0.96,1.04)
+	p.play()
+
+
 func ui_click() -> void:
 	play(&"ui_click", null, -6.0, 0.03)
 

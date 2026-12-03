@@ -121,7 +121,7 @@ func _underwater(delta: float) -> void:
 	if cam and world.creek_level_at(cam.global_position.x, cam.global_position.z, true) > -1000.0:
 		murk = 0.75
 	env.fog_density = lerpf(env.fog_density, lerpf(0.02, 0.09, murk), _under)
-	env.fog_light_color = env.fog_light_color.lerp(Color(0.05, 0.16, 0.14).lerp(Color(0.08, 0.09, 0.04), murk - 0.45), _under)
+	env.fog_light_color = env.fog_light_color.lerp(Color(0.04, 0.12, 0.16).lerp(Color(0.07, 0.09, 0.05), murk - 0.45), _under)
 	env.fog_aerial_perspective = lerpf(env.fog_aerial_perspective, 0.15, _under)
 
 
@@ -147,4 +147,4 @@ func _bed_audio() -> void:
 
 
 func water_quality() -> float:
-	return float(RenderingServer.global_shader_parameter_get(&"water_quality"))
+	return float(Settings.get_value("video", "water"))

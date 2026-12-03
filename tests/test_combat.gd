@@ -19,8 +19,12 @@ func _teardown(s: GameSession) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
-func _npc(s: GameSession, f: String, i: int) -> HumanNPC:
-	return s.world.camps.npcs["npc_%s_%d" % [f, i]]
+func _npc(s: GameSession, _f: String, i: int) -> HumanNPC:
+	if not s.world.camps.npcs.has("npc_base_kharum_0"):
+		var c := Camps.site(Camps.REGIONAL_BASES["kharum"])
+		s.player.global_position = s.world.ground_point(c.x, c.y) + Vector3(120.0, 1.0, 0.0)
+		s.world.camps._spawn_regional_guards("kharum", c, int(Camps.REGIONAL_BASES["kharum"].level))
+	return s.world.camps.npcs["npc_base_kharum_%d" % i]
 
 
 func _bone_pos(n: HumanNPC, bone: String) -> Vector3:
@@ -38,7 +42,7 @@ func _axe() -> ItemData:
 
 func test_hit_regions() -> void:
 	var s: GameSession = await _boot()
-	var n := _npc(s, "gatherers", 0)
+	var n := _npc(s, "kharum", 0)
 	await tree.physics_frame
 	eq(BodyRegions.region_at(n._skel, _bone_pos(n, "head") + Vector3.UP * 0.08), &"head", "head")
 	eq(BodyRegions.region_at(n._skel, _mid(n, "spine_02", "spine_03")), &"torso", "torso")
@@ -49,7 +53,7 @@ func test_hit_regions() -> void:
 
 func test_headshot_multiplier_and_decapitation() -> void:
 	var s: GameSession = await _boot()
-	var n := _npc(s, "hunters", 0)
+	var n := _npc(s, "kharum", 0)
 	await tree.physics_frame
 	var hp := n.health
 	n.take_damage(10.0, null, _bone_pos(n, "head") + Vector3.UP * 0.08)
@@ -67,12 +71,12 @@ func test_headshot_multiplier_and_decapitation() -> void:
 
 func test_axe_severs_arm_spear_does_not() -> void:
 	var s: GameSession = await _boot()
-	var n := _npc(s, "clan", 0)
+	var n := _npc(s, "kharum", 0)
 	await tree.physics_frame
 	var arm := _mid(n, "lowerarm_r", "hand_r")
 	n.take_damage(60.0, s.player, arm, ItemDB.get_item(&"spear"))
 	check(not (&"arm_r" in n.severed), "a spear pierces, it does not cut limbs off")
-	var m := _npc(s, "clan", 1)
+	var m := _npc(s, "kharum", 1)
 	arm = _mid(m, "lowerarm_r", "hand_r")
 	m.take_damage(30.0, s.player, arm, _axe())
 	m.take_damage(30.0, s.player, arm, _axe())
@@ -89,7 +93,7 @@ func test_axe_severs_arm_spear_does_not() -> void:
 func test_gore_toggle_disables_dismemberment() -> void:
 	var s: GameSession = await _boot()
 	Settings.set_value("gameplay", "gore", false, false)
-	var n := _npc(s, "hunters", 1)
+	var n := _npc(s, "kharum", 1)
 	await tree.physics_frame
 	var leg := _mid(n, "calf_l", "foot_l")
 	for i in 4:
@@ -100,7 +104,7 @@ func test_gore_toggle_disables_dismemberment() -> void:
 
 func test_corpse_can_be_dismembered() -> void:
 	var s: GameSession = await _boot()
-	var n := _npc(s, "gatherers", 1)
+	var n := _npc(s, "kharum", 1)
 	await tree.physics_frame
 	n.take_damage(1000.0, s.player)
 	check(n.is_dead() and n.is_in_group("corpse"), "dead")
@@ -113,7 +117,7 @@ func test_corpse_can_be_dismembered() -> void:
 
 func test_death_goes_limp_and_settles() -> void:
 	var s: GameSession = await _boot()
-	var n := _npc(s, "hunters", 1)
+	var n := _npc(s, "kharum", 1)
 	await tree.physics_frame
 	var start := n.global_position
 	n.take_damage(1000.0, s.player, _mid(n, "spine_02", "spine_03"))
@@ -141,7 +145,7 @@ func test_death_goes_limp_and_settles() -> void:
 func test_block_parry_and_npc_guard() -> void:
 	var s: GameSession = await _boot()
 	var p := s.player
-	var n := _npc(s, "clan", 2)
+	var n := _npc(s, "kharum", 2)
 	var front := p.global_position - p.global_transform.basis.z * 1.5
 	p._set_blocking(true)
 	p._block_started = Time.get_ticks_msec() / 1000.0
@@ -156,7 +160,7 @@ func test_block_parry_and_npc_guard() -> void:
 	p.take_hit(20.0, &"human", 0.0, front, n)
 	near(hp - p.stats.health, 25.0, 0.01, "unblocked takes full")
 	await tree.physics_frame
-	var g := _npc(s, "hunters", 2)
+	var g := _npc(s, "kharum", 4)
 	g.look_at(p.global_position)
 	g.rotation.y += PI
 	g._guard_t = 1.0
@@ -169,7 +173,7 @@ func test_block_parry_and_npc_guard() -> void:
 func test_npc_dodges_out_of_reach() -> void:
 	var s: GameSession = await _boot()
 	var p := s.player
-	var n := _npc(s, "hunters", 1)
+	var n := _npc(s, "kharum", 1)
 	var at := p.global_position - p.global_transform.basis.z * 2.0
 	n.global_position = s.world.ground_point(at.x, at.z) + Vector3.UP * 0.1
 	n.armed = true
@@ -189,7 +193,7 @@ func test_npc_dodges_out_of_reach() -> void:
 
 func test_leg_wound_limp_and_blood_trail() -> void:
 	var s: GameSession = await _boot()
-	var n := _npc(s, "clan", 3)
+	var n := _npc(s, "kharum", 3)
 	await tree.physics_frame
 	n.take_damage(40.0, s.player, _mid(n, "calf_l", "foot_l"), ItemDB.get_item(&"flint_knife"))
 	check(n._limp < 1.0, "wounded leg → limp")

@@ -286,3 +286,34 @@ func test_wolf_fall_pauses_animation_and_resumes_recovery() -> void:
 	wolf.queue_free()
 	await tree.process_frame
 	world.free()
+
+
+func test_heavy_fall_keeps_the_hide_in_shape() -> void:
+	var world := FlatTestWorld.new()
+	var bear := Animal.new()
+	bear.setup(&"bear", world, Vector3(0, 2, 0), 81)
+	tree.root.add_child(bear)
+	bear.set_physics_process(false)
+	await tree.physics_frame
+	bear.knock_down(1.5)
+	check(bear._ragdoll != null and bear._ragdoll.length_modifier != null, "a bear's fall keeps every bone at its length")
+	bear.queue_free()
+	var bison := Animal.new()
+	bison.setup(&"bison", world, Vector3(4, 2, 0), 82)
+	tree.root.add_child(bison)
+	bison.set_physics_process(false)
+	await tree.physics_frame
+	var sk := bison._skeleton()
+	var spine := sk.find_bone("Bone_Spine003_053")
+	var belly := sk.find_bone("Bone_Jiggle_Belly_034")
+	var spine_at := sk.get_bone_pose_position(spine)
+	var belly_rot := sk.get_bone_pose_rotation(belly)
+	bison.knock_down(2.0)
+	check(bison._ragdoll == null, "a bison falls on its clip")
+	for i in 25:
+		await tree.physics_frame
+	check(sk.get_bone_pose_position(spine).distance_to(spine_at) < 0.02, "the spine stays put instead of sliding apart")
+	check(belly_rot.angle_to(sk.get_bone_pose_rotation(belly)) < 0.05, "the belly does not whip into jelly")
+	bison.queue_free()
+	await tree.process_frame
+	world.free()

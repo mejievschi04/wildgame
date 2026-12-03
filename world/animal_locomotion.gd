@@ -45,6 +45,13 @@ func desired() -> Dictionary:
 			away = away.normalized() if away.length() > 0.01 else -a.global_transform.basis.z
 			dir = away if a._flee_dir == Vector3.ZERO else a._flee_dir * 0.6 + away * 0.4
 			dir += separation() * 0.8
+			if a.is_prey():
+				var lead := a.leader()
+				if lead != a:
+					var back := lead.global_position - a.global_position
+					back.y = 0.0
+					if back.length() > 16.0:
+						dir = dir.normalized() * 0.75 + back / back.length() * 0.25
 			# it can't sprint for long: as its stamina runs down it slows (a deer is spent in a dozen seconds,
 			# a wolf lasts twice as long; a wounded animal tires faster — AnimalStamina)
 			speed = run * a.stamina.speed_factor() * a.wound_factor() * a.mind.stamina()
@@ -70,10 +77,10 @@ func desired() -> Dictionary:
 				speed = 0.0 if dc < float(a.def.get("length", 1.2)) * 0.6 + 1.0 else (walk * 2.0 if dc > 20.0 else walk)
 		Animal.State.STALK:
 			if a.threat and is_instance_valid(a.threat):
-				dir = a.threat.global_position - a.global_position
-				# pack mates spread out to come at it from the sides
+				dir = _stalk_line(a.threat)
+				# pack mates spread out to come at it from the sides, once their scent is not blowing onto it
 				var lead := a.leader()
-				if lead != a:
+				if lead != a and not a.gives_scent_to(a.threat):
 					dir = dir.rotated(Vector3.UP, 0.5 * a._orbit)
 				speed = walk * 0.8
 		Animal.State.THREAT:
@@ -132,6 +139,8 @@ func desired() -> Dictionary:
 					else:
 						dir = flat3.cross(Vector3.UP) * a._orbit + flat3 * clampf((d - ring3) * 0.4, -0.5, 0.5)
 						speed = walk * 0.75
+				if a._open_t > 0.0:
+					speed = 0.0  # the lunge missed: it stays where it landed, open for one blow
 		Animal.State.HUNT_PREY:
 			if a.threat and is_instance_valid(a.threat):
 				dir = a.threat.global_position - a.global_position
@@ -186,7 +195,9 @@ func desired() -> Dictionary:
 					var part2 := AnimalAnatomy.target_point(a.threat, String(a._attack.get("target", "")))
 					dir = (part2 if part2 != Vector3.INF else a.near_spot(a.threat)) + tv * lead - a.global_position
 					speed = clampf(tv.length() + a.nose_gap(a.threat) * 3.0, 0.0, run * 1.2)
-	if a._backstep_t > 0.0 and a.state in [Animal.State.CHASE, Animal.State.ATTACK] and a.threat and is_instance_valid(a.threat):
+	if a._open_t > 0.0 and a.state in [Animal.State.CHASE, Animal.State.ATTACK]:
+		speed = 0.0  # the lunge missed: it stays where it landed, open for one blow
+	elif a._backstep_t > 0.0 and a.state in [Animal.State.CHASE, Animal.State.ATTACK] and a.threat and is_instance_valid(a.threat):
 		dir = a.threat.global_position - a.global_position
 		speed = -float(a.def.walk) * 1.8
 	if a._limp_t > 0.0 and speed > 0.0:
@@ -270,6 +281,22 @@ func move(delta: float) -> void:
 		else:
 			a._stuck_t = 0.0
 	a._last_pos = a.global_position
+
+
+## While its scent still blows onto the prey, it crabs across the wind instead of walking straight up it.
+## Straight on, the prey smells it coming. From the side, the wind takes the scent away and then it closes.
+func _stalk_line(prey: Node3D) -> Vector3:
+	var to := prey.global_position - a.global_position
+	to.y = 0.0
+	if not a.gives_scent_to(prey) or a.world == null or a.world.weather == null:
+		return to
+	var wind := a.world.weather.wind_dir
+	if wind.length() < 0.01:
+		return to
+	var side := Vector3(-wind.y, 0.0, wind.x).normalized()
+	if to.dot(side) < 0.0:
+		side = -side
+	return side * 10.0 + to * 0.08
 
 
 ## Steers around obstacles, water and the map edge using a few probes.

@@ -389,6 +389,10 @@ func update(delta: float) -> void:
 				if (-a.global_transform.basis.z).dot(dir) > arc and p.has_method("take_hit"):
 					a.tally.landed += 1
 					p.take_hit(damage, a.species, float(a._attack.get("bleed", a.def.get("bleed_chance", 0.0))), a.global_position, a)
+				else:
+					_left_open()  # swung and missed: it stays in front of you
+			elif p and a.threat == p:
+				_left_open()
 			elif (a.threat is HumanNPC or a.threat is Animal) and is_instance_valid(a.threat):
 				# the blow is live for a moment: it lands if the teeth, a paw or the horns pass through the body while
 				# the clip carries them on (a bear's swat comes down onto a wolf after the paw's highest point)
@@ -400,6 +404,14 @@ func update(delta: float) -> void:
 					a._backstep_in = maxf(a._backstep_in, Animal.STRIKE_WINDOW + 0.02)
 	if a._live_t > 0.0:
 		_live_blow(delta)
+
+
+## A committed blow that missed the player: it stays planted in front of them, long enough for one overhead.
+func _left_open() -> void:
+	a._attack_cd = maxf(a._attack_cd, 1.55)
+	a._open_t = 1.35
+	a._backstep_in = 0.0
+	a._backstep_t = 0.0
 
 
 ## Its blow cannot land now: the foe is behind it, or further than the strike carries even with what is left of
@@ -437,6 +449,8 @@ func _live_blow(delta: float) -> void:
 			Sfx.play_animal(a.species, &"bite", mouth)
 			main.take_hit(a._live_dmg, a.species, float(a._attack.get("bleed", a.def.get("bleed_chance", 0.0))), a.global_position, a)
 			a._live_t = 0.0
+		elif last:
+			_left_open()  # the jaws closed on air
 		return
 	if not main in a._live_hit and strike_body(main, a._live_dmg, 0.0, 0.0, last):
 		a._live_hit.append(main)

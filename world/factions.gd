@@ -66,8 +66,6 @@ func meet(faction: StringName) -> void:
 	discovered.emit(faction)
 	if world:
 		world.add_journal(str(def_of(faction).get("journal", "")))
-		if known.has(&"hunters") and known.has(&"clan") and known.has(&"gatherers"):
-			world.add_journal("JOURNAL_ACT2")
 
 
 ## A visible open-palm gesture: small trust gain per faction, rate-limited.

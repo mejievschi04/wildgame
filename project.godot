@@ -64,6 +64,11 @@ anti_aliasing/quality/use_taa=true
 
 [shader_globals]
 
+snow_loading={
+"type": "float",
+"value": 0.0
+}
+
 biome_a={
 "type": "sampler2D",
 "value": "res://assets/terrain/world_layout/biome_a.png"
@@ -103,6 +108,22 @@ rain_amount={
 water_quality={
 "type": "float",
 "value": 2.0
+}
+water_zenith={
+"type": "vec3",
+"value": Vector3(0.1, 0.28, 0.66)
+}
+water_horizon={
+"type": "vec3",
+"value": Vector3(0.5, 0.7, 0.93)
+}
+water_glint={
+"type": "vec3",
+"value": Vector3(1, 0.97, 0.9)
+}
+water_moon_dir={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
 }
 ripple_0={
 "type": "vec4",

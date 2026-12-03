@@ -11,7 +11,7 @@ var _flies: GPUParticles3D
 
 func _ready() -> void:
 	_pollen = _make(220, 9.0, Vector3(14, 4, 14), 0.022, Color(1.0, 0.95, 0.82, 0.55), false)
-	_flies = _make(70, 5.0, Vector3(16, 1.2, 16), 0.035, Color(2.6, 3.0, 0.9, 1.0), true)
+	_flies = _make(36, 6.0, Vector3(18, 1.4, 18), 0.032, Color(2.2, 2.6, 0.85, 1.0), true)
 
 
 func _make(amount: int, life: float, box: Vector3, size: float, color: Color, blink: bool) -> GPUParticles3D:
@@ -87,9 +87,11 @@ func _process(_delta: float) -> void:
 	var clear := clampf(1.0 - wet * 3.0 - fog * 60.0, 0.0, 1.0)
 	var day := smoothstep(-0.05, 0.25, dn.sun_elevation())
 	var h := dn.time_hours
-	var dusk := clampf(1.0 - absf(h - 21.5) / 2.0, 0.0, 1.0)
+	# From dusk through the small hours, gone by dawn. Sparse: a meadow, not a swarm.
+	var since_dusk := fposmod(h - 20.0, 24.0)
+	var flies := smoothstep(0.0, 1.0, since_dusk) * (1.0 - smoothstep(6.5, 8.5, since_dusk))
 	_pollen.amount_ratio = day * clear
 	_pollen.emitting = _pollen.amount_ratio > 0.02
-	_flies.amount_ratio = dusk * clear * (1.0 - day)
+	_flies.amount_ratio = flies * clear * (1.0 - day)
 	_flies.emitting = _flies.amount_ratio > 0.02
 	_flies.position = Vector3(0, -1.0, 0)  # low over the grass

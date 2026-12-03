@@ -34,10 +34,12 @@ var _log_shape: CollisionShape3D
 var _creak_t := 0.0
 var _bounced := false
 var _fall_rush_played := false
+var _player_struck := false
 var _wobble := 0.0
 var _wobble_t := 0.0
 var _trunk_r := 0.3  # real bark radius at the cut height (from the model, see _trunk_at)
 var _trunk_c := Vector2.ZERO  # trunk centre (x, z) at the cut height, node space
+var _trunk_bias := Vector2.ZERO  # model-space slide that puts the trunk at chop height on the node axis
 var _holder: Node3D
 var _stump_post: MeshInstance3D
 var _stump_top: MeshInstance3D
@@ -96,6 +98,7 @@ func _build(s: float) -> void:
 	_tree.scale = Vector3.ONE * _size
 	_tree.position.y = -SINK  # root flare into the ground so the base never floats on a slope
 	holder.add_child(_tree)
+	_align_trunk()
 	height = maxf(AssetLib.aabb(_tree).size.y * _size, 6.0)
 	_add_lod()
 	# Stump = scanned root flare + a bark post up to the cut + fresh-wood cut face.
@@ -139,9 +142,9 @@ func _apply_cut_height() -> void:
 
 ## Trunk at height y (node space): Vector3(centre x, centre z, bark radius), measured from the tree model's
 ## bark rings and interpolated, so the notch, chips and collision sit on the real bark of this exact tree.
-func _trunk_at(y: float) -> Vector3:
+## Model-space centre and radius of the stem at unscaled height `uy`: [cx, cz, r].
+func _ring(uy: float) -> Array:
 	var prof := _trunk_profile()
-	var uy := (y + SINK) / _size
 	var a: Array = prof[0]
 	var b: Array = prof[prof.size() - 1]
 	for i in prof.size() - 1:
@@ -150,9 +153,22 @@ func _trunk_at(y: float) -> Vector3:
 			b = prof[i + 1]
 			break
 	var k := clampf((uy - float(a[0])) / maxf(float(b[0]) - float(a[0]), 0.001), 0.0, 1.0)
-	var c := Vector3(lerpf(a[1], b[1], k), 0.0, lerpf(a[2], b[2], k)) * _size
+	return [lerpf(a[1], b[1], k), lerpf(a[2], b[2], k), lerpf(a[3], b[3], k)]
+
+
+## Slide the model so the stem at chop height grows out of the node, not off to one side of it.
+func _align_trunk() -> void:
+	var ring: Array = _ring((DEFAULT_CUT + SINK) / _size)
+	_trunk_bias = Vector2(ring[0], ring[1])
+	_tree.position.x -= _trunk_bias.x * _size
+	_tree.position.z -= _trunk_bias.y * _size
+
+
+func _trunk_at(y: float) -> Vector3:
+	var ring: Array = _ring((y + SINK) / _size)
+	var c := Vector3(ring[0] - _trunk_bias.x, 0.0, ring[1] - _trunk_bias.y) * _size
 	c = Basis(Vector3.UP, _visual.rotation.y) * c
-	return Vector3(c.x, c.z, lerpf(a[3], b[3], k) * _size)
+	return Vector3(c.x, c.z, ring[2] * _size)
 
 
 ## [sides, phase] of the model trunk's facets at height y (from the nearest measured ring below).
@@ -511,7 +527,9 @@ func _minus_notch(above: Array, depth: float) -> Array:
 	var top := _mesh_plane(Vector3.UP, c + Vector3.UP * (depth * NOTCH_SLOPE + 0.01))
 	keep = _concat(keep, _clip_arrays(gone, top, true))
 	var low := _clip_arrays(gone, top, false)
-	return _concat(keep, _clip_arrays(low, _mesh_plane(tw, c + tw * (_trunk_r / 0.96 * 1.12)), true))
+	# The facing bark is the furthest point along the blow, so a plane there used to put the trunk's own
+	# surface back into the notch. Only wood clearly off the stem (a branch) stays.
+	return _concat(keep, _off_stem(low))
 
 
 ## The bark surface (arrays) plus the model's other surfaces (the crown), with the model's own materials.
@@ -719,6 +737,21 @@ static func _concat(a: Array, b: Array) -> Array:
 	return out
 
 
+## Triangles of `arrays` (mesh space, unindexed) whose centre sits well clear of the stem. Bark in the notch
+## is on the stem and is dropped; a branch crossing the wedge is kept.
+func _off_stem(arrays: Array) -> Array:
+	var pos: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX] if arrays.size() > Mesh.ARRAY_VERTEX else PackedVector3Array()
+	if pos.is_empty():
+		return arrays
+	var keep := PackedInt32Array()
+	for f in range(0, pos.size() - 2, 3):
+		var c := (_mesh_xf * pos[f] + _mesh_xf * pos[f + 1] + _mesh_xf * pos[f + 2]) / 3.0
+		var t := _trunk_at(c.y)
+		if Vector2(c.x - t.x, c.z - t.y).length() > t.z * 1.55:
+			keep.append(f)
+	return _take_tris(arrays, keep)
+
+
 ## Branch geometry (triangles well away from the trunk axis) dropped, so the felled trunk is a clean log; with
 ## `invert`, only those branch triangles (what is lopped off). Unindexed arrays in, unindexed arrays out.
 static func _strip_branches(arrays: Array, prof: Array, invert := false) -> Array:
@@ -734,6 +767,10 @@ static func _strip_branches(arrays: Array, prof: Array, invert := false) -> Arra
 		var lim := maxf(float(ring[3]), 0.08) * 1.45
 		if (Vector2(c.x - float(ring[1]), c.z - float(ring[2])).length() <= lim) != invert:
 			keep.append(f)
+	return _take_tris(arrays, keep)
+
+
+static func _take_tris(arrays: Array, keep: PackedInt32Array) -> Array:
 	var out := []
 	out.resize(Mesh.ARRAY_MAX)
 	for k in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV]:
@@ -1178,17 +1215,27 @@ func _crown_collapse() -> void:
 	_bark_mi.get_parent().add_child(ghost)
 	ghost.transform = _bark_mi.transform
 	var tw := ghost.create_tween()
-	tw.set_parallel(true)
+	var fading := false
 	for si in mats.size():
 		var mat := mats[si].duplicate() as Material if mats[si] else null
+		var prop: PropertyTweener = null
 		if mat is ShaderMaterial:
 			ghost.set_surface_override_material(si, mat)
-			tw.tween_property(mat, "shader_parameter/alpha_cut", 1.05, CROWN_FADE).set_ease(Tween.EASE_IN)
+			prop = tw.tween_property(mat, "shader_parameter/alpha_cut", 1.05, CROWN_FADE)
 		elif mat is BaseMaterial3D:
 			(mat as BaseMaterial3D).transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_HASH
 			ghost.set_surface_override_material(si, mat)
-			tw.tween_property(mat, "albedo_color:a", 0.0, CROWN_FADE).set_ease(Tween.EASE_IN)
-	tw.chain().tween_callback(ghost.queue_free)
+			prop = tw.tween_property(mat, "albedo_color:a", 0.0, CROWN_FADE)
+		if prop == null:
+			continue
+		prop.set_ease(Tween.EASE_IN)
+		if not fading:
+			tw.set_parallel(true)  # the first fade has to exist before the others can run with it
+			fading = true
+	if fading:
+		tw.chain().tween_callback(ghost.queue_free)
+	else:
+		ghost.queue_free()
 	# Leaves burst off the whole length of the crown, not only its middle.
 	var b := Basis(_axis(), final_angle)
 	for k: float in [0.45, 0.7, 0.92]:
@@ -1308,6 +1355,7 @@ func _start_fall() -> void:
 	_creak_t = CREAK_TIME
 	fall_angle = 0.0
 	fall_vel = 0.0
+	_player_struck = false
 	_bounced = false
 	_fall_rush_played = false
 	final_angle = _landing_angle()
@@ -1353,6 +1401,7 @@ func _physics_process(delta: float) -> void:
 			var crown := global_position + Vector3.UP * cut_h + Basis(_axis(), fall_angle) * Vector3.UP * length * 0.7
 			Sfx.play(&"tree_rush", crown, 1.0, 0.0)
 	fall_vel += alpha * delta
+	var prev := fall_angle
 	fall_angle += fall_vel * delta
 	if fall_angle >= final_angle:
 		fall_angle = final_angle
@@ -1363,6 +1412,7 @@ func _physics_process(delta: float) -> void:
 		elif absf(fall_vel) < 0.05 or fall_vel > 0.0:
 			complete_fall()
 			return
+	_strike_along(prev, fall_angle)
 	_pivot.basis = Basis(_axis(), fall_angle)
 
 
@@ -1380,10 +1430,7 @@ func _impact() -> void:
 		var d := p.global_position.distance_to(base.lerp(tip, 0.5))
 		if d < 30.0 and p.has_method("shake"):
 			p.shake(clampf(1.0 - d / 30.0, 0.15, 0.8))
-		# Anyone standing under the trunk gets hit.
-		var seg := _segment_distance(Vector2(p.global_position.x, p.global_position.z), Vector2(base.x, base.z), Vector2(tip.x, tip.z))
-		if seg < 1.3 and p.has_method("take_hit"):
-			p.take_hit(FALL_DAMAGE, &"tree", 0.3, base)
+	_strike_along(final_angle, final_angle)
 
 
 ## Twigs the crown snaps off when it hits the ground: TWIGS_MIN..TWIGS_MAX sticks thrown out of the crown, falling
@@ -1411,10 +1458,92 @@ func _shed_twigs(base: Vector3, tip: Vector3) -> void:
 		twig.angular_velocity = Vector3(randf_range(-8, 8), randf_range(-8, 8), randf_range(-8, 8))
 
 
-static func _segment_distance(p: Vector2, a: Vector2, b: Vector2) -> float:
-	var ab := b - a
-	var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
-	return p.distance_to(a + ab * t)
+## The trunk between two angles of the fall. One hit per fall: the body has to meet the wood in 3D,
+## so someone standing on the ground under it is hit and someone high above the same spot is not.
+func _strike_along(a0: float, a1: float) -> void:
+	if _player_struck:
+		return
+	var world := _world()
+	if world == null or world.player == null:
+		return
+	var p := world.player as Node3D
+	if not p.has_method("take_hit"):
+		return
+	var steps := 1 if is_equal_approx(a0, a1) else 4
+	for i in steps:
+		var a := lerpf(a0, a1, float(i + 1) / float(steps))
+		if not _trunk_reaches(p, a):
+			continue
+		_player_struck = true
+		var ends := _trunk_ends(a)
+		p.take_hit(FALL_DAMAGE, &"tree", 0.3, ends[0])
+		return
+
+
+func _trunk_ends(angle: float) -> Array:
+	var base := global_position + Vector3.UP * cut_h
+	var tip := base + Basis(_axis(), angle) * Vector3(0, height - cut_h, 0)
+	return [base, tip]
+
+
+func _trunk_reaches(body: Node3D, angle: float) -> bool:
+	var ends: Array = _trunk_ends(angle)
+	var feet := body.global_position
+	var reach := _trunk_r + 0.4
+	return _seg_seg(ends[0], ends[1], feet, feet + Vector3.UP * 1.75) <= reach
+
+
+static func _seg_seg(a0: Vector3, a1: Vector3, b0: Vector3, b1: Vector3) -> float:
+	var u := a1 - a0
+	var v := b1 - b0
+	var w0 := a0 - b0
+	var a := u.dot(u)
+	var b := u.dot(v)
+	var c := v.dot(v)
+	var d := u.dot(w0)
+	var e := v.dot(w0)
+	var denom := a * c - b * b
+	var sN: float
+	var sD := denom
+	var tN: float
+	var tD := denom
+	if denom < 1e-6:
+		sN = 0.0
+		sD = 1.0
+		tN = e
+		tD = c
+	else:
+		sN = b * e - c * d
+		tN = a * e - b * d
+		if sN < 0.0:
+			sN = 0.0
+			tN = e
+			tD = c
+		elif sN > sD:
+			sN = sD
+			tN = e + b
+			tD = c
+	if tN < 0.0:
+		tN = 0.0
+		if -d < 0.0:
+			sN = 0.0
+		elif -d > a:
+			sN = sD
+		else:
+			sN = -d
+			sD = a
+	elif tN > tD:
+		tN = tD
+		if -d + b < 0.0:
+			sN = 0.0
+		elif -d + b > a:
+			sN = sD
+		else:
+			sN = -d + b
+			sD = a
+	var sc := 0.0 if absf(sN) < 1e-6 else sN / sD
+	var tc := 0.0 if absf(tN) < 1e-6 else tN / tD
+	return (w0 + u * sc - v * tc).length()
 
 
 ## Finishes the fall immediately (also used for loading saves and time skips).

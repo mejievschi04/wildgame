@@ -17,6 +17,3 @@ float tundra_at(vec2 p) { return textureLod(biome_b, biome_uv(p), 0.0).r; }
 float sand_at(vec2 p) { return textureLod(biome_b, biome_uv(p), 0.0).g; }
 float swamp_at(vec2 p) { return textureLod(biome_b, biome_uv(p), 0.0).b; }
 float painted_forest_at(vec2 p) { return textureLod(biome_b, biome_uv(p), 0.0).a; }
-
-// No glacier on the C3 world (kept for the shaders that read it).
-float glacier_at(vec2 p) { return 0.0; }

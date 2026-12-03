@@ -10,7 +10,8 @@ extends CharacterBody3D
 ##           a badly hurt raider runs, recovers and comes back to the stalk; at the end they withdraw.
 ##   beasts: armed people fight predators that come close (together, from slots around it, spears thrown
 ##           first), everyone else runs to the fire; big cats and bears are only faced by three or more.
-## Fighting: one or two attack at a time (TribeGroup tokens), the others hold their slot, circle and feint;
+## Fighting: one attacks at a time (TribeGroup tokens), the others hold a spear-length back, circle and feint;
+## the one behind you steps in if you turn your back.
 ## spears are thrown from 6–15 m; a hit during the wind-up interrupts the attack; the group falls back when
 ## half of its fighters are badly hurt. Movement: paths through camp (NpcNav), the head turns before the
 ## body, turning on the spot steps the feet.
@@ -111,9 +112,13 @@ var _torch_light: OmniLight3D
 var region_hp := {&"head": 45.0, &"torso": 999.0, &"arm_l": 35.0, &"arm_r": 35.0, &"leg_l": 45.0, &"leg_r": 45.0}
 var severed: Array[StringName] = []
 var bleeding := 0.0  # health lost per second
+var _bleed_drip := 0.0
 var _skel: Skeleton3D
 var _severed_mod: SeveredBones
 var _stagger_t := 0.0
+var _fall_tw: Tween  # the drop a club leaves him in; killed before the next one so they don't stack
+var _death_dir := Vector3.ZERO  # the killing blow, applied to the pose after the clip stops
+var _death_region: StringName = &"torso"
 var _ragdoll: Ragdoll  # the limp body after death
 var _limp_t := 0.0
 var _flinch: HitFlinch
@@ -275,6 +280,8 @@ func _ready() -> void:
 		_release_t = times[2]
 	var skels := _model.find_children("*", "Skeleton3D", true, false)
 	_skel = skels[0] if not skels.is_empty() else null
+	if world:
+		SnowInteractor3D.attach(self,_skel,world.snow,&"human",_anim)
 	if _skel:
 		_add_look_at()
 		_add_forearm_twist()
@@ -802,13 +809,14 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 		dmg = maxf(dmg, health)
 	health -= dmg
 	region_hp[region] = float(region_hp[region]) - dmg
-	if _flinch and source:
-		_flinch.hit(at - source.global_position, clampf(dmg / 25.0, 0.25, 1.0) * (0.35 if blocked else 1.0), region)
+	if _flinch and source and health > 0.0:
+		var fold := 0.0 if blocked else (0.32 if heavy else 0.0)
+		_flinch.hit(at - source.global_position, clampf(dmg / 18.0, 0.3, 1.0) * (0.35 if blocked else 1.0), region, fold)
 	_wary = minf(_wary + 0.5, 1.5)
-	Gore.burst(world, at, (at - (source.global_position if source else at + Vector3.FORWARD)).normalized(), 18 if heavy else 12)
-	if randf() < 0.35:
-		Gore.decal(world, Vector3(at.x, global_position.y, at.z), 0.4)
-	if heavy:
+	Gore.burst(world, at, (at - (source.global_position if source else at + Vector3.FORWARD)).normalized(), 24 if heavy else 16)
+	if health > 0.0 and not blocked and weapon != null and weapon.has_tag(&"blunt") and heavy:
+		knock_down(1.15, source)  # a club puts a man on the ground; the next clean blow ends him
+	elif health > 0.0 and heavy:
 		stagger(0.6)
 	elif _attack_time >= 0.0 and _attack_time < _commit_t:
 		_cancel_attack()  # a blow during the wind-up spoils the attack
@@ -824,6 +832,7 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 		if is_dead():
 			return
 	if health <= 0.0:
+		_fold_on_death(source, at, weapon, region, heavy)
 		die(by_player)
 		return
 	if state == State.SLEEP:
@@ -870,22 +879,56 @@ func stagger(seconds: float) -> void:
 	_stagger_t = maxf(_stagger_t, seconds)
 	_cancel_attack()
 	if _model:
-		var tw := create_tween()
-		tw.tween_property(_model, "position", Vector3(0, -0.05, -0.15), 0.08)
-		tw.tween_property(_model, "position", Vector3.ZERO, 0.35)
+		if _fall_tw and _fall_tw.is_valid():
+			_fall_tw.kill()
+		_fall_tw = create_tween()
+		_fall_tw.tween_property(_model, "position", Vector3(0, -0.05, -0.15), 0.08)
+		_fall_tw.tween_property(_model, "position", Vector3.ZERO, 0.35)
 
 
-## Borne down by a beast's pounce or slam (Animal fight styles): off its feet for `seconds`, low to the ground.
-func knock_down(seconds: float, _by: Node3D = null) -> void:
+## A club drops him along the blow and leaves him there. He gets back up only after the window.
+func knock_down(seconds: float, by: Node3D = null) -> void:
 	if is_dead():
 		return
 	_stagger_t = maxf(_stagger_t, seconds)
 	_cancel_attack()
-	if _model:
-		var tw := create_tween()
-		tw.tween_property(_model, "position", Vector3(0, -0.45, -0.25), 0.12)
-		tw.tween_interval(maxf(seconds - 0.5, 0.1))
-		tw.tween_property(_model, "position", Vector3.ZERO, 0.4)
+	if _model == null:
+		return
+	if _fall_tw and _fall_tw.is_valid():
+		_fall_tw.kill()
+	var lean := 0.0
+	if by:
+		var side := global_transform.basis.x.dot((by.global_position - global_position).normalized())
+		lean = clampf(-side, -1.0, 1.0) * 0.4
+	_fall_tw = create_tween()
+	_fall_tw.tween_property(_model, "position", Vector3(lean * 0.15, -0.82, -0.12), 0.16)
+	_fall_tw.parallel().tween_property(_model, "rotation", Vector3(-1.25, 0.0, lean), 0.16)
+	_fall_tw.tween_interval(maxf(seconds - 0.4, 0.45))
+	_fall_tw.tween_property(_model, "position", Vector3.ZERO, 0.55)
+	_fall_tw.parallel().tween_property(_model, "rotation", Vector3.ZERO, 0.55)
+
+
+## The killing blow is already in the body when the ragdoll starts: a spear or a knife folds him onto the point,
+## a swing folds him along the arc, and he falls away from the weapon.
+func _fold_on_death(source: Node3D, at: Vector3, weapon: ItemData, region: StringName, heavy: bool) -> void:
+	if source == null:
+		return
+	var travel := at - source.global_position
+	if travel.length() < 0.05:
+		travel = global_position - source.global_position
+	var onto := weapon != null and (weapon.has_tag(&"spear") or weapon.has_tag(&"tool_knife") or weapon.has_tag(&"fish_strike"))
+	# a spear or a knife: he folds onto the point. A swing: he folds along the arc. Written once the clip has stopped.
+	if _model == null or _model.rotation.length() < 0.35:
+		_death_dir = -travel if onto else travel
+		_death_region = region
+	if weapon == null:
+		return
+	var away := global_position - source.global_position
+	away.y = 0.0
+	if away.length() < 0.05:
+		return
+	var speed := 0.5 if onto else (1.25 if heavy else 0.85)
+	_push_v = (_push_v + away.normalized() * speed).limit_length(2.0)
 
 
 ## Thrown up by horns or a trunk: `vy` m/s upward (gravity brings it down; the shove carries it sideways).
@@ -1021,7 +1064,13 @@ func _go_limp() -> void:
 		_anim.active = false
 	for m in _look_mods:
 		m.influence = 0.0
-	if _flinch:
+	if _fall_tw and _fall_tw.is_valid():
+		_fall_tw.kill()  # a drop already under way must not stand the corpse back up
+	if _model and _model.rotation.length() < 0.35:
+		_model.position = Vector3.ZERO
+	if _flinch and _death_dir.length() > 0.05:
+		_flinch.plant(_death_dir, 1.0, _death_region)
+	elif _flinch:
 		_flinch.active = false
 	if armed:
 		_drop_weapon()  # the hand opens: the spear falls (and can be picked up) instead of standing in the air
@@ -1233,8 +1282,15 @@ func _physics_work(delta: float) -> void:
 	_react_t = maxf(_react_t - delta, 0.0)
 	if bleeding > 0.0:
 		health -= bleeding * delta
-		if randf() < delta * 1.5:
-			Gore.decal(world, global_position, 0.25)
+		var stride := Vector2(velocity.x, velocity.z).length()
+		_bleed_drip += delta * (0.5 + stride * 0.16)
+		if _bleed_drip >= 1.0:
+			_bleed_drip = 0.0
+			var flat := Vector3(velocity.x, 0.0, velocity.z)
+			var along := Vector3.ZERO
+			if flat.length() > 1.2:
+				along = flat.normalized() * clampf(flat.length() / 2.2, 1.15, 2.2)
+			Gore.decal(world, global_position, lerpf(0.08, 0.16, clampf(bleeding / 6.0, 0.0, 1.0)), along)
 		if health <= 0.0:
 			die(true)
 			return
@@ -1886,8 +1942,21 @@ func _aim_point(target: Node3D) -> Vector3:
 	return target.global_position + Vector3.UP * 1.15
 
 
+## True when `target` is turned away: this fighter is behind them, close enough to step in.
+func _back_is_open(target: Node3D) -> bool:
+	var to_me := global_position - target.global_position
+	to_me.y = 0.0
+	if to_me.length() < 0.6 or to_me.length() > 3.4:
+		return false
+	var look := -target.global_transform.basis.z
+	look.y = 0.0
+	if look.length() < 0.01:
+		return false
+	return look.normalized().dot(to_me.normalized()) < -0.25
+
+
 ## Picks the attack: a throw from range, a feint against a raised guard, else the thrust (when this
-## fighter holds one of the group's attack tokens).
+## fighter holds one of the group's attack tokens, or your back is open).
 func _start_attack(target: Node3D) -> void:
 	var to_t := target.global_position - global_position
 	var flat := Vector3(to_t.x, 0.0, to_t.z)
@@ -1902,7 +1971,7 @@ func _start_attack(target: Node3D) -> void:
 	if (_speed > WALK * 0.75 or distance < ATTACK_MIN_RANGE or distance > ATTACK_RANGE + 1.0
 			or absf(to_t.y) > 1.15 or facing < 0.90 or not _los(target.global_position + Vector3.UP)):
 		return
-	if group and not group.request_attack(self, target):
+	if group and not _back_is_open(target) and not group.request_attack(self, target):
 		return
 	if target.get("blocking") == true and _anim.has_animation(&"combat/feint") and rng.randf() < 0.6:
 		_begin(&"feint", target)
@@ -2121,7 +2190,9 @@ func _combat_move(target: Node3D) -> Array:
 	if spears > 0 and dist > THROW_MIN and dist < THROW_MAX and _attack_cd <= 0.0:
 		return [to_p, 0.0]  # stop and throw
 	var token := group == null or group.request_attack(self, target)
-	var holding := 3.0 if group else 0.0
+	var holding := 4.4 if group else 0.0
+	if not token and _back_is_open(target):
+		return [to_p, RUN * 0.9]  # your back is open: the one behind you steps in
 	if token and _attack_cd <= 0.1:
 		return [to_p, minf(RUN, maxf(0.0, (dist - 1.65) * 2.6))]
 	if _attack_cd > 0.1 and dist < 3.4 and token:

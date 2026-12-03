@@ -549,6 +549,9 @@ func _nearest_tree(s: GameSession, around: Vector3) -> ResourceNode:
 func test_arrows_stick_in_trees_animals_and_people() -> void:
 	var s: GameSession = await _boot()
 	var p := s.player
+	var camp := Camps.site(Camps.REGIONAL_BASES["kharum"])
+	p.global_position = s.world.ground_point(camp.x, camp.y) + Vector3(120.0, 1.0, 0.0)
+	s.world.camps._spawn_regional_guards("kharum", camp, int(Camps.REGIONAL_BASES["kharum"].level))
 	# a tree: shot at chest height from 8 m
 	var tree_node := _nearest_tree(s, p.global_position)
 	check(tree_node != null, "a tree to shoot at")
@@ -561,8 +564,9 @@ func test_arrows_stick_in_trees_animals_and_people() -> void:
 	var dp := deer.global_position + Vector3.UP * 1.0
 	var a2 := _shoot_arrow(s, dp + Vector3(0, 0.3, 9), dp)
 	# a person
-	var n: HumanNPC = s.world.camps.npcs["npc_hunters_0"]
+	var n: HumanNPC = s.world.camps.npcs["npc_base_kharum_0"]
 	n.set_physics_process(false)
+	n.global_position = p.global_position + Vector3(0.0, 0.0, -6.0)
 	var np := n.global_position + Vector3.UP * 1.2
 	var a3 := _shoot_arrow(s, np + Vector3(7, 0.2, 0), np)
 	for a: ThrownSpear in [a1, a2, a3]:

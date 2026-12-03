@@ -14,7 +14,7 @@ extends Node3D
 
 const CELL := 256.0
 const STEP := 30.0             # sampling grid (jittered)
-const MIN_SLOPE := 0.3         # 1 - normal.y: ~45°
+const MIN_SLOPE := 0.42        # 1 - normal.y: ~55°. The flanks below that are the walkable slope and the paths.
 const FULL_SLOPE := 0.6        # ~66°: every sample gets a wall
 const MIN_HEIGHT := 28.0       # above the valley floors
 ## Near only: at a distance the eroded relief and the terrain's rock carry the range, and a scan seen from a

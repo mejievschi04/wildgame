@@ -41,6 +41,7 @@ var wind_dir := Vector2(0.8, 0.6)
 
 var _rng := RandomNumberGenerator.new()
 var _rain_fx: GPUParticles3D
+var _flakes: GPUParticles3D
 var _rain_collider: GPUParticlesCollisionHeightField3D
 var _rain_audio: AudioStreamPlayer
 var _damage_accum := 0.0
@@ -212,6 +213,27 @@ func _build_rain() -> void:
 	_rain_fx.draw_pass_1 = quad
 	_rain_fx.emitting = false
 	add_child(_rain_fx)
+	_flakes = GPUParticles3D.new()
+	_flakes.amount = 1500
+	_flakes.lifetime = 5.0
+	_flakes.local_coords = false
+	_flakes.visibility_aabb = AABB(Vector3(-20,-15,-20),Vector3(40,30,40))
+	var drift := pm.duplicate() as ParticleProcessMaterial
+	drift.direction = Vector3.DOWN
+	drift.spread = 22
+	drift.initial_velocity_min = 0.8
+	drift.initial_velocity_max = 1.6
+	drift.gravity = Vector3(0,-0.35,0)
+	_flakes.process_material = drift
+	var flake := SphereMesh.new()
+	flake.radius = 0.022
+	flake.height = 0.025
+	flake.radial_segments = 4
+	flake.rings = 1
+	_flakes.draw_pass_1 = flake
+	_flakes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_flakes.emitting = false
+	add_child(_flakes)
 	# Heightfield collision captured from above: rain stops on roofs, terrain and canopies of buildings.
 	_rain_collider = GPUParticlesCollisionHeightField3D.new()
 	_rain_collider.size = Vector3(40, 40, 40)
@@ -262,6 +284,15 @@ func _apply_visuals() -> void:
 	var indoor := false
 	if r > 0.05 and world.player is Node3D:
 		indoor = not is_exposed((world.player as Node3D).global_position + Vector3.UP * 1.1)
+	var snow_ratio := 0.0
+	if cam and world.snow:
+		snow_ratio = smoothstep(0.12,0.68,world.snow.climate(cam.global_position))
+		_flakes.global_position = cam.global_position + Vector3.UP*5
+		var drift: ParticleProcessMaterial = _flakes.process_material
+		drift.gravity = Vector3(wind_dir.x*wind,-0.35,wind_dir.y*wind)
+	_flakes.amount_ratio = maxf(0.01,r*snow_ratio)
+	_flakes.emitting = r*snow_ratio > 0.05 and not indoor
+	r *= 1.0-snow_ratio
 	_rain_fx.emitting = r > 0.05 and not indoor
 	_rain_fx.amount_ratio = clampf(r, 0.05, 1.0)
 	if _rain_audio.stream:

@@ -6,7 +6,7 @@
 //  · materials: conifer forest that climbs higher in the gullies, alpine meadow, layered granite with a scanned
 //    rock texture up close, scree fans, snow on ledges and in couloirs; basalt and rusty scree on the southern hills
 //  · own aerial haze (inside the map: the scene fog density; beyond it thinner) and mist lying in the valleys.
-// COLOR: r = north weight, g = south (volcanic) weight, b and a = unused.
+// COLOR: r = north weight, g = south (volcanic) weight, b = vertical relief scale.
 shader_type spatial;
 render_mode fog_disabled, cull_back;
 
@@ -51,7 +51,7 @@ vec3 triplanar(vec3 p, vec3 n, float layer, float scale) {
 void fragment() {
 	vec2 uv = to_uv(wpos.xz);
 	vec4 nt = texture(n_tex, uv);
-	vec3 nw = normalize(nt.xyz * 2.0 - 1.0);
+	vec3 nw = normalize((nt.xyz * 2.0 - 1.0) * vec3(v_mask.b, 1.0, v_mask.b));
 	float ao = nt.a;
 	vec4 hm = texture(hm_tex, uv);
 	float flow = hm.b;

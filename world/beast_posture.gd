@@ -34,6 +34,7 @@ var _fwd := Vector3.FORWARD  # the body's forward in skeleton space (hips → he
 var _up := Vector3.UP        # world up in skeleton space (some bought rigs are Z-up inside)
 var _bend := Vector3.ZERO
 var _vel := Vector3.ZERO
+var _hold := 0.0
 var _t := 0.0
 
 
@@ -83,7 +84,11 @@ func hit(dir: Vector3, strength: float) -> void:
 	var axis := _up.cross(d.normalized())
 	# a blow from the front throws the head up and back as well as aside
 	axis += _up.cross(_fwd) * -0.6 * maxf(-d.normalized().dot(_fwd), 0.0)
-	_vel += axis.normalized() * FLINCH * strength * 15.0
+	var kick := axis.normalized()
+	_vel += kick * FLINCH * strength * 15.0
+	if strength > 0.75:
+		_bend += kick * 0.4
+		_hold = maxf(_hold, 0.3)
 
 
 func _process_modification_with_delta(delta: float) -> void:
@@ -93,7 +98,11 @@ func _process_modification_with_delta(delta: float) -> void:
 	_snarl = move_toward(_snarl, snarl, dt * 3.0)
 	_lift = move_toward(_lift, lift, dt * 2.0)
 	_pant = move_toward(_pant, pant, dt * 1.5)
-	_vel += (-STIFF * _bend - DAMP * _vel) * dt
+	if _hold > 0.0:
+		_hold = maxf(_hold - dt, 0.0)
+		_vel *= 0.5
+	else:
+		_vel += (-STIFF * _bend - DAMP * _vel) * dt
 	_bend += _vel * dt
 	var want_yaw := 0.0
 	var sk0 := get_skeleton()

@@ -116,6 +116,7 @@ var _bone_idx := {}      # bone name → index (part_pos)
 var _queued: Dictionary = {}  # the move it chose to strike with next (_ready_to_strike)
 var _last_clip := ""
 var _waiting := false  # its pack already has enough teeth on the foe: it circles and waits its turn
+var _open_t := 0.0     # >0 after a lunge that missed the player: it stands, and the overhead can land
 var _display_t := 0.0  # >0: the winner's display (roar, horn up) over a beaten rival
 ## Fight tallies, read by the Beast Arena: blows started, blows that landed, blows dodged.
 var tally := {"strikes": 0, "landed": 0, "dodged": 0, "grips": 0}
@@ -236,6 +237,8 @@ func _ready() -> void:
 		_anim.add_animation_library(&"x", load(lib_path))
 	var skels := _model.find_children("*", "Skeleton3D", true, false)
 	if not skels.is_empty():
+		if world:
+			SnowInteractor3D.attach(self,skels[0],world.snow,species,_anim)
 		var bp := BeastPosture.new()
 		bp.name = "BeastPosture"
 		skels[0].add_child(bp)
@@ -337,9 +340,24 @@ func smells(source: Vector3) -> bool:
 	var d := source.distance_to(global_position)
 	if d > float(def.smell):
 		return false
+	return _wind_carries(source, global_position) or d < 4.0
+
+
+## This animal is upwind of `target`: its own scent is blowing onto them.
+func gives_scent_to(target: Node3D) -> bool:
+	if target is Animal:
+		return (target as Animal).smells(global_position)
+	return _wind_carries(global_position, target.global_position) and target.global_position.distance_to(global_position) < 40.0
+
+
+func _wind_carries(from: Vector3, to: Vector3) -> bool:
 	var wind := world.weather.wind_dir if world and world.weather else Vector2(0.8, 0.6)
-	var to_me := Vector2(global_position.x - source.x, global_position.z - source.z).normalized()
-	return to_me.dot(wind) > 0.5 or d < 4.0
+	if wind.length() < 0.01:
+		return false
+	var to_them := Vector2(to.x - from.x, to.z - from.z)
+	if to_them.length() < 0.01:
+		return true
+	return to_them.normalized().dot(wind.normalized()) > 0.5
 
 
 func _line_of_sight(target_pos: Vector3) -> bool:
@@ -386,7 +404,11 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 		health = 0.0  # through the skull: a deer drops to an arrow, a mammoth's skull turns it
 	mind.hurt(global_position, source != null and source.is_in_group("player"), _uptime)
 	var at := hit_pos if hit_pos != Vector3.INF else global_position + Vector3.UP * float(def.get("height", 1.0)) * 0.6
-	Gore.burst(world, at, Vector3.UP, 14)
+	var away := Vector3.UP
+	if source:
+		away = at - source.global_position
+	away.y = maxf(away.y, 0.4)
+	Gore.burst(world, at, away, 22 if amount >= 12.0 else 16)
 	_bleed_t = 120.0  # leaves a blood trail for a while (tracking)
 	_flinch()
 	if _posture and health > 0.0:
@@ -401,7 +423,12 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 			or source == grip.on):
 		grip.release()   # struck hard (or bitten back by what it holds): it lets go
 	if health > 0.0 and circles() and grip.held_by.is_empty() and grip.on == null:
-		_backstep_t = 0.3  # springs back out of reach (after the shove, see _physics_work)
+		if _heavy:
+			# a heavy blow folds it; the spring back waits until the body has been on the weapon
+			_backstep_t = 0.0
+			_backstep_in = maxf(_backstep_in, 0.34)
+		else:
+			_backstep_t = 0.3  # springs back out of reach (after the shove, see _physics_work)
 		_windup = -1.0
 		if species == &"wolf":
 			_live_t = 0.0 # an interrupted bite cannot still deal damage during the retreat
@@ -718,6 +745,7 @@ func die(cause: StringName) -> void:
 		_posture.active = false
 	if _ragdoll == null:
 		falls.end_hold()
+		falls._lock_fall_pose()
 		_play("death", false)   # (killed while limp, the ragdoll carries on: see _physics_work)
 	voice(&"death", 10.0)
 	if world:
@@ -855,6 +883,7 @@ func _physics_work(delta: float) -> void:
 		return
 	state_time += delta
 	_attack_cd = maxf(_attack_cd - delta, 0.0)
+	_open_t = maxf(_open_t - delta, 0.0)
 	_backstep_t = maxf(_backstep_t - delta, 0.0)
 	_regroup_t = maxf(_regroup_t - delta, 0.0)
 	_faceoff_t = maxf(_faceoff_t - delta, 0.0)
@@ -1051,6 +1080,59 @@ func _find_prey() -> Animal:
 	return best
 
 
+## A prey it cannot see, only smell. Not where the animal is — a point upwind, where the scent is coming from.
+func _scent_lead() -> Vector3:
+	var reach := float(def.get("smell", 40.0))
+	var sight := float(def.sight)
+	var found := false
+	for n: Node in get_tree().get_nodes_in_group("animal"):
+		var prey := n as Animal
+		if prey == null or prey == self or prey.is_dead() or not prey.is_prey():
+			continue
+		if prey.max_health > float(def.get("max_prey_health", 1e9)):
+			continue
+		var d := prey.global_position.distance_to(global_position)
+		if d > reach or d < 8.0 or not smells(prey.global_position):
+			continue
+		if d < sight and _line_of_sight(prey.global_position + Vector3.UP):
+			continue
+		found = true
+		break
+	if not found or world == null or world.weather == null:
+		return Vector3.INF
+	var wind := world.weather.wind_dir
+	if wind.length() < 0.01:
+		return Vector3.INF
+	wind = wind.normalized()
+	return global_position - Vector3(wind.x, 0.0, wind.y) * 20.0
+
+
+## A hunter this animal has not seen, close enough that the wind brings its scent. Null when one is already
+## near enough to bolt from (that is `_predator_near`).
+func _scented_predator() -> Animal:
+	var best: Animal = null
+	var best_d := float(def.get("smell", 40.0))
+	for n: Node in get_tree().get_nodes_in_group("animal"):
+		var hunter := n as Animal
+		if hunter == null or hunter == self or hunter.is_dead() or not hunter.is_predator():
+			continue
+		var d := hunter.global_position.distance_to(global_position)
+		if d < 12.0 or d >= best_d or not smells(hunter.global_position):
+			continue
+		best = hunter
+		best_d = d
+	return best
+
+
+## Where a smell seems to come from: toward the source, but only as far as the nose can place it.
+func _scent_point(src: Node3D) -> Vector3:
+	var to := src.global_position - global_position
+	to.y = 0.0
+	if to.length() < 0.1:
+		return src.global_position
+	return global_position + to.normalized() * minf(to.length(), 14.0)
+
+
 ## The whole herd bolts the same way: away from the threat, as seen from the herd's centre.
 func _alarm_herd(source: Node3D) -> void:
 	var members := _herd_members()
@@ -1190,10 +1272,19 @@ func _blood_trail(delta: float) -> void:
 	if _bleed_t <= 0.0 or world == null:
 		return
 	_bleed_t -= delta
-	_drip_accum += _speed * delta
-	if _drip_accum > 2.2:
-		_drip_accum = 0.0
-		Gore.decal(world, global_position, 0.22)
+	# A still wound drips in place. A run flicks the drops farther apart and stretches them.
+	var moving := _speed
+	_drip_accum += delta * (0.4 + moving * 0.22)
+	if _drip_accum < 1.0:
+		return
+	_drip_accum = 0.0
+	var fresh := clampf(_bleed_t / 120.0, 0.2, 1.0)
+	var run := clampf(moving / 7.0, 0.0, 1.0)
+	var size := lerpf(0.07, 0.18, fresh) * lerpf(1.15, 0.75, run)
+	var along := Vector3.ZERO
+	if run > 0.3:
+		along = -global_transform.basis.z * lerpf(1.2, 2.3, run)
+	Gore.decal(world, global_position, size, along)
 
 
 func _leave_tracks(delta: float) -> void:
@@ -1203,11 +1294,13 @@ func _leave_tracks(delta: float) -> void:
 	_step_accum += _speed * delta
 	if _step_accum >= 1.1:
 		_step_accum = 0.0
-		world.tracks.add(species, str(def.get("track", "hoof")), global_position, rotation.y)
+		var soft_snow := world.snow != null and world.snow.depth_at(global_position) >= 0.012 and FootprintProfile.for_species(species) != null
+		if not soft_snow:
+			world.tracks.add(species, str(def.get("track", "hoof")), global_position, rotation.y)
 		var running := _speed > float(def.walk) * 1.6
 		if running and world.submersion_depth(global_position + Vector3.UP * 0.05) > 0.02:
 			DustFx.puff(world, global_position, 0.4 + HitPhysics.species_mass(species) / 3000.0)   # (a splash)
-		elif running and HitPhysics.species_mass(species) >= 500.0:
+		elif running and not soft_snow and HitPhysics.species_mass(species) >= 500.0:
 			# the big beasts' stride: the ground takes it
 			DustFx.puff(world, global_position, 0.3 + HitPhysics.species_mass(species) / 4000.0)
 			Sfx.play_animal(species, &"step", global_position, -2.0)

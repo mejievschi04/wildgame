@@ -8,6 +8,9 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2DArray albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+global uniform float snow_loading;
+global uniform vec3 water_glint;
+uniform vec4 local_heat[4];
 uniform sampler2DArray normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray arm_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D forest_mask : hint_default_black, filter_linear;
@@ -33,6 +36,7 @@ void vertex() {
 }
 
 void fragment() {
+	float cam_d = length(wpos - CAMERA_POSITION_WORLD);
 	if (far_mesh && wpos.x > hole.x && wpos.z > hole.y && wpos.x < hole.z && wpos.z < hole.w) {
 		discard;
 	}
@@ -78,12 +82,20 @@ void fragment() {
 	float snow = smoothstep(snow_line, snow_line + 30.0, h + n1 * 6.0 + hollow * 45.0 - crest * 25.0)
 		* (1.0 - smoothstep(0.4, 0.58, slope - hollow * 0.12));
 	// the cold north lies under snow: everywhere but the steepest rock, thinner under the densest canopy, with
-	// wind-scoured patches where the ground shows; the glacier is ice
+	// wind-scoured patches where the ground shows
 	float tg = taiga_at(wpos.xz);
+	float tn = tundra_at(wpos.xz);
 	float scour = smoothstep(0.62, 0.8, texture(macro_noise, wpos.xz * 0.021 + vec2(0.13, 0.57)).r + (n2 - 0.5) * 0.3);
 	float cover = tg * (1.0 - smoothstep(0.5, 0.75, slope)) * (1.0 - 0.4 * smoothstep(0.6, 0.95, forest)) * (1.0 - 0.75 * scour);
-	float glacier = glacier_at(wpos.xz);
-	snow = max(snow, max(cover, glacier));
+	// the open tundra keeps a mosaic: snow fills the hollows, the wind strips the crests, lichen shows between
+	float tundra_snow = tn * (0.2 + 0.8 * hollow) * (1.0 - 0.85 * scour) * (1.0 - smoothstep(0.42, 0.68, slope));
+	snow = clamp(max(snow, max(cover, tundra_snow)) * (1.0 + 0.2 * snow_loading), 0.0, 1.0);
+	if (cam_d < 28.0 && snow>0.01) {
+		for (int i=0;i<4;i++) {
+			float melt = (1.0-smoothstep(3.8,8.5,distance(wpos,local_heat[i].xyz)))*local_heat[i].w;
+			snow *= 1.0-clamp(melt,0.0,1.0);
+		}
+	}
 	// scree: loose stones on the mountains' middling slopes and in their gullies, below the bare rock
 	float scree = max(smoothstep(0.1, 0.22, slope + (n2 - 0.5) * 0.1) * smoothstep(25.0, 70.0, h), gully * 0.8)
 		* (1.0 - smoothstep(0.55, 0.9, forest)) * (1.0 - 0.8 * rr);
@@ -143,9 +155,10 @@ void fragment() {
 			a = mix(a, a * vec3(1.08, 0.98, 0.72) * mix(1.0, 1.15, n2), alp * 0.65);
 		}
 		if (i == 5) {
-			// fresh snow: bright, faintly cool white (the scan read grey-violet under the blue sky light)
+			// fresh snow: bright and cool in the shade. A low sun (water_glint) warms the lit face, the alpenglow.
 			float ls = dot(a, vec3(0.299, 0.587, 0.114));
-			a = vec3(0.9, 0.93, 0.97) * clamp(0.82 + (ls - 0.6) * 0.5, 0.75, 1.0);
+			vec3 snow_col = vec3(0.90, 0.93, 0.97) * clamp(0.82 + (ls - 0.6) * 0.5, 0.75, 1.0);
+			a = mix(snow_col, snow_col * water_glint * vec3(1.15, 1.05, 0.92), 0.28);
 		}
 		if (i == 3) {
 			// Rock: the lichen scan is near black-brown and read as bare earth on the hillsides; lift it toward the
@@ -181,7 +194,6 @@ void fragment() {
 	// Wet darkening near the waterline.
 	float wet = max(max(1.0 - smoothstep(-0.1, 0.5, h), smoothstep(0.35, 0.8, tm.r) * 0.85), rain_wetness * 0.75);
 	// ---- climate bands
-	float tn = tundra_at(wpos.xz);
 	float jg = jungle_at(wpos.xz);
 	float ground = w[0] + w[1] + w[7] + w[9];   // the soil layers (meadow, forest floor, dust, steppe)
 	if (tn > 0.0) {
@@ -218,7 +230,6 @@ void fragment() {
 	alb *= mix(1.0, 0.62, wet);
 	alb = mix(alb, vec3(dot(alb, vec3(0.299, 0.587, 0.114))), w[2] * 0.35);  // muddy banks: earthy, not orange
 	// Beyond the 3D grass, the ground reads as covered: meadows a deeper green, forests in their canopy's shade.
-	float cam_d = length(wpos - CAMERA_POSITION_WORLD);
 	float far = smoothstep(18.0, 90.0, cam_d);
 	// Under the 3D grass the ground is the dark, shaded base of the sward: gaps between clumps read as grass, not dirt.
 	// (wherever MeadowGrass grows: open, dry ground up to fairly steep slopes, including the rock layer's edge)
@@ -238,20 +249,6 @@ void fragment() {
 	float canopy = smoothstep(0.25, 0.8, forest);
 	alb = mix(alb, vec3(0.05, 0.075, 0.035) * (0.8 + 0.4 * n1), canopy * smoothstep(400.0, 1500.0, cam_d) * 0.85);
 	alb *= mix(1.0, 0.62, far * canopy);
-	// glacier ice: blue-white, streaked along its flow with dirty moraine bands and dark crevasses across it
-	if (glacier > 0.01) {
-		float along = wpos.z * 0.05 + (n1 - 0.5) * 3.0;
-		float ghw = 170.0 * (0.75 + 0.7 * smoothstep(-3330.0, -4150.0, wpos.z)) + 28.0 * sin(wpos.z * 0.011 + 1.7);
-		float across = (wpos.x - (155.0 + 95.0 * sin(wpos.z * 0.0019) + 34.0 * sin(wpos.z * 0.0044 + 1.3))) / ghw;
-		float crev = smoothstep(0.82, 0.95, sin(along * 6.0 + across * 4.0 + n2 * 4.0) * 0.5 + 0.5) * smoothstep(0.2, 0.7, abs(across));
-		float moraine = smoothstep(0.7, 0.85, abs(across)) * 0.6 + smoothstep(0.02, 0.0, abs(abs(across) - 0.45)) * 0.3;
-		// snow-covered in the cirque, bare blue ice lower down the tongue
-		float bare = smoothstep(-3700.0, -3450.0, wpos.z);
-		vec3 ice = mix(vec3(0.86, 0.9, 0.95), mix(vec3(0.26, 0.46, 0.6), vec3(0.42, 0.6, 0.72), n2), bare * 0.9);
-		ice = mix(ice, vec3(0.42, 0.4, 0.38), moraine);
-		ice = mix(ice, vec3(0.12, 0.26, 0.38), crev * 0.85);
-		alb = mix(alb, ice, glacier);
-	}
 	// beyond the impostors the snowy taiga's canopy reads grey-white, not the summer forest's dark green
 	alb = mix(alb, vec3(0.62, 0.66, 0.68) * (0.85 + 0.3 * n1), tg * canopy * smoothstep(400.0, 1500.0, cam_d) * 0.7);
 	ALBEDO = alb * mix(1.0, 0.58, cloud_shadow(wpos));
@@ -260,11 +257,10 @@ void fragment() {
 	AO = arm.r;
 	AO_LIGHT_AFFECT = 0.4;
 	// Ground is matte (scanned roughness on the meadow layer let it mirror the bright sky at grazing angles).
-	ROUGHNESS = mix(mix(max(arm.g, 0.85), 0.25, wet * 0.7), 0.35, glacier);
+	ROUGHNESS = mix(max(arm.g, 0.85), 0.25, wet * 0.7);
 	SPECULAR = mix(0.25, 0.5, wet);
-	// snow crystals glint in the sun: sparse, view-dependent sparkle
-	float sparkle = step(0.985, fract(sin(dot(floor(wpos.xz * 40.0) + floor(VIEW.xy * 6.0), vec2(12.9898, 78.233))) * 43758.5453));
-	EMISSION = vec3(0.6, 0.65, 0.7) * sparkle * w[5] * (1.0 - smoothstep(8.0, 30.0, cam_d));
-	ROUGHNESS = mix(ROUGHNESS, 0.62, w[5]);
+	// The filtered scan supplies crystal normals at distance as well as up close.
+	ROUGHNESS = mix(ROUGHNESS, mix(0.78,0.92,arm.g), w[5]);
+	SPECULAR = mix(SPECULAR,0.23,w[5]);
 	METALLIC = 0.0;
 }

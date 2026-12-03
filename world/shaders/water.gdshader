@@ -5,10 +5,11 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, diffuse_burley, specular_schlick_ggx;
 #include "res://world/shaders/biome.gdshaderinc"
 
-uniform vec3 shallow_color : source_color = vec3(0.10, 0.24, 0.22);
-uniform vec3 deep_color : source_color = vec3(0.012, 0.045, 0.055);
-uniform vec3 foam_color : source_color = vec3(0.78, 0.80, 0.76);
-uniform vec4 rapids = vec4(0.0, 0.0, 0.0, 0.0);
+uniform vec3 shallow_color : source_color = vec3(0.18, 0.36, 0.32);
+uniform vec3 deep_color : source_color = vec3(0.02, 0.07, 0.12);
+uniform vec3 foam_color : source_color = vec3(0.86, 0.91, 0.93);
+instance uniform vec4 rapids = vec4(0.0, 0.0, 0.0, 0.0);
+instance uniform float ice_start = -100000.0;
 uniform float depth_fade = 1.7;
 uniform sampler2D wave_a : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D wave_b : hint_normal, filter_linear_mipmap, repeat_enable;
@@ -22,6 +23,10 @@ global uniform vec3 cloud_sun_dir;
 global uniform float cloud_cover;
 global uniform float rain_amount;
 global uniform float water_quality;
+global uniform vec3 water_zenith;
+global uniform vec3 water_horizon;
+global uniform vec3 water_glint;
+global uniform vec3 water_moon_dir;
 global uniform vec4 ripple_0;
 global uniform vec4 ripple_1;
 global uniform vec4 ripple_2;
@@ -46,7 +51,7 @@ float _ring(vec4 r, vec2 xz) {
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float kind = COLOR.r;
-	float frozen = smoothstep(0.35, 0.6, taiga_at(wpos.xz));
+	float frozen = smoothstep(0.35, 0.6, max(taiga_at(wpos.xz), tundra_at(wpos.xz))) * (rapids.w > 0.0 ? smoothstep(ice_start, ice_start + 1.0, UV.x * 18.0) : 1.0);
 	vec2 dir = vec2(COLOR.g, COLOR.b) - vec2(0.5);
 	if (length(dir) < 0.08) {
 		dir = wind_direction;
@@ -126,6 +131,9 @@ void fragment() {
 		deep = vec3(0.01, 0.04, 0.06);
 	}
 	shallow = mix(shallow, shallow * vec3(0.72, 0.78, 0.8), cloud_cover * 0.65);
+	// Deep water is the dark of today's sky. A swamp stays olive.
+	float sky_take = kind > 0.5 && kind < 0.82 ? 0.15 : 0.72;
+	deep = mix(deep, water_zenith * 0.34, sky_take);
 
 	vec3 behind = shallow;
 	float refr_k = 0.0;
@@ -141,6 +149,9 @@ void fragment() {
 		}
 	}
 	vec3 tint = mix(shallow, deep, k);
+	// Far water dissolves into the horizon, the same way the ridges do.
+	float far = smoothstep(60.0, 650.0, dist);
+	tint = mix(tint, water_horizon * 0.72, far * (0.25 + 0.55 * k));
 	float clear_k = (1.0 - clamp(k * 0.9 + 0.06, 0.0, 1.0)) * mix(0.35, 1.0, refr_k);
 	ALBEDO = tint * (1.0 - clear_k * 0.85);
 	EMISSION = behind * tint * 2.6 * clear_k;
@@ -156,11 +167,16 @@ void fragment() {
 	foam += spd * smoothstep(0.55, 0.8, fn) * 0.25 * mid;
 	if (rapids.w > 0.0) {
 		vec2 rel = wpos.xz - rapids.xy;
-		float down = max(rel.y, 0.0);
-		float reach = length(vec2(rel.x, min(rel.y, 0.0))) + down * 0.25;
+		float down = dot(rel, dir);
+		float reach = length(vec2(dot(rel, vec2(-dir.y, dir.x)), down * (down > 0.0 ? 0.45 : 1.0)));
 		float zone = (1.0 - smoothstep(rapids.z * 0.25, rapids.z, reach)) * rapids.w;
-		float churn = texture(wave_a, wpos.xz * 0.35 + vec2(0.0, -TIME * 0.7)).r;
-		foam = max(foam, zone * smoothstep(0.28, 0.55, churn) * 0.9);
+		if (zone > 0.0) {
+			vec2 patch_uv = rel - dir * TIME * 0.85;
+			float warp = sin(patch_uv.x * 1.9 + cos(patch_uv.y * 2.2));
+			float swirls = sin(patch_uv.y * 3.7 + warp * 2.8) + cos(patch_uv.x * 4.5 - warp);
+			float lace = 1.0 - smoothstep(0.08, 0.58, abs(swirls));
+			foam = max(foam, zone * (lace * 0.85 + 0.1));
+		}
 	}
 	if (q >= 2.0 && dist < 40.0) {
 		foam = max(foam, _ring(ripple_0, wpos.xz) * 0.35);
@@ -171,16 +187,19 @@ void fragment() {
 	vec3 to_cam = normalize(CAMERA_POSITION_WORLD - wpos);
 	vec3 sun = normalize(cloud_sun_dir + vec3(0.0001, 0.2, 0.0001));
 	float sun_up = smoothstep(-0.05, 0.25, cloud_sun_dir.y);
-	vec3 moon = normalize(vec3(-sun.x, abs(sun.y) + 0.15, -sun.z));
+	vec3 moon = normalize(water_moon_dir + vec3(0.0001));
 	float spec = pow(clamp(dot(reflect(-to_cam, n_world), sun), 0.0, 1.0), mix(90.0, 220.0, near));
-	float mspec = pow(clamp(dot(reflect(-to_cam, n_world), moon), 0.0, 1.0), 80.0);
-	EMISSION += vec3(1.0, 0.92, 0.75) * spec * sun_up * (1.0 - cloud_cover * 0.75) * (1.0 - foam) * 0.55;
-	EMISSION += vec3(0.65, 0.72, 0.85) * mspec * (1.0 - sun_up) * (1.0 - foam) * 0.22;
+	float mspec = pow(clamp(dot(reflect(-to_cam, n_world), moon), 0.0, 1.0), 90.0);
+	EMISSION += water_glint * spec * sun_up * (1.0 - cloud_cover * 0.75) * (1.0 - foam) * 0.5;
+	EMISSION += vec3(0.82, 0.88, 0.98) * mspec * (1.0 - sun_up) * (1.0 - foam) * 0.4;
 
-	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
-	ROUGHNESS = mix(mix(0.08, 0.45, 1.0 - near), 0.65, foam);
+	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.2);
+	// Grazing water is the sky. Looking down, the bed stays.
+	ALBEDO *= mix(1.0, 0.58, fres * (1.0 - clamp(foam, 0.0, 1.0)));
+	EMISSION += water_horizon * fres * (1.0 - clamp(foam, 0.0, 1.0)) * 0.16;
+	ROUGHNESS = mix(mix(0.05, 0.2, 1.0 - near), 0.55, foam);
 	METALLIC = 0.0;
-	SPECULAR = mix(0.35, 0.85, fres) * mid;
+	SPECULAR = mix(0.5, 0.95, fres) * mix(0.72, 1.0, mid);
 	ALPHA = smoothstep(0.0, 0.28, depth);
 
 	if (CAMERA_POSITION_WORLD.y < wpos.y - 0.05) {
@@ -191,7 +210,7 @@ void fragment() {
 		ALPHA = 0.94;
 	}
 
-	float frozen = smoothstep(0.35, 0.6, taiga_at(wpos.xz));
+	float frozen = smoothstep(0.35, 0.6, max(taiga_at(wpos.xz), tundra_at(wpos.xz))) * (rapids.w > 0.0 ? smoothstep(ice_start, ice_start + 1.0, UV.x * 18.0) : 1.0);
 	if (frozen > 0.0) {
 		float crack_n = texture(wave_b, wpos.xz * 0.07).r;
 		float crack = 1.0 - smoothstep(0.0, 0.025, abs(crack_n - 0.5));

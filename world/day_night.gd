@@ -33,6 +33,19 @@ var _moon_mat: ShaderMaterial
 var _stars: MeshInstance3D
 var _stars_mat: ShaderMaterial
 var _shadow_dist := 65.0
+## Smoothed climate of the air around the camera. The open valley is the base; these pull away from it.
+var _b_ready := false
+var _b_k := 0.0
+var _b_day_top := Color(0.10, 0.28, 0.66)
+var _b_day_hor := Color(0.50, 0.70, 0.93)
+var _b_night_top := Color(0.05, 0.075, 0.17)
+var _b_night_hor := Color(0.20, 0.26, 0.40)
+var _b_fog := Color(0.45, 0.58, 0.78)
+var _b_sun := Color(1.0, 0.97, 0.90)
+var _b_sun_e := 1.0
+var _b_fog_mul := 1.0
+var _b_amb := 1.0
+var _b_mist := 0.0
 
 
 func _ready() -> void:
@@ -59,7 +72,7 @@ func _ready() -> void:
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
 	environment.tonemap_exposure = 1.0
-	environment.tonemap_agx_contrast = 1.3  # richer mid-tones than the neutral AgX curve (1.45 crushed forest shade to black)
+	environment.tonemap_agx_contrast = 1.36  # richer mid-tones than the neutral AgX curve (1.45 crushed forest shade to black)
 	environment.ssao_enabled = true
 	environment.ssao_radius = 0.85
 	environment.ssao_intensity = 1.7
@@ -76,7 +89,7 @@ func _ready() -> void:
 	# Film-like grade (as in Far Cry Primal / The Forest): warm sunlit highlights, cool teal shadows, lush greens.
 	environment.adjustment_enabled = true
 	environment.adjustment_contrast = 1.1
-	environment.adjustment_saturation = 1.08  # 1.16 turned the meadows a toxic yellow-green
+	environment.adjustment_saturation = 1.1  # 1.16 turned the meadows a toxic yellow-green
 	environment.adjustment_color_correction = _grade_lut()
 	environment.volumetric_fog_enabled = true
 	environment.volumetric_fog_density = 0.006
@@ -106,7 +119,7 @@ func _ready() -> void:
 	sun.light_angular_distance = 0.6
 	add_child(sun)
 	moon = DirectionalLight3D.new()
-	moon.light_color = Color(0.55, 0.65, 0.9)
+	moon.light_color = Color(0.78, 0.84, 0.96)  # silver, not lamp-blue: the sky supplies the blue fill
 	moon.shadow_enabled = false
 	moon.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	add_child(moon)
@@ -129,12 +142,12 @@ static func _grade_lut(n := 32) -> ImageTexture3D:
 				var shadow := clampf(1.0 - lum * 2.2, 0.0, 1.0)
 				var high := clampf((lum - 0.45) * 1.8, 0.0, 1.0)
 				# cool blue-teal shade, warm golden light: the split that makes RDR2's and Primal's light read as air
-				c = Color(c.r - 0.04 * shadow + 0.05 * high, c.g + 0.012 * shadow + 0.02 * high, c.b + 0.055 * shadow - 0.06 * high)
+				c = Color(c.r - 0.045 * shadow + 0.03 * high, c.g + 0.01 * shadow + 0.015 * high, c.b + 0.06 * shadow - 0.035 * high)
 				var greenness := clampf((c.g - maxf(c.r, c.b)) * 6.0, 0.0, 1.0)
 				if greenness > 0.0:
 					var h := c.h
-					var sat := minf(c.s * (1.0 + 0.22 * greenness), 1.0)
-					c = Color.from_hsv(lerpf(h, maxf(h, 0.26), 0.35 * greenness), sat, c.v)
+					var sat := minf(c.s * (1.0 + 0.18 * greenness), 1.0)
+					c = Color.from_hsv(lerpf(h, 0.32, 0.45 * greenness), sat, c.v)
 				img.set_pixel(r, g, Color(clampf(c.r, 0, 1), clampf(c.g, 0, 1), clampf(c.b, 0, 1)))
 		layers.append(img)
 	var tex := ImageTexture3D.new()
@@ -241,6 +254,98 @@ func sun_elevation() -> float:
 	return -sin(tn * PI)
 
 
+## Where the eye is. The climate maps are the same ones the ground uses.
+func _view_xz() -> Vector2:
+	if is_inside_tree():
+		var cam := get_viewport().get_camera_3d()
+		if cam:
+			return Vector2(cam.global_position.x, cam.global_position.z)
+	var world := get_parent()
+	var player: Node = world.get("player") if world else null
+	if player is Node3D:
+		return Vector2((player as Node3D).global_position.x, (player as Node3D).global_position.z)
+	return Vector2.ZERO
+
+
+## Blend the local climate into the sky. Painted forest only fills what no other climate claims,
+## so a jungle that is also wooded stays a jungle.
+func _blend_biome() -> void:
+	var p := _view_xz()
+	var rows: Array[Dictionary] = [
+		{"w": ForestWorld.taiga_at(p.x, p.y), "day_top": Color(0.14, 0.34, 0.74), "day_hor": Color(0.68, 0.80, 0.94),
+			"night_top": Color(0.03, 0.055, 0.16), "night_hor": Color(0.14, 0.22, 0.42), "fog": Color(0.62, 0.74, 0.90),
+			"sun": Color(1.0, 0.97, 0.92), "sun_e": 0.94, "fog_mul": 0.42, "amb": 1.0, "mist": 0.0},
+		{"w": ForestWorld.tundra_at(p.x, p.y), "day_top": Color(0.20, 0.38, 0.72), "day_hor": Color(0.78, 0.84, 0.90),
+			"night_top": Color(0.04, 0.06, 0.15), "night_hor": Color(0.18, 0.24, 0.38), "fog": Color(0.74, 0.80, 0.88),
+			"sun": Color(1.0, 0.97, 0.92), "sun_e": 0.96, "fog_mul": 0.3, "amb": 1.02, "mist": 0.0},
+		{"w": ForestWorld.jungle_at(p.x, p.y), "day_top": Color(0.08, 0.22, 0.42), "day_hor": Color(0.42, 0.58, 0.50),
+			"night_top": Color(0.02, 0.05, 0.09), "night_hor": Color(0.07, 0.12, 0.11), "fog": Color(0.36, 0.50, 0.42),
+			"sun": Color(1.0, 0.90, 0.68), "sun_e": 0.86, "fog_mul": 1.65, "amb": 1.12, "mist": 0.016},
+		{"w": ForestWorld.swamp_at(p.x, p.y), "day_top": Color(0.12, 0.16, 0.18), "day_hor": Color(0.44, 0.48, 0.36),
+			"night_top": Color(0.02, 0.035, 0.04), "night_hor": Color(0.08, 0.11, 0.08), "fog": Color(0.34, 0.40, 0.30),
+			"sun": Color(0.82, 0.86, 0.72), "sun_e": 0.76, "fog_mul": 2.6, "amb": 1.22, "mist": 0.04},
+		{"w": ForestWorld.steppe_at(p.x, p.y), "day_top": Color(0.22, 0.38, 0.64), "day_hor": Color(0.84, 0.72, 0.50),
+			"night_top": Color(0.06, 0.05, 0.10), "night_hor": Color(0.28, 0.20, 0.16), "fog": Color(0.72, 0.64, 0.46),
+			"sun": Color(1.0, 0.86, 0.64), "sun_e": 1.04, "fog_mul": 1.35, "amb": 0.92, "mist": 0.0},
+		{"w": ForestWorld.redrock_at(p.x, p.y), "day_top": Color(0.12, 0.30, 0.70), "day_hor": Color(0.64, 0.72, 0.86),
+			"night_top": Color(0.04, 0.05, 0.14), "night_hor": Color(0.20, 0.16, 0.22), "fog": Color(0.60, 0.58, 0.62),
+			"sun": Color(1.0, 0.70, 0.42), "sun_e": 1.1, "fog_mul": 1.2, "amb": 0.86, "mist": 0.0},
+		{"w": ForestWorld.sand_at(p.x, p.y), "day_top": Color(0.24, 0.40, 0.68), "day_hor": Color(0.90, 0.82, 0.66),
+			"night_top": Color(0.06, 0.05, 0.09), "night_hor": Color(0.30, 0.22, 0.16), "fog": Color(0.82, 0.74, 0.56),
+			"sun": Color(1.0, 0.93, 0.78), "sun_e": 1.1, "fog_mul": 1.15, "amb": 0.9, "mist": 0.0},
+	]
+	var sum := 0.0
+	for row: Dictionary in rows:
+		sum += float(row.w)
+	var woods := ForestWorld.painted_forest_at(p.x, p.y) * clampf(1.0 - sum, 0.0, 1.0)
+	if woods > 0.02:
+		rows.append({"w": woods, "day_top": Color(0.07, 0.22, 0.46), "day_hor": Color(0.46, 0.64, 0.74),
+			"night_top": Color(0.02, 0.04, 0.09), "night_hor": Color(0.08, 0.12, 0.16), "fog": Color(0.40, 0.52, 0.48),
+			"sun": Color(0.96, 0.98, 0.88), "sun_e": 0.9, "fog_mul": 1.55, "amb": 1.1, "mist": 0.012})
+		sum += woods
+	var f := 1.0 if not _b_ready else 0.12
+	_b_ready = true
+	if sum < 0.02:
+		_b_k = lerpf(_b_k, 0.0, f)
+		return
+	var inv := 1.0 / sum
+	var top := Color(0, 0, 0)
+	var hor := Color(0, 0, 0)
+	var ntop := Color(0, 0, 0)
+	var nhor := Color(0, 0, 0)
+	var fog := Color(0, 0, 0)
+	var sun_c := Color(0, 0, 0)
+	var sun_e := 0.0
+	var fog_mul := 0.0
+	var amb := 0.0
+	var mist := 0.0
+	for row: Dictionary in rows:
+		var w := float(row.w)
+		if w <= 0.0:
+			continue
+		top += (row.day_top as Color) * w
+		hor += (row.day_hor as Color) * w
+		ntop += (row.night_top as Color) * w
+		nhor += (row.night_hor as Color) * w
+		fog += (row.fog as Color) * w
+		sun_c += (row.sun as Color) * w
+		sun_e += float(row.sun_e) * w
+		fog_mul += float(row.fog_mul) * w
+		amb += float(row.amb) * w
+		mist += float(row.mist) * w
+	_b_k = lerpf(_b_k, clampf(sum, 0.0, 1.0), f)
+	_b_day_top = _b_day_top.lerp(top * inv, f)
+	_b_day_hor = _b_day_hor.lerp(hor * inv, f)
+	_b_night_top = _b_night_top.lerp(ntop * inv, f)
+	_b_night_hor = _b_night_hor.lerp(nhor * inv, f)
+	_b_fog = _b_fog.lerp(fog * inv, f)
+	_b_sun = _b_sun.lerp(sun_c * inv, f)
+	_b_sun_e = lerpf(_b_sun_e, sun_e * inv, f)
+	_b_fog_mul = lerpf(_b_fog_mul, fog_mul * inv, f)
+	_b_amb = lerpf(_b_amb, amb * inv, f)
+	_b_mist = lerpf(_b_mist, mist * inv, f)
+
+
 func update_visuals() -> void:
 	var w: Weather = get_parent().get("weather") if get_parent() else null
 	var cloud := w.cloud if w else 0.0
@@ -250,40 +355,61 @@ func update_visuals() -> void:
 	var elev_deg := maxf(elev, 0.02) * 62.0
 	sun.rotation = Vector3(deg_to_rad(-elev_deg), deg_to_rad(lerpf(100.0, -100.0, t)), 0.0)
 	var day_k := smoothstep(-0.08, 0.3, elev)  # 0 night … 1 day
-	var dusk_k := 1.0 - absf(clampf(elev * 1.9, -1.0, 1.0))  # strongest near the horizon: a long golden hour
 	sun.visible = elev > -0.05
 	# A low sun is still daylight, but its shadow map stretches across the whole forest and the frame dies
 	# well before night. The light stays; the map shrinks, then switches off near the horizon.
 	var shadow_k := smoothstep(0.15, 0.4, elev)
 	sun.shadow_enabled = bool(Settings.get_value("video", "shadows")) and shadow_k > 0.08
 	sun.directional_shadow_max_distance = _shadow_dist * maxf(shadow_k, 0.08)
-	# Strong warm key light vs. a dimmer blue sky fill: the contrast that reads as "real daylight".
-	# High sun is a bit gentler than low golden light (keeps midday from washing out).
-	sun.light_energy = lerpf(2.8, 2.3, clampf(elev, 0.0, 1.0)) * day_k * (1.0 - 0.75 * cloud)
-	sun.light_color = Color(1.0, 0.86, 0.66).lerp(Color(1.0, 0.55, 0.24), dusk_k * 0.85)  # a warm sun over cool shade
+	# High sun is near-white, so meadow green stays green. The gold arrives as the sun drops.
+	sun.light_energy = lerpf(2.65, 2.05, clampf(elev, 0.0, 1.0)) * day_k * (1.0 - 0.75 * cloud)
+	var low_sun := smoothstep(0.8, 0.06, elev)
+	sun.light_color = Color(1.0, 0.97, 0.90).lerp(Color(1.0, 0.55, 0.24), low_sun * low_sun)
 	# Moon: crosses the sky through the night, light and brightness follow its phase.
 	var m_elev := moon_elevation()
 	var m_up := smoothstep(-0.02, 0.1, m_elev)
 	var full := moon_fullness()
 	moon.rotation = _sky_euler(m_elev, moon_azimuth())
 	moon.visible = day_k < 0.6 and m_elev > 0.0
-	moon.light_energy = (0.05 + 0.17 * full) * (1.0 - day_k) * m_up * (1.0 - 0.7 * cloud)
+	moon.light_energy = (0.07 + 0.24 * full) * (1.0 - day_k) * m_up * (1.0 - 0.7 * cloud)
 	_update_night_sky(day_k, cloud, m_elev, m_up)
 
-	var night_top := Color(0.02, 0.03, 0.06)
-	var night_hor := Color(0.05, 0.06, 0.09)
-	var day_top := Color(0.20, 0.42, 0.78)   # deep blue overhead
-	var day_hor := Color(0.64, 0.75, 0.87)   # pale blue at the horizon, never grey
-	var dusk_hor := Color(0.95, 0.56, 0.30)
+	# Clear night: indigo overhead, a brighter blue-teal airglow on the horizon so ridges stay readable.
+	var night_top := Color(0.05, 0.075, 0.17)
+	var night_hor := Color(0.20, 0.26, 0.40)
+	# Blue hour: deep cobalt overhead, a luminous blue horizon, and only a thin warmth while the sun is still at the rim.
+	var blue := smoothstep(-0.55, -0.04, elev) * (1.0 - day_k)
+	night_top = night_top.lerp(Color(0.07, 0.11, 0.26), blue * 0.85)
+	var warm := smoothstep(-0.22, 0.04, elev)
+	var blue_hor := Color(0.28, 0.36, 0.58).lerp(Color(0.75, 0.48, 0.32), warm * 0.35)
+	night_hor = night_hor.lerp(blue_hor, blue)
+	var day_top := Color(0.10, 0.28, 0.66)   # cobalt overhead
+	var day_hor := Color(0.50, 0.70, 0.93)   # clear blue at the horizon, never grey
+	# Late day: the low sky goes peach while the zenith stays blue. A flat orange wash turned the mountains mauve.
+	var gold := smoothstep(0.58, 0.02, elev) * day_k
+	day_top = day_top.lerp(Color(0.18, 0.24, 0.52), gold * 0.32)
+	day_hor = day_hor.lerp(Color(1.0, 0.58, 0.30), gold * 0.9)
+	_blend_biome()
+	var bk := _b_k
+	day_top = day_top.lerp(_b_day_top, bk)
+	day_hor = day_hor.lerp(_b_day_hor, bk)
+	night_top = night_top.lerp(_b_night_top, bk * 0.45)
+	night_hor = night_hor.lerp(_b_night_hor, bk * 0.55)
+	sun.light_color = sun.light_color.lerp(_b_sun, bk * day_k)
+	sun.light_energy *= lerpf(1.0, _b_sun_e, bk)
 	day_top = day_top.lerp(Color(0.42, 0.45, 0.48), cloud * 0.8)
 	day_hor = day_hor.lerp(Color(0.55, 0.57, 0.58), cloud * 0.8)
 	sky_material.set_shader_parameter("top_color", night_top.lerp(day_top, day_k))
-	var hor := night_hor.lerp(day_hor, day_k).lerp(dusk_hor, dusk_k * 0.75 * clampf(day_k * 2.0, 0.0, 1.0))
+	var hor := night_hor.lerp(day_hor, day_k)
 	sky_material.set_shader_parameter("horizon_color", hor)
 	sky_material.set_shader_parameter("ground_horizon", hor.darkened(0.2))
 	sky_material.set_shader_parameter("ground_bottom", Color(0.08, 0.09, 0.07).lerp(Color(0.2, 0.22, 0.17), day_k))
-	sky_material.set_shader_parameter("energy", lerpf(0.25, 1.0, day_k))
+	sky_material.set_shader_parameter("energy", maxf(lerpf(0.78, 1.0, day_k), blue * 0.9))
 	sky_material.set_shader_parameter("day", day_k)
+	var moon_vis := full * m_up * (1.0 - day_k) * (1.0 - 0.85 * cloud)
+	sky_material.set_shader_parameter("moon_dir", moon_direction())
+	sky_material.set_shader_parameter("moon_glow", moon_vis)
+	sky_material.set_shader_parameter("milky", (1.0 - day_k) * (1.0 - cloud) * (1.0 - 0.55 * full * m_up))
 	sky_material.set_shader_parameter("cloud_cover", cloud_cover)
 	sky_material.set_shader_parameter("cloud_offset", _cloud_offset)
 	RenderingServer.global_shader_parameter_set(&"cloud_offset", _cloud_offset)
@@ -293,22 +419,39 @@ func update_visuals() -> void:
 	sky_material.set_shader_parameter("cloud_shade", Color(0.52, 0.58, 0.68).lerp(Color(0.42, 0.45, 0.5), cloud))
 	# Overcast days lose the sun but gain sky light.
 	# (0.62 by day: under a dense spruce canopy the shade otherwise went near black)
-	environment.ambient_light_energy = lerpf(0.35, 1.0, day_k) * (1.0 + 0.4 * cloud)  # the blue sky lights the shade
-	# Distance takes the sky's blue (aerial perspective), warmer toward evening.
-	environment.fog_light_color = hor.lerp(day_top, 0.25 * day_k).darkened(0.05)
+	environment.ambient_light_energy = lerpf(0.62, 0.84, day_k) * (1.0 + 0.4 * cloud) * lerpf(1.0, _b_amb, _b_k)
+	# Distance takes the sky's blue (aerial perspective). Near sunset that far air warms with the low sun.
+	var far_air := day_top.lerp(Color(0.98, 0.66, 0.42), gold * 0.45)
+	environment.fog_light_color = hor.lerp(far_air, 0.65 * day_k).darkened(0.03).lerp(_b_fog, _b_k * 0.55)
+	environment.fog_sun_scatter = lerpf(0.32, 0.7, gold)
+	# The river takes the same sky as the ridges: blue in the body, the horizon on the glint.
+	var zenith := night_top.lerp(day_top, day_k)
+	var glint: Color = sun.light_color if elev > 0.02 else Color(0.78, 0.84, 0.96)
+	RenderingServer.global_shader_parameter_set(&"water_zenith", Vector3(zenith.r, zenith.g, zenith.b))
+	RenderingServer.global_shader_parameter_set(&"water_horizon", Vector3(hor.r, hor.g, hor.b))
+	RenderingServer.global_shader_parameter_set(&"water_glint", Vector3(glint.r, glint.g, glint.b))
+	RenderingServer.global_shader_parameter_set(&"water_moon_dir", moon_direction())
 	# day: a light haze that layers the distance (near trees crisp, far ridges paling into blue), still kilometres
 	# denser than before: the second range is already paler than the first, the far one almost sky (depth layers)
-	environment.fog_density = lerpf(0.006, 0.0011, day_k) + 0.0012 * dusk_k * day_k + fog_extra + cloud * 0.0015
-	environment.volumetric_fog_albedo = Color(1.0, 0.93, 0.82).lerp(hor, 0.3)
+	# A clear night is the clearest air of the day: distant ridges stay as blue silhouettes. Cloud and weather still thicken it.
+	environment.fog_density = (lerpf(0.0014, 0.00135, day_k) + 0.001 * gold + fog_extra + cloud * 0.0015) * lerpf(1.0, _b_fog_mul, _b_k)
+	# a snow storm in the north closes the horizon: the ridge, the sky and the ground become one white
+	var blow := 0.0
+	if w != null and w.rain > 0.35:
+		var where := _view_xz()
+		blow = w.rain * ForestWorld.cold_at(where.x, where.y)
+	environment.fog_density += blow * 0.01
+	environment.fog_light_color = environment.fog_light_color.lerp(Color(0.86, 0.89, 0.93), blow * 0.75)
+	environment.volumetric_fog_albedo = Color(0.70, 0.82, 0.96).lerp(Color(1.0, 0.74, 0.48), gold * 0.4).lerp(_b_fog, _b_k * 0.35)
 	# Shafts only while the sun is high. At a low angle the same pass walks every tree and is what stalls the evening.
-	var want_shafts := bool(Settings.quality().volfog) and elev > 0.3
+	var want_shafts := bool(Settings.quality().volfog) and elev > 0.45
 	environment.volumetric_fog_enabled = want_shafts
 	# a visible haze in the air under the canopy: the sun cuts shafts through it (forward scattering)
-	environment.volumetric_fog_density = 0.009 + 0.006 * dusk_k
+	environment.volumetric_fog_density = lerpf(0.0035, 0.007, gold)
 	# Valley mist: thick in the early morning and at dusk, burnt off by midday.
 	var morning := clampf(1.0 - absf(time_hours - 6.5) / 3.0, 0.0, 1.0)
 	var evening := clampf(1.0 - absf(time_hours - 20.0) / 2.5, 0.0, 1.0)
-	environment.fog_height_density = 0.06 * maxf(morning, evening * 0.6) + fog_extra * 3.0
+	environment.fog_height_density = 0.06 * maxf(morning, evening * 0.6) + fog_extra * 3.0 + _b_mist * _b_k
 
 
 # ---------------------------------------------------------------- night sky
@@ -365,10 +508,11 @@ func _update_night_sky(day_k: float, cloud: float, m_elev: float, m_up: float) -
 	_moon_disc.global_position = eye + dir * MOON_DIST
 	_moon_disc.visible = m_elev > -0.05
 	_moon_mat.set_shader_parameter("phase", moon_phase())
+	_moon_mat.set_shader_parameter("low", clampf(1.0 - m_elev, 0.0, 1.0))
 	# A pale day moon when it lingers after sunrise; clouds veil it.
 	_moon_mat.set_shader_parameter("visibility", m_up * lerpf(0.2, 1.0, 1.0 - day_k) * (1.0 - 0.8 * cloud))
 	_stars.global_position = eye
 	# Stars fade in after dusk, vanish under cloud, and wash out around a bright full moon.
-	var night := (1.0 - smoothstep(0.0, 0.35, day_k)) * (1.0 - cloud) * (1.0 - 0.35 * moon_fullness() * m_up)
+	var night := (1.0 - smoothstep(0.0, 0.35, day_k)) * (1.0 - cloud) * (1.0 - 0.2 * moon_fullness() * m_up)
 	_stars.visible = night > 0.01
 	_stars_mat.set_shader_parameter("night", night)

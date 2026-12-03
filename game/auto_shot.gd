@@ -3,8 +3,8 @@ extends Node
 ## DEV TOOL: deterministic screenshots for verification.
 ## Usage: godot --path . -- --autoshot=/abs/out.png [--shot-frames=120] [--shot-hour=21.5] [--shot-scenario=inventory]
 ## Scenarios: none, inventory, journal, pause, camp (lit fire + bed in view), kit (starter items), prompt (aim at sticks),
-## tribe (Neanderthal clan + two sapiens in a row), tribelife (a camp at work / asleep; SHOT_CAMP=hunters|clan|gatherers),
-## flow (menu → new game through the loading screen; run on main_menu.tscn), keyart (menu art, SHOT_HERD / SHOT_FIRE), build (hut + lean-to + blueprint + active ghost), buildmenu (radial menu), fauna (all species, live), spear / club / bow / axe / knife (weapon in hand; bow mid-draw unless SHOT_REST, SHOT_AIM, SHOT_HOLD), arrows (arrows shot into a deer from the side), river (main river valley from the bank), house (3/4 view of the build demo), farm (garden beds + wild plants), tree (a standing tree at eye level, SHOT_TREE, SHOT_DIST).
+## tribe (Skyrang with two Frosttusk), tribelife (a clan city at work or asleep; SHOT_CAMP=kharum|north|varkai),
+## flow (menu → new game through the loading screen; run on main_menu.tscn), keyart (menu art, SHOT_HERD / SHOT_FIRE), build (hut + lean-to + blueprint + active ghost), buildmenu (radial menu), fauna (all species, live), spear / club / bow / axe / knife (weapon in hand; bow mid-draw unless SHOT_REST, SHOT_AIM, SHOT_HOLD), arrows (arrows shot into a deer from the side), river (main river valley from the bank), house (3/4 view of the build demo), farm (garden beds + wild plants), tree (a standing tree at eye level, SHOT_TREE, SHOT_DIST), blood (a pool, a trail and a spray on the ground in front of the camera).
 
 var out_path := ""
 var frames := 120
@@ -49,6 +49,38 @@ static func attach_if_requested(parent: Node) -> void:
 		parent.get_tree().root.add_child.call_deferred(s)
 		return
 	parent.add_child.call_deferred(s)
+
+
+func _lay_blood(session: GameSession) -> void:
+	var p := session.player
+	var fwd := -p.global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length() < 0.01:
+		fwd = Vector3(0, 0, -1)
+	fwd = fwd.normalized()
+	var w := session.world
+	var origin := p.global_position + fwd * 2.5
+	Gore.decal(w, origin, 0.9)
+	for i in 7:
+		var at := origin + fwd * (0.55 + float(i) * 0.48)
+		var smear := fwd * (1.7 if i > 1 else 0.0)
+		Gore.decal(w, at, 0.16 if i > 0 else 0.22, smear)
+
+
+func _hit_spray(session: GameSession) -> void:
+	var p := session.player
+	var fwd := -p.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3(0, 0, -1)
+	var at := p.global_position + fwd * 2.4 + Vector3.UP * 1.05
+	Gore.burst(session.world, at, fwd + Vector3.UP * 0.35, 22)
+
+
+func _city_people(session: GameSession, id: String) -> void:
+	var c := Camps.site(Camps.REGIONAL_BASES[id])
+	session.world.camps._spawn_regional_guards(id, c, int(Camps.REGIONAL_BASES[id].level))
+	# The shot may move these people away from their city; leave them in the scene.
+	session.world.camps.set_process(false)
 
 
 func _ready() -> void:
@@ -208,16 +240,23 @@ func _ready() -> void:
 		if _env("alt") != "":  # SHOT_ALT=m: hover that high above the ground (player physics frozen) for relief views
 			p.global_position.y += float(_env("alt"))
 			p.set_physics_process(false)
-	if scenario == "tribe":  # the Neanderthal clan in a row with two Homo sapiens gatherers, held in their idle pose
+	if scenario == "blood":
 		session.world.wildlife.enabled = false
-		session.world.factions.change(&"clan", 100.0)
+		p.set_physics_process(false)
+		p.head.rotation.x = -0.22
+	if scenario == "tribe":  # Skyrang in a row with two Frosttusk, held in their idle pose
+		session.world.wildlife.enabled = false
+		_city_people(session, "kharum")
+		_city_people(session, "north")
+		session.world.factions.change(&"kharum", 100.0)
+		session.world.factions.change(&"north", 100.0)
 		var cam := p.get_viewport().get_camera_3d()
 		var fwd := -cam.global_transform.basis.z
 		fwd.y = 0.0
 		fwd = fwd.normalized()
 		var right := fwd.cross(Vector3.UP)
-		var ids := ["npc_clan_0", "npc_clan_2", "npc_clan_1", "npc_gatherers_0", "npc_gatherers_1", "npc_clan_3"]
-		if _env("ids") != "":  # e.g. SHOT_IDS=npc_clan_0,npc_gatherers_1 for close portraits
+		var ids := ["npc_base_kharum_0", "npc_base_kharum_2", "npc_base_kharum_1", "npc_base_north_0", "npc_base_north_1", "npc_base_kharum_3"]
+		if _env("ids") != "":  # e.g. SHOT_IDS=npc_base_kharum_0,npc_base_north_1 for close portraits
 			ids.assign(_env("ids").split(",", false))
 		for i in ids.size():
 			var n: HumanNPC = session.world.camps.npcs[ids[i]]
@@ -233,9 +272,11 @@ func _ready() -> void:
 				n._anim.speed_scale = 0.0
 				n._anim.seek(float(_env("anim_t")), true)
 		p.head.rotation.x = float(_env("pitch")) if _env("pitch") != "" else -0.12
-	if scenario == "tribelife":  # a camp seen from outside: at work by day, asleep around the fire at night
+	if scenario == "tribelife":  # a clan city seen from outside: at work by day, asleep around the fire at night
 		session.world.wildlife.enabled = false
-		var g: TribeGroup = session.world.camps.groups["camp_" + str(_env("camp") if _env("camp") != "" else "hunters")]
+		var city := str(_env("camp") if _env("camp") != "" else "kharum")
+		_city_people(session, city)
+		var g: TribeGroup = session.world.camps.groups["base_" + city]
 		var at := g.home + Vector3(1.5, 0.0, -9.5)  # the side without shelters
 		p.global_position = session.world.ground_point(at.x, at.z) + Vector3.UP * 0.3
 		p.look_at(Vector3(g.home.x, p.global_position.y, g.home.z))
@@ -439,7 +480,10 @@ func _ready() -> void:
 				p.swing_pos = Vector3(q[0], q[1], q[2])
 	if scenario.begins_with("tribe_"):
 		var fname := scenario.substr(6)
-		var c := Camps.site(session.world.factions.def_of(StringName(fname)))
+		if not Camps.REGIONAL_BASES.has(fname):
+			fname = "kharum"
+		_city_people(session, fname)
+		var c := Camps.site(Camps.REGIONAL_BASES[fname])
 		var center := session.world.ground_point(c.x, c.y)
 		var at := center + Vector3(cos(-1.25), 0, sin(-1.25)) * 6.5
 		p.global_position = session.world.ground_point(at.x, at.z) + Vector3.UP * 0.3
@@ -450,7 +494,8 @@ func _ready() -> void:
 		session.world.factions.change(StringName(fname), 60.0)  # friendly for a calm screenshot
 	if scenario == "gore":
 		session.world.wildlife.enabled = false
-		var c := Camps.site(session.world.factions.def_of(&"hunters"))
+		var c := Camps.site(Camps.REGIONAL_BASES["kharum"])
+		_city_people(session, "kharum")
 		var center := session.world.ground_point(c.x, c.y)
 		var at := center + Vector3(cos(-1.25), 0, sin(-1.25)) * 4.0
 		p.global_position = session.world.ground_point(at.x, at.z) + Vector3.UP * 0.3
@@ -500,7 +545,7 @@ func _ready() -> void:
 	if scenario == "river":  # upstream along the main river from its west bank (valley shape, shoreline)
 		session.world.wildlife.enabled = false
 		var w := session.world
-		var z := -400.0
+		var z := -1800.0  # North Pass, upstream of the lake on the C3 map
 		var at := Vector2(w.river_x(z) - 38.0, z)
 		p.global_position = w.ground_point(at.x, at.y) + Vector3.UP * 0.3
 		var ahead := Vector2(w.river_x(z - 140.0) - 6.0, z - 140.0)
@@ -524,9 +569,10 @@ func _ready() -> void:
 		p.head.rotation.x = 0.35
 	if scenario == "waterfall":  # the falls from across the river, a little downstream
 		session.world.wildlife.enabled = false
-		var wf: Waterfall = session.world.waterfalls[0]
-		var back := float(_env("dist")) if _env("dist") != "" else 34.0
-		var slant := float(_env("slant")) if _env("slant") != "" else 0.55
+		var index := clampi(int(_env("falls")), 0, session.world.waterfalls.size() - 1)
+		var wf: Waterfall = session.world.waterfalls[index]
+		var back := float(_env("dist")) if _env("dist") != "" else 18.0
+		var slant := float(_env("slant")) if _env("slant") != "" else 2.4
 		var at := Vector2(wf.foot.x, wf.foot.z) + Vector2(back * slant, back)
 		print("WATERFALL lip=", wf.lip, " foot=", wf.foot)
 		p.global_position = session.world.ground_point(at.x, at.y) + Vector3.UP * 0.3
@@ -821,12 +867,16 @@ func _process(delta: float) -> void:
 			"craft": session.open_craft()
 			"pause": session.open_pause()
 			"buildmenu": session.open_build_menu()
+	if scenario == "blood" and _n == 24:
+		_lay_blood(get_parent() as GameSession)
+	if scenario == "blood" and _n == frames - 6:
+		_hit_spray(get_parent() as GameSession)
 	if _gore_pending and _n == 30:
 		_gore_pending = false
 		var gs := get_parent() as GameSession
 		var axe := ItemDB.get_item(&"stone_axe")
-		var a: HumanNPC = gs.world.camps.npcs["npc_hunters_0"]
-		var b: HumanNPC = gs.world.camps.npcs["npc_hunters_1"]
+		var a: HumanNPC = gs.world.camps.npcs["npc_base_kharum_0"]
+		var b: HumanNPC = gs.world.camps.npcs["npc_base_kharum_1"]
 		for id: String in gs.world.camps.npcs.keys():
 			(gs.world.camps.npcs[id] as HumanNPC).set_physics_process(false)
 		var pl := gs.player
@@ -1044,6 +1094,17 @@ static func _freeze_pose(p: Player, spec: String) -> void:
 	p.swing_twist = pose[2]
 	if _env("stwist") != "":
 		p.swing_twist = float(_env("stwist"))
+	# A frozen blow is the combat hold the swing is tuned from, edge turned when the move says so.
+	var fighting := phase != "rest"
+	p._combat_w = 1.0 if fighting else 0.0
+	p._combat_applied = fighting
+	var roll := 0.0
+	if fighting and move != &"raw" and p.inventory.hand and p.inventory.hand.get_data().has_tag(&"tool_axe"):
+		roll = float(p.MOVES[move].get("roll", 0.0))
+	p._edge_roll = roll
+	if p._hand_visual and is_instance_valid(p._hand_visual):
+		HandModels.apply_hold(p._hand_item_id, p._hand_visual, 0.0, p._combat_w, roll)
+		p._apply_swing_pose()
 
 
 func _build_demo(session: GameSession) -> void:

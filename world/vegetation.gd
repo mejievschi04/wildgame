@@ -20,17 +20,18 @@ static func climate_tree(id: String, x: float, z: float, species: StringName) ->
 	var j := ForestWorld.jungle_at(x, z)
 	var t := ForestWorld.tundra_at(x, z)
 	if h < j:
-		return [&"palm" if absi(hash(id + "palm")) % 10 < 3 else &"jungle", lerpf(1.0, 1.05, j)]
+		# Two canopy shapes and a palm often enough that the stand is not one repeated crown.
+		var sc := absi(hash(id + "jscale")) % 1000 / 1000.0
+		return [&"palm" if absi(hash(id + "palm")) % 10 < 4 else &"jungle", lerpf(0.9, 1.18, sc)]
 	if t > 0.0:
 		if h < t * 0.85:
 			return []
-		return [&"spruce", lerpf(1.0, 0.5, t)]  # a few stunted spruce out on the tundra
+		var sc := absi(hash(id + "stunt")) % 1000 / 1000.0
+		return [&"spruce", lerpf(1.0, lerpf(0.42, 0.68, sc), t)]  # full spruce at the edge, wind-stunted out on the tundra
 	# the steppe's lone broadleaves; the swamp's alder carr
 	if ForestWorld.steppe_at(x, z) > 0.4 or ForestWorld.swamp_at(x, z) > 0.4:
 		return [&"alder", 0.9]
 	if ForestWorld.taiga_at(x, z) > 0.5:
-		if ForestWorld.glacier_at(x, z) > 0.1:
-			return []  # nothing grows on the ice
 		return [&"pine" if absi(hash(id + "taiga")) % 10 < 2 else &"spruce", 1.0]  # snowy taiga: conifers only
 	return [species, 1.0]
 
@@ -179,7 +180,7 @@ func _mask_at(mask: Image, x: float, z: float) -> float:
 
 func _ok_ground(x: float, z: float) -> bool:
 	var h := world.height_at(x, z)
-	return not ForestWorld.on_volcanic_rock(x, z) and h > 0.55 and h < 125.0 and world.normal_at(x, z).y > 0.86 and ForestWorld.glacier_at(x, z) < 0.05 \
+	return h > 0.55 and h < 125.0 and world.normal_at(x, z).y > 0.86 \
 		and absf(x) < ForestWorld.PLAYABLE and absf(z) < ForestWorld.PLAYABLE and world.creek_distance(x, z) > 4.5 and not world.in_cave_cut(x, z, 2.0)
 
 
@@ -296,7 +297,8 @@ func _place_ground_cover(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 	for i in prop_count:
 		var x := origin.x + _rng.randf() * CHUNK
 		var z := origin.y + _rng.randf() * CHUNK
-		if world.water_distance(x, z) < 11.0 or not _ok_ground(x, z) or _within_clearance(x, z, pile_positions):
+		if world.water_distance(x, z) < 11.0 or not _ok_ground(x, z) or _within_clearance(x, z, pile_positions) \
+				or ForestWorld.jungle_at(x, z) > 0.5:
 			continue
 		var index := _rng.randi_range(0, _ground_prop_meshes.size() - 1)
 		var scale := _rng.randf_range(0.8, 1.5)
@@ -305,17 +307,22 @@ func _place_ground_cover(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 		var id := "region_%d_%d_shrub_%d" % [key.x, key.y, i]
 		world.spawn_scattered_resource(root, id, &"bush", _ground_prop_meshes[index], prop_xf)
 	var n_fern := int(CHUNK * CHUNK * FERN_DENSITY)
+	var chunk_j := ForestWorld.jungle_at(origin.x + CHUNK * 0.5, origin.y + CHUNK * 0.5)
 	if region == &"meyra":
 		n_fern = int(CHUNK * CHUNK * 0.08)
+	if chunk_j > 0.45:
+		n_fern = int(CHUNK * CHUNK * 0.14)
 	for i in n_fern:
 		var x := origin.x + _rng.randf() * CHUNK
 		var z := origin.y + _rng.randf() * CHUNK
+		var jg := ForestWorld.jungle_at(x, z)
 		# under the trees and along forest edges; a few out in the meadow; none under the snow of the north
-		if _rng.randf() > clampf(_mask_at(mask, x, z) * 1.3 + 0.08, 0.0, 1.0) or not _ok_ground(x, z) \
+		var cover := clampf(_mask_at(mask, x, z) * 1.3 + jg * 0.9 + 0.08, 0.0, 1.0)
+		if _rng.randf() > cover or not _ok_ground(x, z) \
 				or ForestWorld.taiga_at(x, z) > 0.4 \
 				or _within_clearance(x, z, pile_positions):
 			continue
-		var xf := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(1.1, 2.0)),
+		var xf := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(1.3, 2.4) * lerpf(1.0, 1.5, jg)),
 			world.ground_point(x, z) + Vector3(0, -0.05, 0))
 		f_xf[_rng.randi() % ferns.size()].append(xf)
 	var center := Vector3(origin.x + CHUNK * 0.5, 0, origin.y + CHUNK * 0.5)
@@ -419,8 +426,7 @@ func _place_outcrops(key: Vector2i, origin: Vector2, root: Node3D, occupied: Arr
 		if slope < 0.05 or rng.randf() > smoothstep(0.05, 0.2, slope):
 			continue
 		if world.height_at(x, z) < 1.5 or world.water_distance(x, z) < 6.0 or world.creek_distance(x, z) < 5.0 \
-				or world.in_cave_cut(x, z, 6.0) or Vector2(x, z).distance_to(ForestWorld.SPAWN) < 30.0 \
-				or ForestWorld.glacier_at(x, z) > 0.05:
+				or world.in_cave_cut(x, z, 6.0) or Vector2(x, z).distance_to(ForestWorld.SPAWN) < 30.0:
 			continue
 		if not world.is_scatter_site_free(x, z, 2.5) or _within_clearance(x, z, occupied):
 			continue
@@ -466,7 +472,7 @@ func _place_outcrops(key: Vector2i, origin: Vector2, root: Node3D, occupied: Arr
 		mmi.multimesh = mm
 		mmi.position = center
 		var scree := mesh in (_outcrop_meshes[&"small"] as Array)
-		if ForestWorld.taiga_at(center.x, center.z) > 0.05:
+		if ForestWorld.cold_at(center.x, center.z) > 0.05:
 			mmi.material_overlay = snow_overlay()
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if scree else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		mmi.visibility_range_end = ROCK_RANGE * 0.5 if scree else OUTCROP_RANGE
@@ -518,7 +524,7 @@ func _place_understory(key: Vector2i, origin: Vector2, species: StringName, root
 		var x := origin.x + rng.randf() * CHUNK
 		var z := origin.y + rng.randf() * CHUNK
 		if not _ok_tree_ground(x, z) or world.water_distance(x, z) < 8.0 \
-				or Vector2(x, z).distance_to(ForestWorld.SPAWN) < 25.0 or ForestWorld.jungle_at(x, z) > 0.5:
+				or Vector2(x, z).distance_to(ForestWorld.SPAWN) < 25.0:
 			continue
 		var tn := ForestWorld.tundra_at(x, z)
 		var f := maxf(_mask_at(world.forest_mask, x, z), smoothstep(0.35, 0.8, FarForest.grove_at(x, z)))
@@ -532,7 +538,7 @@ func _place_understory(key: Vector2i, origin: Vector2, species: StringName, root
 			what = &"sapling"
 		elif roll < 0.04 + edge * 0.59 + inside * 0.37:
 			what = &"log" if rng.randf() < 0.6 else &"stump"
-		if what == &"" or (tn > 0.6 and what != &"bush") or (ForestWorld.taiga_at(x, z) > 0.5 and what == &"bush"):
+		if what == &"" or (tn > 0.6 and what != &"bush"):
 			continue
 		var r := 1.6 if what == &"log" else 0.7
 		if not world.is_scatter_site_free(x, z, r) or _within_clearance(x, z, occupied):
@@ -541,14 +547,16 @@ func _place_understory(key: Vector2i, origin: Vector2, species: StringName, root
 		var ground := world.ground_point(x, z)
 		match what:
 			&"bush":
-				var sc := rng.randf_range(0.75, 1.35) * lerpf(1.0, 0.55, tn)  # low, wind-cropped on the tundra
+				var sc := rng.randf_range(0.75, 1.35) * lerpf(1.0, 0.42, maxf(tn, ForestWorld.taiga_at(x, z)))  # dwarf shrubs where the wind crops them
 				var id := "region_%d_%d_underbush_%d" % [key.x, key.y, i]
 				world.spawn_scattered_resource(root, id, &"bush", bush_pick[rng.randi() % 2],
 					Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * sc), ground - Vector3(0, 0.05, 0)))
 			&"sapling":
 				var sp := species if rng.randf() < 0.6 else &"spruce"
+				if ForestWorld.jungle_at(x, z) > 0.45:
+					sp = &"jungle"
 				var climate := climate_tree("u%d_%d_%d" % [key.x, key.y, i], x, z, sp)
-				if climate.is_empty() or climate[0] in [&"palm", &"jungle"]:
+				if climate.is_empty():
 					continue
 				if not _sapling_meshes.has(climate[0]):
 					var list: Array[Mesh] = []
@@ -595,7 +603,7 @@ func _place_understory(key: Vector2i, origin: Vector2, species: StringName, root
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		mmi.position = center
-		if ForestWorld.taiga_at(center.x, center.z) > 0.05:
+		if ForestWorld.cold_at(center.x, center.z) > 0.05:
 			mmi.material_overlay = snow_overlay()
 		# only logs and stumps cast shadows: leaf cards in the shadow pass cost as much again as drawing them
 		var leafy := not (mesh == _log_mesh or mesh in _stump_meshes)
@@ -707,7 +715,7 @@ func _place_groves(key: Vector2i, origin: Vector2, region: StringName, species: 
 		if clear:
 			continue
 		var sp := species
-		if species != &"spruce" and rng.randf() < 0.35:
+		if cj < 0.4 and species != &"spruce" and rng.randf() < 0.35:
 			sp = &"spruce"
 		var sc := rng.randf_range(0.7, 1.3) * lerpf(0.75, 1.0, g) * tree_scale(density)  # younger, smaller at the edge
 		var yaw := rng.randf() * TAU
@@ -910,8 +918,8 @@ func _within_clearance(x: float, z: float, positions: Array[Vector2]) -> bool:
 func _ok_tree_ground(x: float, z: float) -> bool:
 	var h := world.height_at(x, z)
 	# conifers cling to steep mountainsides (up to ~54°); in the valleys trees want gentler ground
-	return not ForestWorld.on_volcanic_rock(x, z) and h > 1.5 and h < ForestWorld.treeline(x, z) \
-		and world.normal_at(x, z).y > (0.58 if h > 35.0 else 0.72) and ForestWorld.glacier_at(x, z) < 0.05 \
+	return h > 1.5 and h < ForestWorld.treeline(x, z) \
+		and world.normal_at(x, z).y > (0.58 if h > 35.0 else 0.72) \
 		and absf(x) < ForestWorld.PLAYABLE and absf(z) < ForestWorld.PLAYABLE and world.creek_distance(x, z) > 5.5 and not world.in_cave_cut(x, z, 4.0)
 
 
@@ -931,6 +939,9 @@ func _place_forest_floor(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 				if ResourceLoader.exists(path):
 					list.append(AssetLib.mesh(path))
 			_floor_meshes[kind] = list
+		var ferns: Array[Mesh] = []
+		ferns.assign(_fern_meshes)
+		_floor_meshes[&"fern"] = ferns
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(hash(Vector3i(key.x, key.y, ForestWorld.SEED + 7717)))
 	var xfs: Dictionary = {}   # Mesh -> Array[Transform3D]
@@ -947,7 +958,16 @@ func _place_forest_floor(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 		var roll := rng.randf()
 		var kind: StringName
 		var sc: float
-		if roll < 0.38:
+		var jg := ForestWorld.jungle_at(x, z)
+		if jg > 0.45:
+			# Broad leaves and ferns. The temperate floor (nettles, pine saplings, meadow flowers) does not belong here.
+			if roll < 0.62:
+				kind = &"fern"; sc = rng.randf_range(1.8, 2.9)
+			elif roll < 0.88:
+				kind = &"bush"; sc = rng.randf_range(1.5, 2.6)
+			else:
+				kind = &"weed"; sc = rng.randf_range(5.0, 8.0)
+		elif roll < 0.38:
 			kind = &"bush"; sc = rng.randf_range(1.2, 2.2)          # waist- to head-high thickets
 		elif roll < 0.58:
 			kind = &"nettle"; sc = rng.randf_range(6.5, 9.5)       # the scans are a few cm: grown to knee height
@@ -961,7 +981,7 @@ func _place_forest_floor(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 		if list.is_empty():
 			continue
 		# a clump: flowers and weeds grow in patches, bushes and saplings alone
-		var count := rng.randi_range(4, 9) if kind in [&"flowers", &"weed", &"nettle"] else (rng.randi_range(1, 3) if kind == &"bush" else 1)
+		var count := rng.randi_range(4, 9) if kind in [&"flowers", &"weed", &"nettle"] else (rng.randi_range(2, 4) if kind in [&"bush", &"fern"] else 1)
 		var mesh: Mesh = list[rng.randi() % list.size()]
 		for c in count:
 			var spread := 2.2 if kind == &"bush" else 1.6

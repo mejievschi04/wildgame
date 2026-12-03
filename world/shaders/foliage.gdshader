@@ -16,6 +16,7 @@ uniform float height_ref = 12.0; // local height where sway reaches full strengt
 // Trees: shade the crown as one soft volume (normals pointing out from the trunk axis) instead of per leaf card,
 // darken its inside and underside, and pull the leaf colour toward a deeper green.
 uniform bool crown = false;
+uniform bool snow_crown = false;   // conifers: snow sits on the upper boughs, the trunk stays dark
 uniform float crown_center = 9.0;    // model-space height of the crown's middle
 uniform float crown_radius = 3.5;
 uniform vec3 color_mul = vec3(1.0);
@@ -23,6 +24,7 @@ uniform float far_begin = 0.0;   // FarForest copies: hidden closer than this (t
 
 varying float v_ao;
 varying float v_cloud;
+global uniform float snow_loading;
 varying float v_snow;  // snow lying on the branches (the cold north): more on top, on upward-facing cards
 
 global uniform float wind_strength;
@@ -31,10 +33,11 @@ global uniform float rain_amount;
 
 void vertex() {
 	v_ao = 1.0;
-	// snow on the branches: from the card's own facing (before the crown's normal bend), heavier toward the top
-	vec3 wn0 = normalize(mat3(MODEL_MATRIX) * NORMAL);
-	v_snow = taiga_at((MODEL_MATRIX * vec4(VERTEX, 1.0)).xz) * clamp(0.55 + abs(wn0.y) * 0.6, 0.0, 1.0)
-		* mix(0.7, 1.0, clamp(VERTEX.y / max(height_ref, 0.1), 0.0, 1.0));
+	// Snow on the upper boughs of conifers. The trunk and the lower needles stay dark.
+	vec3 wpos0 = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float cold = max(max(taiga_at(wpos0.xz), tundra_at(wpos0.xz)), smoothstep(230.0, 300.0, wpos0.y));
+	float crown_h = smoothstep(0.22, 0.62, clamp(VERTEX.y / max(height_ref, 0.1), 0.0, 1.0));
+	v_snow = snow_crown ? smoothstep(0.2, 0.65, cold) * crown_h : 0.0;
 	if (crown) {
 		vec3 out_dir = vec3(VERTEX.x, (VERTEX.y - crown_center) * 0.45, VERTEX.z);
 		float r = length(VERTEX.xz);
@@ -68,10 +71,10 @@ void vertex() {
 void fragment() {
 	vec4 c = texture(albedo_tex, UV) * albedo_tint;
 	ALBEDO = c.rgb * color_mul * mix(1.0, v_ao, 0.5) * mix(1.0, 0.58, v_cloud);
-	// snow clings in clumps along the needles: a broken white over the top of each card
-	float clump = smoothstep(0.25, 0.65, fract(sin(dot(floor(UV * 9.0), vec2(12.9898, 78.233))) * 43758.5453));
-	float snow = clamp(v_snow * (0.55 + 0.6 * clump), 0.0, 0.92);
-	ALBEDO = mix(ALBEDO, vec3(0.86, 0.89, 0.93) * mix(1.0, v_ao, 0.4), snow);
+	// White clumps on the upper boughs. The lower needles stay dark, so the tree reads as a black comb.
+	float clump = smoothstep(0.22, 0.62, fract(sin(dot(floor(UV * 6.0 + VERTEX.xy), vec2(12.9898, 78.233))) * 43758.5453));
+	float snow = clamp(v_snow * (0.55 + 0.55 * clump) * (0.8 + 0.25 * snow_loading), 0.0, 0.95);
+	ALBEDO = mix(ALBEDO, vec3(0.92, 0.94, 0.97), snow);
 	AO = v_ao;
 	AO_LIGHT_AFFECT = 0.35;
 	ALPHA = c.a;

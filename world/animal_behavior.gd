@@ -129,9 +129,15 @@ func _freeze(a: Animal, p: Node3D) -> bool:
 		return true
 	if a.state != S.FREEZE:
 		return false
+	var scent := a._scented_predator()
+	if scent:
+		a.awareness = maxf(a.awareness, 0.5)
+		a.last_known = a._scent_point(scent)
+		a.threat = scent
 	var src := a.threat if a.threat and is_instance_valid(a.threat) else p
 	var d := src.global_position.distance_to(a.global_position) if src else INF
-	if a._predator_near() or d < 9.0 + 8.0 * a.mind.fear or a.awareness > a.mind.alert_threshold(0.75, a._uptime):
+	var scent_close := scent and a.state_time > 2.2 and scent.global_position.distance_to(a.global_position) < float(a.def.get("smell", 50.0)) * 0.5
+	if scent_close or a._predator_near() or d < 9.0 + 8.0 * a.mind.fear or a.awareness > a.mind.alert_threshold(0.75, a._uptime):
 		a.voice(&"alarm", 4.0)   # the snort, then it bolts
 		a._alarm_herd(src)
 		a._set_state(S.FLEE)
@@ -315,7 +321,8 @@ func desired(a: Animal, want: Dictionary) -> Dictionary:
 				var prey := a.threat as Animal
 				if prey and (prey._lookup_t > 0.0 or prey.state in [S.ALERT, S.FREEZE]):
 					speed = 0.0   # freezes while the prey looks up
-			elif has("pack_select") and a.leader() != a and dir != Vector3.ZERO:
+			elif has("pack_select") and a.leader() != a and dir != Vector3.ZERO \
+					and (a.threat == null or not is_instance_valid(a.threat) or not a.gives_scent_to(a.threat)):
 				dir = (a.threat.global_position - a.global_position).rotated(Vector3.UP, flank) if a.threat else dir
 	dir.y = 0.0
 	return {"dir": dir.normalized() if dir.length() > 0.01 else Vector3.ZERO, "speed": speed}
