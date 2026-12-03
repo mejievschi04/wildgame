@@ -9,19 +9,20 @@ signal closed
 const MIN_ZOOM := 1.0
 const MAX_ZOOM := 7.0
 ## Unexplored land: a faded, smoky hide you can just make out the relief through (not a black void).
-const FOG_COLOR := Color(0.10, 0.12, 0.16, 0.34)
+const FOG_COLOR := Color(0.20, 0.16, 0.10, 0.14)
 
 var player: Player
 var _view: Control  # the map canvas (clips, draws everything)
 var _map_tex: Texture2D
 var _fog_tex: ImageTexture
-var _zoom := 1.30
+var _zoom := 1.85
 var _center := Vector2(0.5, 0.5)  # map uv at the middle of the view
 var _drag := false
 var _dragged := 0.0
 var _teleport_click := false
 var _hover_uv := Vector2(-1, -1)
 var _info: Label
+var _place: Label
 var _loading: Label
 
 
@@ -30,25 +31,37 @@ func _ready() -> void:
 	theme = UITheme.get_theme(bool(Settings.get_value("accessibility", "high_contrast")))
 	visible = false
 	var bg := ColorRect.new()
-	bg.color = Color(0.09, 0.07, 0.05)
+	bg.color = Color(0.03, 0.02, 0.015)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
+	var hide := NinePatchRect.new()
+	hide.texture = UITheme.tex("Hide")
+	hide.patch_margin_left = UITheme.HIDE_EDGE
+	hide.patch_margin_top = UITheme.HIDE_EDGE
+	hide.patch_margin_right = UITheme.HIDE_EDGE
+	hide.patch_margin_bottom = UITheme.HIDE_EDGE
+	hide.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hide.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(hide)
 	_view = Control.new()
 	_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_view.offset_left = 78
+	_view.offset_top = 86
+	_view.offset_right = -78
+	_view.offset_bottom = -74
 	_view.clip_contents = true
 	_view.mouse_filter = Control.MOUSE_FILTER_STOP
 	_view.draw.connect(_draw_map)
 	_view.gui_input.connect(_on_input)
 	add_child(_view)
-	var top := HBoxContainer.new()
-	top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	top.offset_left = 40
-	top.offset_right = -40
-	top.offset_top = 24
-	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(top)
-	top.add_child(UITheme.label("WILDBOUND   /   HARTA LUMII", "HeadingLabel"))
-	var hint := UITheme.label("Derulează pentru zoom · Trage pentru deplasare · Clic pentru reper · F revine la poziția ta", "SmallLabel")
+	_place = UITheme.label("", "HeadingLabel")
+	_place.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_place.offset_top = 28
+	_place.offset_bottom = 68
+	_place.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_place.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_place)
+	var hint := UITheme.label(Loc.t("MAP_HINT", {"key": InputSetup.label(&"map")}), "SmallLabel")
 	hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	hint.offset_top = -46
 	hint.offset_bottom = -18
@@ -58,12 +71,10 @@ func _ready() -> void:
 	hint.add_theme_constant_override("outline_size", 7)
 	add_child(hint)
 	_info = UITheme.label("", "SmallLabel")
-	_info.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_info.offset_left = -520
-	_info.offset_right = -40
-	_info.offset_top = -60
-	_info.offset_bottom = -30
-	_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_info.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_info.offset_top = 60
+	_info.offset_bottom = 82
+	_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_info)
 	_loading = UITheme.label(Loc.t("MAP_LOADING"), "HeadingLabel")
 	_loading.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -81,7 +92,7 @@ func open() -> void:
 			_map_tex = ImageTexture.create_from_image(img)
 		_loading.visible = false
 	_fog_tex = ImageTexture.create_from_image(MapData.fog_image(player.world.map_fog))
-	_center = _clamp_center(_center)
+	_center = _clamp_center(MapData.to_uv(player.global_position.x, player.global_position.z))
 	UITheme.show_animated(self, true)
 	_view.queue_redraw()
 
@@ -217,6 +228,7 @@ func _draw_map() -> void:
 		v.draw_rect(Rect2(tl, span), Color(0.7, 0.6, 0.45))
 	if _fog_tex:
 		v.draw_texture_rect(_fog_tex, Rect2(tl, span), false, FOG_COLOR)
+	_draw_edge()
 	if _zoom > 2.7:
 		_draw_camps()
 	_draw_key_places()
@@ -226,21 +238,20 @@ func _draw_map() -> void:
 	_draw_player()
 	_draw_compass()
 	_draw_scale()
-	_draw_legend()
 	var w := player.world
-	var hint := ""
 	if _hover_uv.x >= 0.0 and _hover_uv.x <= 1.0 and _hover_uv.y >= 0.0 and _hover_uv.y <= 1.0:
 		var hp := MapData.from_uv(_hover_uv)
 		var ground := _ground_name_at(hp.x, hp.y)
-		if MapData.explored(w.map_fog, hp.x, hp.y):
-			hint = Loc.t("REGION_%s" % String(w.region_at(hp.x, hp.y)).to_upper())
-		else:
-			hint = Loc.t("MAP_UNEXPLORED")
-		if ground != "":
-			hint = ground + ("  ·  " + hint if hint != "" else "")
-	if w.waypoint != Vector3.INF:
-		hint += ("  ·  " if hint != "" else "") + Loc.t("MAP_WAYPOINT_DIST", {"n": roundi(w.waypoint.distance_to(player.global_position))})
-	_info.text = hint
+		var hovered := ground
+		if hovered == "" and MapData.explored(w.map_fog, hp.x, hp.y):
+			hovered = Loc.t("REGION_%s" % String(w.region_at(hp.x, hp.y)).to_upper())
+		if hovered != "":
+			_ink(UITheme.display_font(500, 1), _uv_to_screen(_hover_uv) + Vector2(14, -6), hovered, 15, UITheme.BONE_HI, HORIZONTAL_ALIGNMENT_LEFT)
+	_info.text = "" if w.waypoint == Vector3.INF else Loc.t("MAP_WAYPOINT_DIST", {"n": roundi(w.waypoint.distance_to(player.global_position))})
+	var stood := ""
+	if MapData.explored(w.map_fog, player.global_position.x, player.global_position.z):
+		stood = Loc.t("REGION_%s" % String(w.region_at(player.global_position.x, player.global_position.z)).to_upper())
+	_place.text = stood if stood != "" else Loc.t("MAP_UNEXPLORED")
 
 
 func _draw_camps() -> void:
@@ -260,18 +271,15 @@ func _draw_camps() -> void:
 		var col: Color = {&"hostile": Color(0.62, 0.12, 0.08), &"wary": Color(0.7, 0.45, 0.12),
 			&"neutral": Color(0.35, 0.3, 0.22), &"friendly": Color(0.25, 0.42, 0.2)}.get(stance, Color(0.3, 0.25, 0.2))
 		# a hut glyph: ring + roof
-		_view.draw_circle(p, 13.0, Color(0.92, 0.85, 0.7, 0.9))
-		_view.draw_arc(p, 13.0, 0, TAU, 24, col, 2.5, true)
-		_view.draw_colored_polygon(PackedVector2Array([p + Vector2(-8, 4), p + Vector2(8, 4), p + Vector2(0, -7)]), col)
+		_view.draw_circle(p, 8.0, Color(UITheme.BONE_HI, 0.92))
+		_view.draw_arc(p, 8.0, 0, TAU, 20, col, 2.0, true)
+		_view.draw_colored_polygon(PackedVector2Array([p + Vector2(-5, 2), p + Vector2(5, 2), p + Vector2(0, -5)]), col)
 		var key := "JOURNAL_%s_TITLE" % String(f).to_upper()
 		var label := Loc.t(key) if Loc.has_key(key) else String(f)
-		var sz := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15)
-		_view.draw_string(font, p + Vector2(-sz.x * 0.5, 30), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.15, 0.1, 0.06))
+		_ink(font, p + Vector2(0, 22), label, 14, UITheme.BONE, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _draw_key_places() -> void:
-	var camp := ForestWorld.SPAWN
-	_place_label(_world_to_screen(camp.x, camp.y), Loc.t("MAP_PLAYER_CAMP"), Color("b88c2d"), "camp")
 	# the three rival tribes of the C3 world (faction ids kept from the old map) and the Ruins of Arun
 	var entries := {
 		"north": ["JOURNAL_NORTH_TITLE", Color("224a73")],
@@ -284,67 +292,23 @@ func _draw_key_places() -> void:
 		_place_label(_world_to_screen(site.x, site.y), Loc.t(entries[id][0]), entries[id][1], id)
 
 
-func _place_label(p: Vector2, label: String, color: Color, kind: String) -> void:
+func _place_label(p: Vector2, label: String, color: Color, _kind: String) -> void:
+	_view.draw_circle(p, 7.0, Color(0.07, 0.05, 0.03, 0.55))
+	_view.draw_circle(p, 4.2, color)
+	_view.draw_arc(p, 6.2, 0, TAU, 18, Color(UITheme.BONE, 0.9), 1.3, true)
+	if _zoom < 1.8:
+		return
 	var font := UITheme.display_font(600, 1)
-	var size := 21
-	var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 30.0
-	var banner := p - Vector2(0, 23)
-	_draw_marker(banner, color, kind)
-	var rect := Rect2(p + Vector2(-width * 0.5, 1.0), Vector2(width, 31))
-	_view.draw_rect(rect, Color(0.045, 0.039, 0.030, 0.87))
-	_view.draw_string(font, p + Vector2(-width * 0.5 + 15, 23), label,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, size, UITheme.BONE_HI)
+	_ink(font, p + Vector2(0, 20), label, 15, UITheme.BONE_HI, HORIZONTAL_ALIGNMENT_CENTER)
 
 
-func _draw_marker(p: Vector2, color: Color, kind: String) -> void:
-	var ink := Color("ebd4ad")
-	if kind == "aruun":
-		_view.draw_colored_polygon(PackedVector2Array([p + Vector2(-17, -9), p + Vector2(-9, -15),
-			p + Vector2(8, -14), p + Vector2(17, -5), p + Vector2(14, 7), p + Vector2(-16, 7)]),
-			color.darkened(0.45))
-		for x in [-10.0, -3.0, 5.0, 11.0]:
-			_view.draw_line(p + Vector2(x, 6), p + Vector2(x + 1.0, -6 - absf(x) * 0.23), ink, 3.0, true)
-		_view.draw_line(p + Vector2(-16, 8), p + Vector2(16, 8), ink, 2.0, true)
-		return
-	var cloth := PackedVector2Array([p + Vector2(-17, -21), p + Vector2(17, -21), p + Vector2(15, 16),
-		p + Vector2(5, 11), p + Vector2(-3, 17), p + Vector2(-9, 12), p + Vector2(-15, 15)])
-	_view.draw_colored_polygon(cloth, color)
-	cloth.append(cloth[0])
-	_view.draw_polyline(cloth, color.darkened(0.5), 1.5, true)
-	_view.draw_line(p + Vector2(-20, -21), p + Vector2(20, -21), ink.darkened(0.32), 2.5, true)
-	match kind:
-		"camp":
-			var tipi := PackedVector2Array([p + Vector2(-8, 6), p + Vector2(0, -13), p + Vector2(8, 6)])
-			_view.draw_polyline(tipi, ink, 2.5, true)
-			_view.draw_line(p + Vector2(-11, 6), p + Vector2(11, 6), ink, 2.0, true)
-		"north":
-			_view.draw_line(p + Vector2(0, 8), p + Vector2(0, -4), ink, 3.0, true)
-			for x: float in [-1.0, 1.0]:
-				_view.draw_polyline(PackedVector2Array([p + Vector2(0, -3), p + Vector2(x * 9, -7),
-					p + Vector2(x * 10, -15)]), ink, 2.2, true)
-				_view.draw_line(p + Vector2(x * 8, -7), p + Vector2(x * 4, -15), ink, 1.8, true)
-		"kharum":
-			_view.draw_colored_polygon(PackedVector2Array([p + Vector2(-11, 6), p + Vector2(-2, -11),
-				p + Vector2(3, -4), p + Vector2(6, -9), p + Vector2(12, 6)]), ink)
-		_:
-			_view.draw_colored_polygon(PackedVector2Array([p + Vector2(-10, -11), p + Vector2(-7, 1),
-				p + Vector2(0, 8), p + Vector2(7, 1), p + Vector2(10, -11), p + Vector2(0, -6)]), ink)
-
-
-func _draw_legend() -> void:
-	if _zoom > 2.7 or _view.size.x < 840:
-		return
-	var origin := Vector2(30, 114)
-	_view.draw_rect(Rect2(origin, Vector2(185, 168)), Color(0.045, 0.039, 0.030, 0.88))
-	var font := get_theme_default_font()
-	_view.draw_string(font, origin + Vector2(16, 27), "Legendă", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, UITheme.BONE_HI)
-	var labels := ["Tabăra ta", "Trib rival", "Ruine", "Fiare"]
-	var colors := [Color("c99b3f"), Color("ac563d"), Color("c8aa8b"), Color("8c3a2a")]
-	for i in labels.size():
-		var y := 52.0 + i * 29.0
-		_view.draw_circle(origin + Vector2(22, y - 5), 5.0, colors[i])
-		_view.draw_string(font, origin + Vector2(39, y), labels[i],
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UITheme.BONE)
+func _ink(font: Font, at: Vector2, text: String, size: int, color: Color, align: HorizontalAlignment) -> void:
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var pos := at if align != HORIZONTAL_ALIGNMENT_CENTER else at - Vector2(width * 0.5, 0)
+	var shadow := Color(0.05, 0.03, 0.02, 0.88)
+	for o: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(0, 1)]:
+		_view.draw_string(font, pos + o, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, shadow)
+	_view.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
 
 const GROUND_COLOR: Dictionary = {
@@ -380,17 +344,10 @@ func _draw_animal_grounds() -> void:
 			var home: Dictionary = entry
 			var at: Array = home.get("at", [0.0, 0.0])
 			var p := _world_to_screen(float(at[0]), float(at[1]))
-			if _zoom > 2.2:
-				var metres := float(home.get("radius", 60.0))
-				var rad := metres / (2.0 * MapData.extent()) * _map_px()
-				_view.draw_arc(p, rad, 0, TAU, 40, Color(col, 0.55), 1.6, true)
-			_view.draw_circle(p, 6.5, Color(0.93, 0.86, 0.72, 0.95))
-			_view.draw_circle(p, 4.2, col)
-			if _zoom > 1.75:
-				var label := String(home.get("name", species))
-				var sz := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
-				_view.draw_string(font, p + Vector2(-sz.x * 0.5, 22), label,
-					HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.12, 0.08, 0.05))
+			_view.draw_circle(p, 5.5, Color(UITheme.BONE, 0.85))
+			_view.draw_circle(p, 3.4, col)
+			if _zoom > 3.6:
+				_ink(font, p + Vector2(0, 16), String(home.get("name", species)), 13, UITheme.BONE, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _draw_fires() -> void:
@@ -398,16 +355,9 @@ func _draw_fires() -> void:
 		if f.eternal or f.structure_id == "player_camp_fire":
 			continue
 		var p := _world_to_screen(f.global_position.x, f.global_position.z)
-		var col := Color(0.95, 0.5, 0.12) if f.is_lit() else Color(0.35, 0.3, 0.26)
-		_view.draw_circle(p, 11.0, Color(0.15, 0.1, 0.06, 0.85))
-		var pts := PackedVector2Array()
-		for i in 13:
-			var a := TAU * i / 12.0
-			var q := Vector2(sin(a) * 6.0, cos(a) * 6.0)
-			if q.y < 0.0:
-				q = Vector2(q.x * (1.0 + q.y / 6.0 * 0.7), q.y * 1.9)
-			pts.append(p + q + Vector2(0, 2))
-		_view.draw_colored_polygon(pts, col)
+		var col := Color(0.95, 0.52, 0.16) if f.is_lit() else Color(0.45, 0.4, 0.34)
+		_view.draw_circle(p, 7.0, Color(0.08, 0.05, 0.03, 0.8))
+		_view.draw_circle(p, 3.6, col)
 
 
 func _draw_waypoint() -> void:
@@ -415,43 +365,57 @@ func _draw_waypoint() -> void:
 	if w.waypoint == Vector3.INF:
 		return
 	var p := _world_to_screen(w.waypoint.x, w.waypoint.z)
-	var col := Color(0.62, 0.1, 0.08)
-	_view.draw_line(p + Vector2(-9, -9), p + Vector2(9, 9), col, 4.0, true)
-	_view.draw_line(p + Vector2(-9, 9), p + Vector2(9, -9), col, 4.0, true)
-	_view.draw_arc(p, 15.0, 0, TAU, 28, Color(col, 0.6), 2.0, true)
+	var here := _world_to_screen(player.global_position.x, player.global_position.z)
+	_view.draw_line(here, p, Color(UITheme.OCHRE, 0.45), 1.6, true)
+	var d := 8.0
+	var gem := PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)])
+	_view.draw_colored_polygon(gem, UITheme.DANGER)
+	_view.draw_polyline(gem + PackedVector2Array([gem[0]]), UITheme.BONE_HI, 1.4, true)
 
 
 ## The player: an arrow pointing where you look.
 func _draw_player() -> void:
 	var p := _world_to_screen(player.global_position.x, player.global_position.z)
 	var fwd3 := -player.global_transform.basis.z
-	var dir := Vector2(fwd3.x, fwd3.z).normalized()
-	var side := Vector2(-dir.y, dir.x)
-	var pts := PackedVector2Array([p + dir * 14.0, p - dir * 8.0 + side * 9.0, p - dir * 3.0, p - dir * 8.0 - side * 9.0])
-	_view.draw_circle(p, 16.0, Color(0.1, 0.07, 0.04, 0.35))
-	_view.draw_colored_polygon(pts, Color(0.98, 0.94, 0.82))
-	_view.draw_polyline(pts + PackedVector2Array([pts[0]]), Color(0.15, 0.08, 0.04), 2.0, true)
+	var dir := Vector2(fwd3.x, fwd3.z)
+	if dir.length_squared() < 0.01:
+		dir = Vector2.RIGHT
+	dir = dir.normalized()
+	var pts := Minimap.chevron(dir, 13.0)
+	for i in pts.size():
+		pts[i] += p
+	_view.draw_circle(p, 10.0, Color(0.05, 0.03, 0.02, 0.28))
+	_view.draw_colored_polygon(pts, UITheme.BONE_HI)
+	_view.draw_polyline(pts + PackedVector2Array([pts[0]]), Color(0.1, 0.06, 0.03), 1.8, true)
 
 
 func _draw_compass() -> void:
-	var c := Vector2(_view.size.x - 80, 120)
-	var ink := Color(0.88, 0.8, 0.62, 0.85)
-	_view.draw_arc(c, 34.0, 0, TAU, 40, ink, 2.0, true)
-	_view.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -30), c + Vector2(7, 0), c + Vector2(-7, 0)]), Color(0.75, 0.2, 0.12))
-	_view.draw_colored_polygon(PackedVector2Array([c + Vector2(0, 30), c + Vector2(7, 0), c + Vector2(-7, 0)]), ink)
-	var font := get_theme_default_font()
-	var n := "N"
-	var sz := font.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, 18)
-	_view.draw_string(font, c + Vector2(-sz.x * 0.5, -40), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, ink)
+	var c := Vector2(_view.size.x - 52, 52)
+	_view.draw_circle(c, 30.0, Color(0.06, 0.045, 0.03, 0.62))
+	_view.draw_arc(c, 27.0, 0, TAU, 48, Color(UITheme.OCHRE, 0.9), 1.5, true)
+	_view.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -22), c + Vector2(5, -2), c + Vector2(-5, -2)]), UITheme.DANGER)
+	_view.draw_colored_polygon(PackedVector2Array([c + Vector2(0, 22), c + Vector2(5, 2), c + Vector2(-5, 2)]), Color(UITheme.BONE, 0.8))
+	var font := UITheme.display_font(600, 1)
+	var n := Loc.t("MAP_NORTH")
+	var sz := font.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
+	_view.draw_string(font, c + Vector2(-sz.x * 0.5, -32), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UITheme.GOLD)
+
+
+func _draw_edge() -> void:
+	var s := _view.size
+	var bone := Color(UITheme.OCHRE, 0.55)
+	_view.draw_rect(Rect2(1, 1, s.x - 2, s.y - 2), bone, false, 1.2)
 
 
 func _draw_scale() -> void:
 	var metres := 500.0 if _zoom < 3.0 else 100.0
 	var px := metres / (2.0 * MapData.extent()) * _map_px()
-	var o := Vector2(40, _view.size.y - 50)
-	var ink := Color(0.88, 0.8, 0.62, 0.9)
-	_view.draw_line(o, o + Vector2(px, 0), ink, 3.0)
+	var o := Vector2(_view.size.x - 36.0 - px, _view.size.y - 28.0)
+	var ink := Color(UITheme.BONE, 0.9)
+	_view.draw_line(o, o + Vector2(px, 0), ink, 2.0)
 	for x in [0.0, px]:
-		_view.draw_line(o + Vector2(x, -6), o + Vector2(x, 6), ink, 2.0)
-	_view.draw_string(get_theme_default_font(), o + Vector2(0, -12), Loc.t("HUD_DISTANCE", {"n": int(metres)}),
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 15, ink)
+		_view.draw_line(o + Vector2(x, -5), o + Vector2(x, 5), ink, 1.6)
+	var label := Loc.t("HUD_DISTANCE", {"n": int(metres)})
+	var font := get_theme_default_font()
+	var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	_view.draw_string(font, o + Vector2((px - w) * 0.5, -8), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, ink)

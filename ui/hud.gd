@@ -41,6 +41,7 @@ var _toasts: VBoxContainer
 var _vignette: ColorRect
 var _fade: ColorRect
 var _build_box: VBoxContainer
+var _radar: Minimap
 var _caption: Label
 var _build_title: Label
 var _build_info: Label
@@ -68,6 +69,8 @@ func _ready() -> void:
 	_caption.modulate.a = 0.0
 	add_child(_caption)
 	Sfx.caption.connect(_on_caption)
+	_radar = Minimap.new()
+	add_child(_radar)
 	_fade = ColorRect.new()
 	_fade.color = Color(0, 0, 0, 0)
 	_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -83,6 +86,7 @@ func _ready() -> void:
 
 func bind(p: Player) -> void:
 	player = p
+	_radar.player = p
 	p.slept.connect(func(_h: float) -> void: fade_flash())
 	p.hurt.connect(func(_a: float) -> void: _hit_flash())
 
@@ -115,7 +119,7 @@ void fragment() {
 func _build_stats() -> void:
 	var box := VBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	box.position = Vector2(32, -40)
+	box.position = Vector2(230, -36)
 	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	box.custom_minimum_size.x = 260
 	box.add_theme_constant_override("separation", 5)

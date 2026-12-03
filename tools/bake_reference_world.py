@@ -339,23 +339,28 @@ def bake_map(h, file):
     ix = np.rint((coords + HALF) / (2*HALF) * (h.shape[0]-1)).astype(int)
     terrain = h[np.ix_(ix, ix)]
     x, z = np.meshgrid(coords, coords)
-    gz, gx = np.gradient(terrain, px)
-    normal = np.sqrt(1.0 + (gx*2.2)**2 + (gz*2.2)**2)
-    light = np.clip((.68 + gx*.94 + gz*.7) / normal, -.1, 1.2)
-    grain = fbm(Noise(211), x/245, z/245, 4)
+    # Shade a blurred copy of the ground. The old 2.2x slope turned every meadow into black ridges.
+    shade_h = concept_relief.soft_blur(terrain, 8)
+    gz, gx = np.gradient(shade_h, px)
+    normal = np.sqrt(1.0 + (gx * 1.1) ** 2 + (gz * 1.1) ** 2)
+    light = np.clip((0.42 - gx * 1.2 - gz * 0.8) / normal, 0.0, 1.0)  # broad forms, from the north-west
+    grain = fbm(Noise(211), x / 420, z / 420, 3)
     c = _CONCEPT(x, z)
-    cols = {"meadow": (.42, .50, .24), "forest": (.11, .25, .14), "rock": (.52, .47, .40), "snow": (.90, .93, .95),
-            "steppe": (.72, .62, .30), "red": (.62, .33, .18), "sand": (.78, .68, .47)}
+    cols = {"meadow": (.46, .56, .28), "forest": (.16, .34, .18), "rock": (.58, .52, .44), "snow": (.93, .95, .96),
+            "steppe": (.78, .68, .34), "red": (.70, .40, .24), "sand": (.84, .74, .52)}
     total = sum(np.clip(c[k], 0, 1) for k in cols) + 1e-3
     tint = sum(np.clip(c[k], 0, 1)[..., None] * np.array(v) for k, v in cols.items()) / total[..., None]
     snow_h = smoothstep(150.0, 300.0, terrain) * smoothstep(.05, .3, c["snow_wide"])
     tint += snow_h[..., None] * (np.array(cols["snow"]) - tint)
-    tint *= (.52 + .69*light + .13*grain)[..., None]
+    tint *= (0.68 + 0.40 * light + 0.02 * grain)[..., None]
+    water_mask = terrain < .12
+    shore = (~water_mask) & (concept_relief.soft_blur(water_mask.astype(np.float32), 1) > 0.04)
+    tint = np.where(shore[..., None], tint * 0.78, tint)
     depth = smoothstep(-1.5, -16., terrain)
-    aqua = np.array([.12, .43, .43])
-    deep = np.array([.027, .13, .20])
+    aqua = np.array([.10, .46, .52])
+    deep = np.array([.04, .20, .32])
     water = aqua + depth[..., None]*(deep-aqua)
-    tint = np.where((terrain < .12)[..., None], water, tint)
+    tint = np.where(water_mask[..., None], water, tint)
     img = np.empty((n, n, 4), np.uint8)
     img[..., :3] = np.clip(tint*255, 0, 255)
     img[..., 3] = 255
