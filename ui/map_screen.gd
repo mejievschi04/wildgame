@@ -209,7 +209,7 @@ func _teleport_on_map(uv: Vector2) -> void:
 		if player.test_move(pose, Vector3.ZERO, null, 0.001, true):
 			continue
 		player.teleport_to(destination)
-		MapData.reveal(world.map_fog, candidate.x, candidate.y, MapData.REVEAL_RADIUS)
+		world.reveal_map(candidate.x, candidate.y, MapData.REVEAL_RADIUS)
 		Sfx.play(&"ui_click")
 		close()
 		return
@@ -238,6 +238,7 @@ func _draw_map() -> void:
 	_draw_player()
 	_draw_compass()
 	_draw_scale()
+	_draw_legend()
 	var w := player.world
 	if _hover_uv.x >= 0.0 and _hover_uv.x <= 1.0 and _hover_uv.y >= 0.0 and _hover_uv.y <= 1.0:
 		var hp := MapData.from_uv(_hover_uv)
@@ -293,9 +294,7 @@ func _draw_key_places() -> void:
 
 
 func _place_label(p: Vector2, label: String, color: Color, _kind: String) -> void:
-	_view.draw_circle(p, 7.0, Color(0.07, 0.05, 0.03, 0.55))
-	_view.draw_circle(p, 4.2, color)
-	_view.draw_arc(p, 6.2, 0, TAU, 18, Color(UITheme.BONE, 0.9), 1.3, true)
+	Minimap.mark(_view, p, color, "clan")
 	if _zoom < 1.8:
 		return
 	var font := UITheme.display_font(600, 1)
@@ -344,8 +343,7 @@ func _draw_animal_grounds() -> void:
 			var home: Dictionary = entry
 			var at: Array = home.get("at", [0.0, 0.0])
 			var p := _world_to_screen(float(at[0]), float(at[1]))
-			_view.draw_circle(p, 5.5, Color(UITheme.BONE, 0.85))
-			_view.draw_circle(p, 3.4, col)
+			Minimap.mark(_view, p, col, "ground")
 			if _zoom > 3.6:
 				_ink(font, p + Vector2(0, 16), String(home.get("name", species)), 13, UITheme.BONE, HORIZONTAL_ALIGNMENT_CENTER)
 
@@ -356,8 +354,7 @@ func _draw_fires() -> void:
 			continue
 		var p := _world_to_screen(f.global_position.x, f.global_position.z)
 		var col := Color(0.95, 0.52, 0.16) if f.is_lit() else Color(0.45, 0.4, 0.34)
-		_view.draw_circle(p, 7.0, Color(0.08, 0.05, 0.03, 0.8))
-		_view.draw_circle(p, 3.6, col)
+		Minimap.mark(_view, p, col, "fire")
 
 
 func _draw_waypoint() -> void:
@@ -367,10 +364,7 @@ func _draw_waypoint() -> void:
 	var p := _world_to_screen(w.waypoint.x, w.waypoint.z)
 	var here := _world_to_screen(player.global_position.x, player.global_position.z)
 	_view.draw_line(here, p, Color(UITheme.OCHRE, 0.45), 1.6, true)
-	var d := 8.0
-	var gem := PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)])
-	_view.draw_colored_polygon(gem, UITheme.DANGER)
-	_view.draw_polyline(gem + PackedVector2Array([gem[0]]), UITheme.BONE_HI, 1.4, true)
+	Minimap.mark(_view, p, UITheme.DANGER, "waypoint")
 
 
 ## The player: an arrow pointing where you look.
@@ -390,32 +384,62 @@ func _draw_player() -> void:
 
 
 func _draw_compass() -> void:
-	var c := Vector2(_view.size.x - 52, 52)
-	_view.draw_circle(c, 30.0, Color(0.06, 0.045, 0.03, 0.62))
-	_view.draw_arc(c, 27.0, 0, TAU, 48, Color(UITheme.OCHRE, 0.9), 1.5, true)
-	_view.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -22), c + Vector2(5, -2), c + Vector2(-5, -2)]), UITheme.DANGER)
-	_view.draw_colored_polygon(PackedVector2Array([c + Vector2(0, 22), c + Vector2(5, 2), c + Vector2(-5, 2)]), Color(UITheme.BONE, 0.8))
+	var c := Vector2(_view.size.x - 58, 58)
+	_view.draw_circle(c, 34.0, Color(0.07, 0.05, 0.032, 0.78))
+	_view.draw_arc(c, 30.0, 0, TAU, 56, Color(0.16, 0.11, 0.07, 0.95), 5.0, true)
+	_view.draw_arc(c, 26.0, 0, TAU, 56, Color(UITheme.OCHRE, 0.9), 1.4, true)
+	_view.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -22), c + Vector2(6, -2), c + Vector2(-6, -2)]), UITheme.GOLD)
+	_view.draw_colored_polygon(PackedVector2Array([c + Vector2(0, 20), c + Vector2(5, 2), c + Vector2(-5, 2)]), Color(UITheme.BONE, 0.75))
 	var font := UITheme.display_font(600, 1)
 	var n := Loc.t("MAP_NORTH")
-	var sz := font.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
-	_view.draw_string(font, c + Vector2(-sz.x * 0.5, -32), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UITheme.GOLD)
+	var sz := font.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
+	_view.draw_string(font, c + Vector2(-sz.x * 0.5, -sz.y * 0.35), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UITheme.GOLD)
 
 
 func _draw_edge() -> void:
 	var s := _view.size
-	var bone := Color(UITheme.OCHRE, 0.55)
-	_view.draw_rect(Rect2(1, 1, s.x - 2, s.y - 2), bone, false, 1.2)
+	var ink := Color(UITheme.OCHRE, 0.72)
+	var arm := 26.0
+	for corner: Vector2 in [Vector2(10, 10), Vector2(s.x - 10, 10), Vector2(10, s.y - 10), Vector2(s.x - 10, s.y - 10)]:
+		var sx := -1.0 if corner.x > s.x * 0.5 else 1.0
+		var sy := -1.0 if corner.y > s.y * 0.5 else 1.0
+		_view.draw_line(corner, corner + Vector2(arm * sx, 0), ink, 2.0, true)
+		_view.draw_line(corner, corner + Vector2(0, arm * sy), ink, 2.0, true)
 
 
 func _draw_scale() -> void:
 	var metres := 500.0 if _zoom < 3.0 else 100.0
 	var px := metres / (2.0 * MapData.extent()) * _map_px()
-	var o := Vector2(_view.size.x - 36.0 - px, _view.size.y - 28.0)
-	var ink := Color(UITheme.BONE, 0.9)
-	_view.draw_line(o, o + Vector2(px, 0), ink, 2.0)
+	var o := Vector2(_view.size.x - 36.0 - px, _view.size.y - 36.0)
+	var ink := Color(UITheme.BONE, 0.92)
+	_view.draw_rect(Rect2(o + Vector2(-10, -22), Vector2(px + 20, 36)), Color(0.06, 0.04, 0.028, 0.72))
+	_view.draw_line(o, o + Vector2(px, 0), ink, 2.0, true)
 	for x in [0.0, px]:
-		_view.draw_line(o + Vector2(x, -5), o + Vector2(x, 5), ink, 1.6)
+		_view.draw_line(o + Vector2(x, -5), o + Vector2(x, 5), ink, 1.6, true)
 	var label := Loc.t("HUD_DISTANCE", {"n": int(metres)})
-	var font := get_theme_default_font()
+	var font := UITheme.display_font(500)
 	var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	_view.draw_string(font, o + Vector2((px - w) * 0.5, -8), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, ink)
+
+
+func _draw_legend() -> void:
+	var rows: Array = [
+		["you", UITheme.BONE_HI, Loc.t("MAP_LEGEND_YOU")],
+		["waypoint", UITheme.DANGER, Loc.t("MAP_LEGEND_MARK")],
+		["fire", Color(0.95, 0.52, 0.16), Loc.t("MAP_LEGEND_FIRE")],
+		["clan", Color("813f31"), Loc.t("MAP_LEGEND_CLAN")],
+		["ground", Color("6b4226"), Loc.t("MAP_LEGEND_HUNT")],
+	]
+	var font := UITheme.display_font(500)
+	var o := Vector2(22, _view.size.y - 28.0 - rows.size() * 22.0)
+	_view.draw_rect(Rect2(o + Vector2(-12, -8), Vector2(168, rows.size() * 22.0 + 16)), Color(0.06, 0.04, 0.028, 0.72))
+	for i in rows.size():
+		var at := o + Vector2(8, i * 22.0 + 8)
+		if rows[i][0] == "you":
+			var pts := Minimap.chevron(Vector2(0, -1), 7.0)
+			for k in pts.size():
+				pts[k] += at
+			_view.draw_colored_polygon(pts, UITheme.BONE_HI)
+		else:
+			Minimap.mark(_view, at, rows[i][1], rows[i][0], 0.7)
+		_view.draw_string(font, at + Vector2(16, 5), rows[i][2], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UITheme.BONE_HI)

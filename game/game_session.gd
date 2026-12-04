@@ -78,13 +78,7 @@ func _build_ui() -> void:
 	inventory_screen.bind(player)
 	inventory_screen.closed.connect(_on_ui_closed)
 	inventory_screen.build_requested.connect(open_build_menu)
-	inventory_screen.craft_requested.connect(open_craft)
-	craft_screen = CraftScreen.new()
-	craft_screen.player = player
-	layer.add_child(craft_screen)
-	craft_screen.bind(player)
-	craft_screen.closed.connect(_on_ui_closed)
-	craft_screen.inventory_requested.connect(func() -> void: open_inventory(0))
+	craft_screen = inventory_screen.craft_page
 	weapon_wheel = WeaponWheel.new()
 	weapon_wheel.player = player
 	layer.add_child(weapon_wheel)
@@ -146,13 +140,11 @@ func _process(delta: float) -> void:
 func is_ui_open() -> bool:
 	if inventory_screen == null:
 		return true
-	return inventory_screen.visible or craft_screen.visible or pause_menu.visible or death_screen.visible \
+	return inventory_screen.visible or pause_menu.visible or death_screen.visible \
 		or build_menu.visible or storage_screen.visible or map_screen.visible or weapon_wheel.visible
 
 
 func open_inventory(tab: int = 0) -> void:
-	if craft_screen and craft_screen.visible:
-		craft_screen.visible = false
 	player.placement.cancel()
 	player.input_enabled = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -161,13 +153,7 @@ func open_inventory(tab: int = 0) -> void:
 
 
 func open_craft() -> void:
-	if inventory_screen.visible:
-		inventory_screen.visible = false
-	player.placement.cancel()
-	player.input_enabled = false
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	hud.suppressed = true
-	craft_screen.open()
+	open_inventory(InventoryScreen.CRAFT_PAGE)
 
 
 func open_map() -> void:
@@ -182,6 +168,7 @@ func open_build_menu() -> void:
 	player.build.cancel()
 	player.input_enabled = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	hud.suppressed = true
 	build_menu.open()
 
 
@@ -207,7 +194,7 @@ func _on_ui_closed() -> void:
 func _on_player_died(cause: StringName) -> void:
 	player.input_enabled = false
 	weapon_wheel.close(false)
-	for ui: Control in [inventory_screen, craft_screen, build_menu, storage_screen, map_screen]:
+	for ui: Control in [inventory_screen, build_menu, storage_screen, map_screen]:
 		ui.visible = false
 	death_screen.show_death(cause)
 

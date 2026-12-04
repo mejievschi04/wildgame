@@ -14,10 +14,10 @@ const MAX_MARKERS := 3
 var suppressed := false
 var player: Player
 
-var _health: ProgressBar
-var _stamina: ProgressBar
-var _hunger: ProgressBar
-var _thirst: ProgressBar
+var _health: VitalGauge
+var _stamina: VitalGauge
+var _hunger: VitalGauge
+var _thirst: VitalGauge
 var _context_box: VBoxContainer
 var _temp_label: Label
 var _rest_label: Label
@@ -25,17 +25,30 @@ var _weight_label: Label
 var _cond_label: Label
 var _reticle: Control
 var _markers: Control
+var _reticle_hold := -1.0
+var _reticle_draw := -1.0
+var _reticle_aw := -1.0
+var _reticle_target: Object = null
+var _reticle_flags := -1
+var _mark_fires: Array[Campfire] = []
+var _mark_t := 0.0
+var _marks_on := true
+var _ctx_key := ""
+var _eq_key := ""
+var _prompt_idle := false
+var _vig_s := -1.0
+var _vig_cold := false
 var _prompt_box: VBoxContainer
 var _target_label: Label
 var _status_label: Label
-var _option_labels: Array[Label] = []
-var _hold_bar: ProgressBar
+var _option_rows: Array[HBoxContainer] = []
+var _hold_bar: VitalGauge
 # Equipped weapon (bottom right, Far Cry Primal style): no hotbar, the weapon wheel picks what you hold.
 var _eq_box: Control
 var _eq_icon: TextureRect
 var _eq_name: Label
 var _eq_sub: Label
-var _eq_bar: ProgressBar
+var _eq_bar: VitalGauge
 var _eq_hint: Label
 var _toasts: VBoxContainer
 var _vignette: ColorRect
@@ -117,14 +130,18 @@ void fragment() {
 
 
 func _build_stats() -> void:
+	var plate := PanelContainer.new()
+	plate.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	plate.position = Vector2(226, -28)
+	plate.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.add_theme_stylebox_override("panel", UITheme.flat(Color(0.06, 0.045, 0.03, 0.62), Color(UITheme.OCHRE, 0.32), 1, 2, 12.0))
+	add_child(plate)
 	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	box.position = Vector2(230, -36)
-	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	box.custom_minimum_size.x = 260
-	box.add_theme_constant_override("separation", 5)
+	box.custom_minimum_size.x = 248
+	box.add_theme_constant_override("separation", 6)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(box)
+	plate.add_child(box)
 	_context_box = VBoxContainer.new()
 	_context_box.add_theme_constant_override("separation", 2)
 	box.add_child(_context_box)
@@ -135,28 +152,24 @@ func _build_stats() -> void:
 	_cond_label.add_theme_color_override("font_color", UITheme.DANGER.lightened(0.25))
 	for l in [_cond_label, _temp_label, _rest_label, _weight_label]:
 		_context_box.add_child(l)
-	_health = _stat_row(box, "HUD_HEALTH", UITheme.DANGER, 10.0)
-	_stamina = _stat_row(box, "HUD_STAMINA", UITheme.BONE, 6.0)
+	_health = _gauge(box, "health", UITheme.DANGER, 26.0)
+	_stamina = _gauge(box, "stamina", UITheme.BONE_HI, 20.0)
 	var needs := HBoxContainer.new()
-	needs.add_theme_constant_override("separation", 14)
+	needs.add_theme_constant_override("separation", 12)
 	box.add_child(needs)
-	_hunger = _stat_row(needs, "HUD_HUNGER", UITheme.OCHRE, 5.0)
-	_thirst = _stat_row(needs, "HUD_THIRST", UITheme.WATER, 5.0)
+	_hunger = _gauge(needs, "hunger", UITheme.OCHRE, 20.0)
+	_thirst = _gauge(needs, "thirst", UITheme.WATER, 20.0)
 
 
-func _stat_row(parent: Container, key: String, color: Color, h: float) -> ProgressBar:
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 1)
-	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var l := UITheme.label(Loc.t(key), "MutedLabel")
-	l.add_theme_font_size_override("font_size", 13)
-	v.add_child(l)
-	var b := UITheme.bar(color, h)
-	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(b)
-	parent.add_child(v)
-	return b
+func _gauge(parent: Container, icon: String, color: Color, h: float) -> VitalGauge:
+	var g := VitalGauge.new()
+	g.icon_name = icon
+	g.fill = color
+	g.custom_minimum_size.y = h
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(g)
+	return g
 
 
 func _build_markers() -> void:
@@ -177,8 +190,8 @@ func _draw_markers() -> void:
 	var centre := size * 0.5
 	_draw_waypoint_marker(cam, size, centre)
 	var fires: Array = []
-	for f: Campfire in get_tree().get_nodes_in_group("campfire"):
-		if f.eternal or f.is_queued_for_deletion():
+	for f: Campfire in _mark_fires:
+		if not is_instance_valid(f):
 			continue
 		var d := f.global_position.distance_to(player.global_position)
 		if d >= MARKER_MIN_DIST:
@@ -308,18 +321,32 @@ func _build_prompt() -> void:
 	_prompt_box.add_theme_constant_override("separation", 2)
 	_prompt_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_prompt_box)
-	_target_label = UITheme.label("")
-	_status_label = UITheme.label("", "MutedLabel")
+	_target_label = UITheme.caption("", 22, UITheme.GOLD_HI, 600, 1)
+	_status_label = UITheme.caption("", 16, Color(UITheme.BONE, 0.78), 400)
 	for l in [_target_label, _status_label]:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_prompt_box.add_child(l)
 	for i in 2:
-		var l := UITheme.label("", "SmallLabel")
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_prompt_box.add_child(l)
-		_option_labels.append(l)
-	_hold_bar = UITheme.bar(UITheme.OCHRE, 3.0)
-	_hold_bar.custom_minimum_size.x = 160
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 10)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var cap := UITheme.keycap("")
+		cap.name = "key"
+		var plate := UITheme.flat(Color(UITheme.INK, 0.78), UITheme.GOLD, 1, 3, 8.0)
+		plate.content_margin_top = 1
+		plate.content_margin_bottom = 1
+		cap.add_theme_stylebox_override("panel", plate)
+		var verb := UITheme.caption("", 18, UITheme.BONE, 500)
+		verb.name = "verb"
+		row.add_child(cap)
+		row.add_child(verb)
+		_prompt_box.add_child(row)
+		_option_rows.append(row)
+	_hold_bar = VitalGauge.new()
+	_hold_bar.show_icon = false
+	_hold_bar.fill = UITheme.OCHRE
+	_hold_bar.custom_minimum_size = Vector2(160, 12)
 	_hold_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_prompt_box.add_child(_hold_bar)
 
@@ -350,8 +377,10 @@ func _build_hotbar() -> void:
 	_eq_sub = UITheme.label("", "SmallLabel")
 	_eq_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	txt.add_child(_eq_sub)
-	_eq_bar = UITheme.bar(UITheme.BONE, 3.0)
-	_eq_bar.custom_minimum_size.x = 120
+	_eq_bar = VitalGauge.new()
+	_eq_bar.show_icon = false
+	_eq_bar.fill = UITheme.BONE
+	_eq_bar.custom_minimum_size = Vector2(120, 10)
 	_eq_bar.size_flags_horizontal = Control.SIZE_SHRINK_END
 	txt.add_child(_eq_bar)
 	_eq_icon = TextureRect.new()
@@ -367,6 +396,13 @@ func _build_hotbar() -> void:
 
 func _update_equipped() -> void:
 	var h: ItemStack = player.inventory.hand
+	var id := String(h.id) if h else ""
+	var dur := h.durability if h else 0
+	var extra := player.inventory.count_of(&"arrow") if h and h.id == &"bow" else (player.inventory.count_of(h.id) if h else 0)
+	var key := "%s|%d|%d" % [id, dur, extra]
+	if key == _eq_key:
+		return
+	_eq_key = key
 	_eq_hint.text = Loc.t("HUD_WHEEL_HINT", {"key": InputSetup.label(&"weapon_wheel")})
 	if h == null:
 		_eq_icon.texture = null
@@ -381,8 +417,8 @@ func _update_equipped() -> void:
 	_eq_name.text = d.display_name()
 	_eq_bar.visible = d.has_durability()
 	if d.has_durability():
-		_eq_bar.max_value = d.max_durability
-		_eq_bar.value = h.durability
+		_eq_bar.ratio = float(h.durability) / float(maxi(d.max_durability, 1))
+		_eq_bar.fill = UITheme.GOOD if _eq_bar.ratio > 0.35 else UITheme.BAD
 	if h.id == &"bow":
 		_eq_sub.text = Loc.t("WHEEL_ARROWS", {"n": player.inventory.count_of(&"arrow")})
 	else:
@@ -411,9 +447,11 @@ func _build_build_hint() -> void:
 
 func _update_build_hint() -> void:
 	var b := player.build
-	_build_box.visible = b.active
 	if not b.active:
+		if _build_box.visible:
+			_build_box.visible = false
 		return
+	_build_box.visible = true
 	_build_title.text = Loc.t("BUILD_%s" % String(b.piece_id).to_upper())
 	if b.valid:
 		var parts := PackedStringArray()
@@ -449,18 +487,14 @@ func _on_item_gained(id: StringName, count: int) -> void:
 
 func _on_notify(text: String, kind: StringName) -> void:
 	var panel := PanelContainer.new()
-	var border := UITheme.OCHRE
+	var ink := UITheme.BONE
 	match kind:
-		&"danger": border = UITheme.DANGER
-		&"warn": border = UITheme.OCHRE.lightened(0.2)
-		&"good": border = UITheme.PINE.lightened(0.35)
-		_: border = Color(UITheme.BONE, 0.4)
-	var st := UITheme.flat(Color(UITheme.CHARCOAL, 0.82), Color.TRANSPARENT, 0, 3, 12.0)
-	st.border_width_left = 3
-	st.border_color = border
-	panel.add_theme_stylebox_override("panel", st)
+		&"danger": ink = UITheme.DANGER.lightened(0.35)
+		&"warn": ink = UITheme.OCHRE.lightened(0.15)
+		&"good": ink = UITheme.GOLD_HI
+	panel.add_theme_stylebox_override("panel", UITheme.cell_box(Color(1, 1, 1, 0.96), 12.0))
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var l := UITheme.label(text, "SmallLabel")
+	var l := UITheme.caption(text, 16, ink, 500)
 	panel.add_child(l)
 	_toasts.add_child(panel)
 	while _toasts.get_child_count() > MAX_TOASTS:
@@ -508,41 +542,82 @@ func _process_work(_delta: float) -> void:
 	if player == null:
 		return
 	var s := player.stats
-	_health.value = s.health
-	_stamina.value = s.stamina
-	_stamina.max_value = SurvivalStats.MAX
-	_hunger.value = s.hunger
-	_thirst.value = s.thirst
+	_health.ratio = s.health / SurvivalStats.MAX
+	_stamina.ratio = s.stamina / s.max_stamina()
+	_hunger.ratio = s.hunger / SurvivalStats.MAX
+	_thirst.ratio = s.thirst / SurvivalStats.MAX
 	_update_context(s)
 	_update_prompt()
 	_update_build_hint()
 	_update_equipped()
-	_reticle.queue_redraw()
-	_markers.queue_redraw()
+	var aw := {}
+	if player.world and player.world.wildlife:
+		aw = player.world.wildlife.max_awareness()
+	var hold := player.hold_ratio
+	var draw := player.draw_ratio() if player.drawing else 0.0
+	var flags := (1 if player.aiming else 0) | (2 if player.drawing else 0) | (4 if bool(aw.get("hostile", false)) else 0)
+	var awv := float(aw.get("value", 0.0))
+	if player.look_target != _reticle_target or absf(hold - _reticle_hold) > 0.01 or absf(draw - _reticle_draw) > 0.01 \
+			or absf(awv - _reticle_aw) > 0.02 or flags != _reticle_flags:
+		_reticle_target = player.look_target
+		_reticle_hold = hold
+		_reticle_draw = draw
+		_reticle_aw = awv
+		_reticle_flags = flags
+		_reticle.queue_redraw()
+	_mark_t -= _delta
+	if _mark_t <= 0.0:
+		_mark_t = 0.4
+		_mark_fires.clear()
+		for f: Campfire in get_tree().get_nodes_in_group("campfire"):
+			if not f.eternal and not f.is_queued_for_deletion():
+				_mark_fires.append(f)
+	var marks := player.world != null and player.world.waypoint != Vector3.INF
+	if not marks:
+		var here := player.global_position
+		for f: Campfire in _mark_fires:
+			if f.global_position.distance_squared_to(here) >= MARKER_MIN_DIST * MARKER_MIN_DIST:
+				marks = true
+				break
+	if marks or _marks_on:
+		_marks_on = marks
+		_markers.queue_redraw()
 	if _hit_t > 0.0:
 		_hit_t -= _delta
 		return
 	var low_health := clampf((40.0 - s.health) / 40.0, 0.0, 1.0)
 	var cold := clampf((36.2 - s.body_temp) / 1.5, 0.0, 1.0)
-	var m := _vignette.material as ShaderMaterial
-	if cold > low_health:
-		m.set_shader_parameter("tint", Color(0.55, 0.7, 0.85))
-		m.set_shader_parameter("strength", cold * 0.55)
-	else:
-		m.set_shader_parameter("tint", UITheme.DANGER)
-		m.set_shader_parameter("strength", low_health * 0.7)
+	var use_cold := cold > low_health
+	var strength := (cold if use_cold else low_health) * (0.55 if use_cold else 0.7)
+	if absf(strength - _vig_s) > 0.015 or use_cold != _vig_cold:
+		_vig_s = strength
+		_vig_cold = use_cold
+		var m := _vignette.material as ShaderMaterial
+		m.set_shader_parameter("tint", Color(0.55, 0.7, 0.85) if use_cold else UITheme.DANGER)
+		m.set_shader_parameter("strength", strength)
 	visible = not player.dead and not suppressed
 
 
 func _update_context(s: SurvivalStats) -> void:
+	var bits := 0
+	for i in CONDITION_KEYS.size():
+		if s.has_condition(CONDITION_KEYS[i]):
+			bits |= 1 << i
+	var key := "%d|%d|%d|%d|%d|%d" % [
+		int(s.body_temp * 10.0), int(s.last_effective_temp), int(s.rest),
+		1 if player.inventory.is_overweight() else 0,
+		roundi(player.oxygen * 100.0) if player.diving else 100, bits]
+	if key == _ctx_key:
+		return
+	_ctx_key = key
 	var feels_cold := s.last_effective_temp < 8.0
 	var show_temp := s.body_temp < 36.5 or s.body_temp > 37.6 or feels_cold
 	_temp_label.visible = show_temp
 	if show_temp:
-		var key := "HUD_COLD" if (s.body_temp < 37.0 or feels_cold) else "HUD_HOT"
-		_temp_label.text = Loc.t(key, {"t": "%.1f" % s.body_temp})
+		var temp_key := "HUD_COLD" if (s.body_temp < 37.0 or feels_cold) else "HUD_HOT"
+		_temp_label.text = Loc.t(temp_key, {"t": "%.1f" % s.body_temp})
 		_temp_label.add_theme_color_override("font_color",
-			Color(0.65, 0.8, 0.95) if key == "HUD_COLD" else UITheme.OCHRE)
+			Color(0.65, 0.8, 0.95) if temp_key == "HUD_COLD" else UITheme.OCHRE)
 	_rest_label.visible = s.rest < 30.0
 	_rest_label.text = Loc.t("HUD_TIRED")
 	_weight_label.visible = player.inventory.is_overweight()
@@ -560,6 +635,12 @@ func _update_context(s: SurvivalStats) -> void:
 func _update_prompt() -> void:
 	var t := player.look_target
 	var options := player.look_options
+	if t == null and options.is_empty() and player.look_track.is_empty() and player.hold_ratio <= 0.0:
+		if _prompt_idle:
+			return
+		_prompt_idle = true
+	else:
+		_prompt_idle = false
 	_prompt_box.visible = t != null and not options.is_empty()
 	if t == null and not player.look_track.is_empty():
 		var tr: Dictionary = player.look_track
@@ -568,8 +649,8 @@ func _update_prompt() -> void:
 		var mins := int(float(tr.age) / 60.0)
 		_status_label.text = Loc.t("TRACK_FRESH") if mins < 2 else Loc.t("TRACK_AGE", {"m": mins})
 		_status_label.visible = true
-		for l in _option_labels:
-			l.visible = false
+		for row in _option_rows:
+			row.visible = false
 		_hold_bar.visible = false
 		return
 	if not _prompt_box.visible:
@@ -577,25 +658,28 @@ func _update_prompt() -> void:
 			_prompt_box.visible = true
 			_target_label.text = t.get_display_name()
 			_status_label.visible = false
-			for l in _option_labels:
-				l.visible = false
+			for row in _option_rows:
+				row.visible = false
 			_hold_bar.visible = false
 		return
 	_target_label.text = t.get_display_name()
 	var status: String = t.get_status_text() if t.has_method("get_status_text") else ""
 	_status_label.text = status
 	_status_label.visible = status != ""
-	for i in _option_labels.size():
-		var l := _option_labels[i]
+	for i in _option_rows.size():
+		var row := _option_rows[i]
 		if i >= options.size():
-			l.visible = false
+			row.visible = false
 			continue
 		var o: Dictionary = options[i]
-		l.visible = true
-		var prefix := "[%s]  " % InputSetup.label(o.action)
-		if o.get("swing", false) and not o.enabled:
-			prefix = ""
-		l.text = prefix + str(o.text) + (Loc.t("HOLD_SUFFIX") if float(o.hold) > 0.0 and o.enabled else "")
-		l.modulate.a = 1.0 if o.enabled else 0.5
+		row.visible = true
+		var cap := row.get_node("key") as PanelContainer
+		var verb := row.get_node("verb") as Label
+		var show_key: bool = not (bool(o.get("swing", false)) and not bool(o.enabled))
+		cap.visible = show_key
+		if show_key:
+			(cap.get_child(0) as Label).text = InputSetup.label(o.action)
+		verb.text = str(o.text) + (Loc.t("HOLD_SUFFIX") if float(o.hold) > 0.0 and o.enabled else "")
+		row.modulate.a = 1.0 if o.enabled else 0.45
 	_hold_bar.visible = player.hold_ratio > 0.0
-	_hold_bar.value = player.hold_ratio * 100.0
+	_hold_bar.ratio = player.hold_ratio

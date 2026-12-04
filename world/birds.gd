@@ -98,7 +98,12 @@ func _process_work(delta: float) -> void:
 		if (f.target as Vector3).distance_to(c) < 25.0:
 			var a := _rng.randf() * TAU
 			f.target = p + Vector3(cos(a), 0, sin(a)) * _rng.randf_range(60.0, AREA)
-		var ground := world.height_at(c.x, c.z)
+		var flat := Vector2(c.x, c.z)
+		var ground: float = f.get("gy", 0.0)
+		if flat.distance_squared_to(f.get("gxz", Vector2(INF, INF))) > 256.0:
+			ground = world.height_at(c.x, c.z)
+			f.gy = ground
+			f.gxz = flat
 		var want := (f.target as Vector3) - c
 		want.y = 0.0
 		var dir := want.normalized() * float(f.speed)
@@ -127,7 +132,13 @@ func _process_work(delta: float) -> void:
 		r.angle = float(r.angle) + float(r.speed) * delta
 		var a: float = r.angle
 		var pos := c + Vector3(cos(a), 0, sin(a)) * float(r.radius)
-		pos.y = world.height_at(pos.x, pos.z) + float(r.height) + 6.0 * sin(_time * 0.3 + a)
+		var rflat := Vector2(pos.x, pos.z)
+		var rground: float = r.get("gy", 0.0)
+		if rflat.distance_squared_to(r.get("gxz", Vector2(INF, INF))) > 400.0:
+			rground = world.height_at(pos.x, pos.z)
+			r.gy = rground
+			r.gxz = rflat
+		pos.y = rground + float(r.height) + 6.0 * sin(_time * 0.3 + a)
 		var tangent := Vector3(-sin(a), 0, cos(a)) * signf(float(r.speed))
 		var basis := Basis.looking_at(tangent, Vector3.UP) * Basis(Vector3.FORWARD, 0.25 * signf(float(r.speed)))  # banking
 		_mm.set_instance_transform(idx, Transform3D(basis.scaled(Vector3.ONE * 3.2), pos))  # eagle-sized

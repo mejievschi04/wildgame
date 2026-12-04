@@ -73,19 +73,28 @@ void vertex() {
 	float lod = step(COLOR.g, 1.0 - 0.66 * smoothstep(radius * 0.35, radius * 0.6, dist));
 	float tg = 0.0;
 	float tn = 0.0;
+	// One fetch per climate map. taiga/jungle/steppe/red rock share biome_a; tundra/sand/swamp share biome_b.
+	vec4 climate_a = vec4(0.0);
+	vec4 climate_b = vec4(0.0);
 	bool visible_card = fade > 0.0 && lod > 0.0;
 	if (visible_card) {
-		float want = texture(grass_mask, wrapped / map_size + 0.5).r
-			* (1.0 - smoothstep(0.25, 0.55, texture(terrain_masks, wrapped / map_size + 0.5).r));  // not in creek beds
-		tg = taiga_at(wrapped);
+		vec2 map_uv = wrapped / map_size + 0.5;
+		climate_a = textureLod(biome_a, biome_uv(wrapped), 0.0);
+		climate_b = textureLod(biome_b, biome_uv(wrapped), 0.0);
+		tg = climate_a.r;
+		tn = climate_b.r;
+		float want = textureLod(grass_mask, map_uv, 0.0).r
+			* (1.0 - smoothstep(0.25, 0.55, textureLod(terrain_masks, map_uv, 0.0).r));  // not in creek beds
 		want *= (1.0 - 0.55 * tg);   // tufts poke through the taiga snow; the blanket stays the ground
 		// bare red rock of the badlands and the canyon, the sand of the Arun basin: only a few tufts
-		want *= (1.0 - 0.85 * redrock_at(wrapped)) * (1.0 - 0.9 * sand_at(wrapped));
-		tn = tundra_at(wrapped);
+		want *= (1.0 - 0.85 * climate_a.a) * (1.0 - 0.9 * climate_b.g);
 		visible_card = hash(inst.xz) <= want && hash(inst.xz + 53.0) <= 1.0 - 0.62 * tn;
 	}
 	for (int i = 0; i < 12 && visible_card; i++) {
-		if (bare[i].z > 0.0 && distance(wrapped, bare[i].xy) < bare[i].z) {
+		if (bare[i].z <= 0.0) {
+			break;  // empty slots are packed at the end
+		}
+		if (distance(wrapped, bare[i].xy) < bare[i].z) {
 			visible_card = false;
 		}
 	}
@@ -95,10 +104,10 @@ void vertex() {
 		vec2 grad;
 		float h = terrain_h(wrapped, grad);
 		float r2 = hash(inst.xz + 17.0);
-		float n1 = texture(macro_noise, wrapped * 0.013).r;
-		float dryness = smoothstep(0.5, 0.85, texture(macro_noise, wrapped * 0.004).r + (n1 - 0.5) * 0.3);
-		float tall = smoothstep(0.55, 0.72, texture(macro_noise, wrapped * 0.025 + vec2(0.71, 0.13)).r);
-		float bloom = smoothstep(0.6, 0.75, texture(macro_noise, wrapped * 0.03 + vec2(0.31, 0.77)).r) * (1.0 - dryness);
+		float n1 = textureLod(macro_noise, wrapped * 0.013, 0.0).r;
+		float dryness = smoothstep(0.5, 0.85, textureLod(macro_noise, wrapped * 0.004, 0.0).r + (n1 - 0.5) * 0.3);
+		float tall = smoothstep(0.55, 0.72, textureLod(macro_noise, wrapped * 0.025 + vec2(0.71, 0.13), 0.0).r);
+		float bloom = smoothstep(0.6, 0.75, textureLod(macro_noise, wrapped * 0.03 + vec2(0.31, 0.77), 0.0).r) * (1.0 - dryness);
 		// which clump: flowers in their patches, tall grass in its swathes, dry clumps where the meadow is dry
 		float col = 0.0;
 		float hmul = 1.0;
@@ -115,9 +124,9 @@ void vertex() {
 			// the shoreline's reed beds are gatherable clumps (Vegetation), not a wall of cards
 		}
 		// climate: lush, tall jungle undergrowth in the south; short, sparse, rusty tundra sward in the north
-		float jg = jungle_at(wrapped);
-		float st = steppe_at(wrapped);
-		float swp = swamp_at(wrapped);
+		float jg = climate_a.g;
+		float st = climate_a.b;
+		float swp = climate_b.b;
 		if (!forest_floor) {
 			// the steppe: tall, dry golden grass, few flowers; the swamp: tall lush sedge
 			if (r2 < st * 0.85) col = 2.0;
@@ -162,7 +171,7 @@ void vertex() {
 			local.xz += wind_dir * gust * sway * (0.35 + 0.65 * wind_strength) * top * top * 0.3 * hscale;
 		}
 		for (int i = 0; i < 8; i++) {
-			if (movers[i].z <= 0.0) continue;
+			if (movers[i].z <= 0.0) break;  // empty slots are packed at the end
 			vec2 away = wrapped - movers[i].xy;
 			float l = length(away);
 			if (l >= movers[i].z) continue;

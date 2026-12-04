@@ -24,10 +24,11 @@ var _count: Label
 var _key: Label
 var _dur: ProgressBar
 var _last_sig := ""
+var _over := false
 
 
 func _ready() -> void:
-	var px := 58.0 if compact else 66.0
+	var px := 58.0 if compact else 72.0
 	custom_minimum_size = Vector2(px, px)
 	mouse_filter = Control.MOUSE_FILTER_PASS if compact else Control.MOUSE_FILTER_STOP
 	if compact:
@@ -78,6 +79,12 @@ func _ready() -> void:
 	_dur.offset_top = -6
 	_dur.offset_bottom = -3
 	_dur.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_entered.connect(func() -> void:
+		_over = true
+		_apply_style())
+	mouse_exited.connect(func() -> void:
+		_over = false
+		_apply_style())
 	overlay.add_child(_dur)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_apply_style()
@@ -144,14 +151,8 @@ static func describe(s: ItemStack) -> String:
 
 
 func _apply_style() -> void:
-	var border := Color(UITheme.BONE, 0.12)
-	var bw := 1
-	if highlight:
-		border = Color(UITheme.OCHRE, 0.7)
-	if selected:
-		border = UITheme.OCHRE
-		bw = 2
-	add_theme_stylebox_override("panel", UITheme.flat(Color(UITheme.CHARCOAL, 0.72), border, bw, 4, 0.0))
+	var hot := selected or highlight or _over
+	add_theme_stylebox_override("panel", UITheme.cell_box(Color(1.45, 1.3, 1.1) if hot else Color(1, 1, 1, 0.92), 6.0))
 
 
 func _gui_input(event: InputEvent) -> void:

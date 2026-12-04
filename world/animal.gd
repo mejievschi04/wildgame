@@ -128,6 +128,7 @@ var _pinned_t := 0.0   # >0: borne to the ground by a pounce or a slam
 var _air := 0.0        # metres off the ground (tossed by horns or a trunk)
 var _air_v := 0.0
 var _combo_left := 0   # blows still to chain straight after the one that landed
+var _anim_acc := 0.0   # time owed to the skeleton while it is off screen
 
 
 func setup(p_species: StringName, p_world: ForestWorld, pos: Vector3, seed: int, p_id: String = "") -> void:
@@ -859,7 +860,7 @@ func _physics_work(delta: float) -> void:
 				_model.position = Vector3.ZERO
 		# a carcass keeps the momentum of the killing blow, slides off steep ground and lies along the slope
 		if world:
-			var n := HitPhysics.ground_normal(world, global_position.x, global_position.z)
+			var n := locomotion.sampled_normal()
 			_push_v = HitPhysics.corpse_slide(_push_v, n, delta) if is_on_floor() else _push_v
 			HitPhysics.align_to_ground(_model, self, n, 1.0, delta)
 		velocity.x = _push_v.x
@@ -877,6 +878,7 @@ func _physics_work(delta: float) -> void:
 		move_and_slide()
 		if not falls.update_tumble(delta):
 			_animate()
+		_pace_anim(delta)
 		locomotion.snap_ground()
 		if lion:
 			lion.after_pose()
@@ -931,6 +933,7 @@ func _physics_work(delta: float) -> void:
 		locomotion.move(delta)
 	behavior.physics(self, delta)
 	_animate()
+	_pace_anim(delta)
 	_leave_tracks(delta)
 	locomotion.snap_ground()
 	if lion:
@@ -1172,6 +1175,40 @@ func _alarm_herd(source: Node3D) -> void:
 
 
 # ---------------------------------------------------------------- presentation
+
+## A body you can see, or one in a fight, keeps a full skeleton. The rest of the herd advances in short steps.
+func _watched() -> bool:
+	if state in [State.CHASE, State.ATTACK, State.FLEE] or _bite_anim_t > 0.0 or _stagger_t > 0.0:
+		return true
+	if grip.on != null or not grip.held_by.is_empty():
+		return true
+	if not is_inside_tree():
+		return true
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return true
+	if global_position.distance_squared_to(cam.global_position) <= 256.0:  # 16 m: a turn would show them at once
+		return true
+	return cam.is_position_in_frustum(global_position + Vector3.UP * 1.2)
+
+
+func _pace_anim(delta: float) -> void:
+	if _anim == null or is_dead():
+		return
+	if _watched():
+		if _anim.callback_mode_process != AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE:
+			if _anim_acc > 0.0:
+				_anim.advance(_anim_acc)
+				_anim_acc = 0.0
+			_anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+		return
+	if _anim.callback_mode_process != AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL:
+		_anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	_anim_acc += delta
+	if _anim_acc >= 0.08:
+		_anim.advance(_anim_acc)
+		_anim_acc = 0.0
+
 
 func _animate() -> void:
 	if _anim == null:

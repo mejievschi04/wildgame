@@ -15,34 +15,46 @@ func _ready() -> void:
 	theme = UITheme.get_theme(bool(Settings.get_value("accessibility", "high_contrast")))
 	visible = false
 	var dim := ColorRect.new()
-	dim.color = Color(0.04, 0.05, 0.04, 0.72)
+	dim.color = Color(0.035, 0.025, 0.016, 0.78)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 18)
+	row.add_theme_constant_override("separation", 22)
 	center.add_child(row)
-	_player_grid = _panel(row, Loc.t("COL_ITEMS"), 6)
-	_box_grid = _panel(row, Loc.t("STORAGE_TITLE"), 4)
-	var hint := UITheme.label(Loc.t("STORAGE_HINT"), "MutedLabel")
-	hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	hint.position.y -= 60
-	add_child(hint)
+	_player_grid = _panel(row, Loc.t("COL_ITEMS"), 6, true)
+	_box_grid = _panel(row, Loc.t("STORAGE_TITLE"), 4, false)
+	var bar := CenterContainer.new()
+	bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	bar.offset_top = -78
+	bar.offset_bottom = -30
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bar)
+	bar.add_child(UITheme.hint("@mouse_l", Loc.t("STORAGE_HINT")))
 
 
-func _panel(parent: Container, title: String, cols: int) -> GridContainer:
+func _panel(parent: Container, title: String, cols: int, hide: bool) -> GridContainer:
 	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UITheme.hide_box(28.0) if hide else UITheme.slab_box(22.0))
 	parent.add_child(p)
 	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
 	p.add_child(v)
-	v.add_child(UITheme.label(title, "HeadingLabel"))
-	v.add_child(HSeparator.new())
+	v.add_child(UITheme.caption(title.to_upper(), 22, UITheme.GOLD_HI, 600, 1))
+	var rule := TextureRect.new()
+	rule.texture = UITheme.tex("Stroke")
+	rule.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rule.stretch_mode = TextureRect.STRETCH_SCALE
+	rule.custom_minimum_size.y = 8
+	rule.modulate = UITheme.GOLD
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(rule)
 	var g := GridContainer.new()
 	g.columns = cols
-	g.add_theme_constant_override("h_separation", 6)
-	g.add_theme_constant_override("v_separation", 6)
+	g.add_theme_constant_override("h_separation", 8)
+	g.add_theme_constant_override("v_separation", 8)
 	v.add_child(g)
 	return g
 

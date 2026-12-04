@@ -191,7 +191,10 @@ static func explored(fog: PackedByteArray, x: float, z: float) -> bool:
 
 ## Fog as an image: alpha = how unexplored (soft edges come from linear filtering when drawn bigger).
 static func fog_image(fog: PackedByteArray) -> Image:
-	var img := Image.create(FOG_RES, FOG_RES, false, Image.FORMAT_LA8)
-	for i in fog.size():
-		img.set_pixel(i % FOG_RES, i / FOG_RES, Color(1.0, 1.0, 1.0, 1.0 - fog[i] / 255.0))
-	return img
+	var px := PackedByteArray()
+	px.resize(FOG_RES * FOG_RES * 2)
+	var n := mini(fog.size(), FOG_RES * FOG_RES)
+	for i in n:
+		px[i * 2] = 255
+		px[i * 2 + 1] = 255 - fog[i]
+	return Image.create_from_data(FOG_RES, FOG_RES, false, Image.FORMAT_LA8, px)

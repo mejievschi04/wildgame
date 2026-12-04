@@ -180,6 +180,9 @@ var _spear: Node3D
 var _spear_hand := -1
 var _spear_axis := Vector3.ZERO
 var _carry_node: Node3D
+var _carry_hand := -2  # -2 unknown, -1 no bone
+var _anim_acc := 0.0
+var _vis_acc := 0.0
 var _look: Marker3D
 var _look_mods: Array[LookAtModifier3D] = []
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
@@ -530,13 +533,54 @@ func _process(delta: float) -> void:
 	PerfMonitor.add_usec(&"npc_vis", int(Time.get_ticks_usec() - t0))
 
 
+## Close, on screen, or in a fight: the face and the spear update every frame. The rest catch up in short steps.
+func _watched() -> bool:
+	if state == State.COMBAT or _attack_time >= 0.0 or _stagger_t > 0.0:
+		return true
+	if not is_inside_tree():
+		return true
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return true
+	if global_position.distance_squared_to(cam.global_position) <= 256.0:
+		return true
+	return cam.is_position_in_frustum(global_position + Vector3.UP * 1.4)
+
+
+func _pace_anim(delta: float) -> void:
+	if _anim == null or is_dead():
+		return
+	if _watched():
+		if _anim.callback_mode_process != AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE:
+			if _anim_acc > 0.0:
+				_anim.advance(_anim_acc)
+				_anim_acc = 0.0
+			_anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+		return
+	if _anim.callback_mode_process != AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL:
+		_anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	_anim_acc += delta
+	if _anim_acc >= 0.08:
+		_anim.advance(_anim_acc)
+		_anim_acc = 0.0
+
+
 func _process_work(delta: float) -> void:
+	if not _watched():
+		_vis_acc += delta
+		if _vis_acc < 0.08:
+			return
+		delta = _vis_acc
+		_vis_acc = 0.0
+	else:
+		_vis_acc = 0.0
 	if is_instance_valid(_spear):
 		_pose_spear(delta)
 	if is_instance_valid(_carry_node) and _skel:
-		var hand := _skel.find_bone("hand_l")
-		if hand >= 0:
-			var xf := _skel.global_transform * _skel.get_bone_global_pose(hand)
+		if _carry_hand < -1:
+			_carry_hand = _skel.find_bone("hand_l")
+		if _carry_hand >= 0:
+			var xf := _skel.global_transform * _skel.get_bone_global_pose(_carry_hand)
 			_carry_node.global_position = xf.origin + xf.basis.y.normalized() * 0.09
 	_update_look(delta)
 
@@ -1322,10 +1366,12 @@ func _physics_work(delta: float) -> void:
 	_update_attack(delta)
 	_move(delta)
 	_animate()
+	_pace_anim(delta)
 
 
 func _tick_tower_archer(delta: float) -> void:
 	_animate()
+	_pace_anim(delta)
 	move_and_slide()
 	_think_t -= delta
 	if _think_t > 0.0 or not armed:

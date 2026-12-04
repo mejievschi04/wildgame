@@ -72,6 +72,7 @@ var _camp_clearings: Array[Vector2] = []
 var journal: Array[String] = []
 ## World map: explored cells (MapData fog), the player's waypoint, the painted map (ready when map_task finishes).
 var map_fog := MapData.new_fog()
+var map_fog_rev := 0  # climbs only when a new cell is revealed, so the minimap skips idle redraws
 var waypoint := Vector3.INF
 var map_image: Image
 var _map_task := -1
@@ -218,7 +219,7 @@ func _ready() -> void:
 	if menu_mode:
 		day_night.frozen = true
 	else:
-		MapData.reveal(map_fog, SPAWN.x, SPAWN.y, MapData.START_REVEAL)
+		reveal_map(SPAWN.x, SPAWN.y, MapData.START_REVEAL)
 		_start_map_paint()
 
 
@@ -272,6 +273,12 @@ func _process(delta: float) -> void:
 	PerfMonitor.add_usec(&"world", int(Time.get_ticks_usec() - t0))
 
 
+## Marks explored land. The revision moves only when a cell actually changes.
+func reveal_map(x: float, z: float, radius: float) -> void:
+	if MapData.reveal(map_fog, x, z, radius):
+		map_fog_rev += 1
+
+
 func _process_work(delta: float) -> void:
 	if menu_mode:
 		return
@@ -279,7 +286,7 @@ func _process_work(delta: float) -> void:
 	if _map_t >= 0.5 and player:
 		_map_t = 0.0
 		var pp := (player as Node3D).global_position
-		MapData.reveal(map_fog, pp.x, pp.z, MapData.REVEAL_RADIUS)
+		reveal_map(pp.x, pp.z, MapData.REVEAL_RADIUS)
 	_sim_accum += delta
 	if _sim_accum >= 1.0:
 		for n in get_tree().get_nodes_in_group("slow_sim"):
@@ -1167,9 +1174,13 @@ func _scatter() -> void:
 	_scatter_kind(&"deadwood", 120, 1.3, anywhere)
 
 
+var _wetness := -1.0
+
 func set_ground_wetness(v: float) -> void:
-	if _terrain_mat:
-		_terrain_mat.set_shader_parameter("rain_wetness", v)
+	if absf(v - _wetness) < 0.004 or _terrain_mat == null:
+		return
+	_wetness = v
+	_terrain_mat.set_shader_parameter("rain_wetness", v)
 
 
 ## Forest density mask (0 clearing … 1 dense forest) from tree positions; drives terrain layers
@@ -1637,6 +1648,7 @@ func apply_save(d: Dictionary) -> void:
 		var raw := Marshalls.base64_to_raw(str(d.map_fog)).decompress(MapData.FOG_RES * MapData.FOG_RES, FileAccess.COMPRESSION_DEFLATE)
 		if raw.size() == MapData.FOG_RES * MapData.FOG_RES:
 			map_fog = raw
+			map_fog_rev += 1
 	var wp: Array = d.get("waypoint", []) if current else []
 	waypoint = Vector3(float(wp[0]), float(wp[1]), float(wp[2])) if wp.size() == 3 else Vector3.INF
 	for k: Variant in d.get("journal", []):

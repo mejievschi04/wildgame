@@ -93,6 +93,12 @@ func _ready() -> void:
 	if hour >= 0.0:
 		session.world.day_night.time_hours = hour
 	var p := session.player
+	if scenario == "hud":
+		p.stats.health = 64.0
+		p.stats.stamina = 38.0
+		p.stats.hunger = 22.0
+		p.stats.thirst = 71.0
+		p.stats.add_condition(&"bleeding")
 	if scenario in ["inventory", "camp", "kit", "journal", "prompt", "craft"]:
 		for id: StringName in [&"stick", &"stone", &"fiber", &"flint", &"berries", &"meat_raw"]:
 			p.inventory.add_item(id, 6)
@@ -109,6 +115,22 @@ func _ready() -> void:
 		var bpos := p.global_position + fwd * 4.0 + p.global_transform.basis.x * 2.2
 		session.world.spawn_structure(&"bed", Transform3D(Basis(Vector3.UP, 0.4), session.world.ground_point(bpos.x, bpos.z)))
 		p.head.rotation.x = -0.25
+	if scenario == "forage":  # a fruiting bush, a mushroom patch, a hazel and a leaf bed, in front of the player
+		session.world.wildlife.enabled = false
+		var fwd := -p.global_transform.basis.z
+		fwd.y = 0.0
+		fwd = fwd.normalized()
+		var side := fwd.cross(Vector3.UP)
+		var w := session.world
+		var origin := p.global_position
+		var bush := w._spawn_node(&"bush", (origin + fwd * 4.2).x, (origin + fwd * 4.2).z, 1.15)
+		if not bush.bears_fruit():
+			bush._add_berries(1.15)
+		w._spawn_node(&"mushroom", (origin + fwd * 2.4 + side * 1.5).x, (origin + fwd * 2.4 + side * 1.5).z, 1.0)
+		w._spawn_node(&"hazel", (origin + fwd * 4.6 - side * 1.7).x, (origin + fwd * 4.6 - side * 1.7).z, 1.05)
+		var bed_at := origin + fwd * 3.2 - side * 0.2
+		w.spawn_structure(&"bed", Transform3D(Basis(Vector3.UP, p.rotation.y), w.ground_point(bed_at.x, bed_at.z)))
+		p.head.rotation.x = -0.28
 	if scenario == "prompt":
 		var target: Node3D = session.world.get_node_by_save_id("sticks_000")
 		p.global_position = target.global_position + Vector3(-1.6, 0.2, 0.0)
@@ -351,7 +373,7 @@ func _ready() -> void:
 		var w := session.world
 		for q: Vector2 in [Vector2(0, 0), Vector2(120, 60), Vector2(250, 150), Vector2(300, 300), Vector2(-150, -120), Vector2(92, 62)]:
 			for k in 6:
-				MapData.reveal(w.map_fog, q.x + k * 25.0, q.y + k * 18.0, MapData.REVEAL_RADIUS)
+				w.reveal_map(q.x + k * 25.0, q.y + k * 18.0, MapData.REVEAL_RADIUS)
 		var fp := p.global_position + Vector3(6, 0, 3)
 		var fire: Campfire = w.spawn_structure(&"campfire", Transform3D(Basis(), w.ground_point(fp.x, fp.z)))
 		fire.add_fuel(300)
@@ -863,10 +885,56 @@ func _process(delta: float) -> void:
 	if session and _n == 20:
 		match scenario:
 			"inventory": session.open_inventory(0)
-			"journal": session.open_inventory(1)
-			"craft": session.open_craft()
+			"journal":
+				session.world.add_journal("JOURNAL_FIRE")
+				session.world.add_journal("JOURNAL_WATER")
+				session.world.add_journal("JOURNAL_HUNT")
+				session.open_inventory(1)
+			"skills": session.open_inventory(2)
+			"craft":
+				var st := session.player.stats
+				st.health = 54.0
+				st.stamina = 41.0
+				st.hunger = 28.0
+				st.thirst = 46.0
+				st.rest = 24.0
+				st.body_temp = 35.6
+				session.open_craft()
+				session.craft_screen._group = &"food"
+				session.craft_screen._selected = ItemDB.get_recipe(&"stew")
+				session.craft_screen._dirty = true
+			"buildmenu":
+				var bs := session.player.stats
+				bs.health = 70.0
+				bs.stamina = 33.0
+				bs.hunger = 18.0
+				bs.thirst = 62.0
+				bs.rest = 16.0
+				bs.add_condition(&"bleeding")
+				session.open_build_menu()
+			"map":
+				var here := session.player.global_position
+				session.world.waypoint = session.world.ground_point(here.x + 120.0, here.z - 80.0)
+				session.open_map()
 			"pause": session.open_pause()
-			"buildmenu": session.open_build_menu()
+			"settings":
+				session.open_pause()
+				session.pause_menu._show_settings()
+			"saves":
+				session.open_pause()
+				session.pause_menu._show_slots("save")
+			"death": session.death_screen.show_death(&"injury")
+			"storage":
+				var bag := session.player.inventory
+				bag.add_item(&"stone_axe", 1)
+				bag.add_item(&"stick", 8)
+				bag.add_item(&"fiber", 5)
+				bag.add_item(&"meat_raw", 2)
+				var chest: BuildingPiece = session.world.spawn_structure(&"piece",
+					Transform3D(Basis(), session.player.global_position), {"piece": "storage", "built": true})
+				chest.storage.add_item(&"berries", 6)
+				chest.storage.add_item(&"stone", 4)
+				session.open_storage(chest)
 	if scenario == "blood" and _n == 24:
 		_lay_blood(get_parent() as GameSession)
 	if scenario == "blood" and _n == frames - 6:

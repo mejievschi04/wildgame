@@ -28,6 +28,7 @@ var _scale := 1.0
 var _air := 0.0
 var _land := 0.0
 var _backwards := false
+var _rate := -1.0
 var _offset := Vector3.ZERO
 const LEAN_FROM := 0.35      # head pitch (rad, down) where the lean begins
 const LEAN := 0.45           # lean per radian of pitch beyond that
@@ -158,6 +159,9 @@ func _process(_delta: float) -> void:
 
 
 func _play(name: String, rate := 1.0, backwards := false) -> void:
+	var same := clip == name and _backwards == backwards and absf(rate - _rate) < 0.04
+	if same:
+		return
 	for ap in _anims:
 		if not ap.has_animation(name):
 			continue
@@ -166,3 +170,4 @@ func _play(name: String, rate := 1.0, backwards := false) -> void:
 			ap.play(name, BLEND, 1.0, backwards)
 	clip = name
 	_backwards = backwards
+	_rate = rate

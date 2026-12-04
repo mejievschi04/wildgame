@@ -6,7 +6,7 @@
 script = ExtResource("1_o3w8i")
 item_id = &"club"
 grip_position = Vector3(-0.04, 0.1, 0.12)
-handle_direction = Vector3(0.55, 0.7, -0.45)
+handle_direction = Vector3(-0.55, 0.7, -0.45)
 forearm_direction = Vector3(0.818, -0.512, -0.264)
 light_move = &"side"
 heavy_move = &"overhead"

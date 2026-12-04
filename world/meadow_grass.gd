@@ -22,6 +22,8 @@ var _floor_material: ShaderMaterial
 var _bare_t := 0.0
 var _quality := -1
 var _walkers: Array[Node3D] = []
+var _movers := PackedVector4Array()
+var _mover_sent := PackedVector4Array()
 
 
 func build(w: ForestWorld, heights: PackedFloat32Array, forest_mask: Image, macro_tex: Texture2D) -> void:
@@ -241,11 +243,15 @@ func _collect_walkers(at: Vector3) -> void:
 
 ## Every frame: where the walkers stand bends the grass away; walking also makes it rustle.
 func _part_grass() -> void:
-	var arr := PackedVector4Array()
-	arr.resize(MOVER_SLOTS)
+	if _movers.size() != MOVER_SLOTS:
+		_movers.resize(MOVER_SLOTS)
+		_mover_sent.resize(MOVER_SLOTS)
+		_mover_sent.fill(Vector4(INF, INF, 0, 0))
+	for i in MOVER_SLOTS:
+		_movers[i] = Vector4.ZERO
 	var i := 0
 	for n in _walkers:
-		if not is_instance_valid(n) or not n.visible:
+		if i >= MOVER_SLOTS or not is_instance_valid(n) or not n.visible:
 			continue
 		var p := n.global_position
 		var speed := 0.0
@@ -253,7 +259,13 @@ func _part_grass() -> void:
 			var v := (n as CharacterBody3D).velocity
 			speed = Vector2(v.x, v.z).length()
 		var r := 0.9 if n.is_in_group("animal") else 0.75
-		arr[i] = Vector4(p.x, p.z, r, clampf(speed / 3.0, 0.0, 1.0))
+		_movers[i] = Vector4(p.x, p.z, r, clampf(speed / 3.0, 0.0, 1.0))
 		i += 1
-	_material.set_shader_parameter("movers", arr)
-	_floor_material.set_shader_parameter("movers", arr)
+	for j in MOVER_SLOTS:
+		var a := _movers[j]
+		var b := _mover_sent[j]
+		if absf(a.x - b.x) > 0.02 or absf(a.y - b.y) > 0.02 or absf(a.z - b.z) > 0.01 or absf(a.w - b.w) > 0.02:
+			_mover_sent = _movers.duplicate()
+			_material.set_shader_parameter("movers", _movers)
+			_floor_material.set_shader_parameter("movers", _movers)
+			return

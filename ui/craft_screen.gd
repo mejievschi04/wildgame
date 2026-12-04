@@ -1,10 +1,7 @@
 class_name CraftScreen
 extends Control
-## Crafting on its own screen (K). Pick a recipe, press once, it is made immediately.
-## Same hide-and-stone look as the inventory, without the wait bar or the empty locked cells.
-
-signal closed
-signal inventory_requested
+## The craft page of the inventory screen. Same hide and the same vitals ring, with the recipe on a stone card.
+## Pick a recipe, press once, it is made immediately.
 
 const GROUPS: Array[StringName] = [&"arms", &"ranged", &"tools", &"materials", &"shelter", &"fire", &"food", &"other"]
 
@@ -22,117 +19,97 @@ var _needs: VBoxContainer
 var _extra: RichTextLabel
 var _can: Label
 var _make: Button
+var _effects: VBoxContainer
+var _ring: VitalGauge.Ring
+var _state: Label
 var _swatches: Dictionary = {}
+var _state_sig := ""
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	theme = UITheme.get_theme(bool(Settings.get_value("accessibility", "high_contrast")))
-	visible = false
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	var shade := ColorRect.new()
-	shade.color = Color(0.035, 0.025, 0.016, 0.78)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(shade)
-	var root := VBoxContainer.new()
-	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root.offset_left = 36
-	root.offset_top = 18
-	root.offset_right = -36
-	root.offset_bottom = -16
-	root.add_theme_constant_override("separation", 14)
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(root)
-	root.add_child(_header())
-	var body := HBoxContainer.new()
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 16)
-	root.add_child(body)
-	body.add_child(_categories())
-	body.add_child(_recipe_list())
-	body.add_child(_detail())
-	root.add_child(_bar())
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var h := HBoxContainer.new()
+	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	h.add_theme_constant_override("separation", 18)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(h)
+	var sheet := PanelContainer.new()
+	sheet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sheet.add_theme_stylebox_override("panel", UITheme.hide_box(36.0))
+	h.add_child(sheet)
+	var sh := HBoxContainer.new()
+	sh.add_theme_constant_override("separation", 18)
+	sh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sheet.add_child(sh)
+	var left := VBoxContainer.new()
+	left.custom_minimum_size.x = 210
+	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sh.add_child(left)
+	_ring = VitalGauge.Ring.new()
+	_ring.custom_minimum_size = Vector2(196, 168)
+	left.add_child(_ring)
+	_state = UITheme.caption("", 14, Color(UITheme.BONE, 0.78), 400)
+	_state.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(_state)
+	left.add_child(_categories())
+	sh.add_child(_recipe_list())
+	h.add_child(_detail())
 
 
 func bind(p: Player) -> void:
 	player = p
+	_ring.stats = p.stats
 	p.inventory.changed.connect(func() -> void: _dirty = true)
 
 
-func open() -> void:
+## Called when this page is shown. Stays on a section that can actually be made.
+func shown() -> void:
 	if player and not _group_has_any(_group):
 		for g: StringName in GROUPS:
 			if _group_has_any(g):
 				_group = g
 				break
 	_dirty = true
-	UITheme.show_animated(self, true)
-
-
-func close() -> void:
-	UITheme.show_animated(self, false)
-	closed.emit()
-
-
-func _header() -> Control:
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 16)
-	var title := UITheme.caption(Loc.t("TAB_CRAFT").to_upper(), 32, UITheme.GOLD_HI, 600, 2)
-	h.add_child(title)
-	var sub := UITheme.caption(Loc.t("CRAFT_INSTANT"), 16, Color(UITheme.BONE, 0.7), 400)
-	sub.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	h.add_child(sub)
-	var pad := Control.new()
-	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h.add_child(pad)
-	h.add_child(UITheme.hint(InputSetup.label(&"craft"), Loc.t("INV_BAR_CLOSE")))
-	return h
 
 
 func _categories() -> Control:
-	var banner := PanelContainer.new()
-	banner.custom_minimum_size.x = 248
-	banner.add_theme_stylebox_override("panel", UITheme.hide_box(22.0))
 	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", 2)
-	banner.add_child(left)
+	left.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left.add_theme_constant_override("separation", 0)
+	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for g: StringName in GROUPS:
 		var tb := Button.new()
 		tb.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		tb.focus_mode = Control.FOCUS_NONE
-		tb.custom_minimum_size.y = 48
-		tb.add_theme_constant_override("h_separation", 12)
+		tb.custom_minimum_size.y = 36
+		tb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		tb.add_theme_constant_override("h_separation", 10)
 		tb.add_theme_font_override("font", UITheme.display_font(500, 1))
-		tb.add_theme_font_size_override("font_size", 18)
+		tb.add_theme_font_size_override("font_size", 16)
 		tb.set_meta("group", g)
 		tb.pressed.connect(_pick_group.bind(g))
 		tb.pressed.connect(Sfx.ui_click)
 		left.add_child(tb)
 		_group_buttons.append(tb)
-	return banner
+	return left
 
 
 func _recipe_list() -> Control:
-	var wrap := PanelContainer.new()
-	wrap.custom_minimum_size.x = 520
-	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	wrap.add_theme_stylebox_override("panel", UITheme.slab_box(16.0, Color(1, 1, 1, 0.9)))
 	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	wrap.add_child(scroll)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_list = VBoxContainer.new()
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list.add_theme_constant_override("separation", 6)
 	scroll.add_child(_list)
-	return wrap
+	return scroll
 
 
 func _detail() -> Control:
 	var card := PanelContainer.new()
-	card.custom_minimum_size.x = 420
+	card.custom_minimum_size.x = 400
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.add_theme_stylebox_override("panel", UITheme.slab_box(28.0))
 	var detail := VBoxContainer.new()
@@ -155,7 +132,7 @@ func _detail() -> Control:
 	_desc.add_theme_color_override("font_color", Color(UITheme.BONE, 0.88))
 	textcol.add_child(_desc)
 	_icon = TextureRect.new()
-	_icon.custom_minimum_size = Vector2(148, 148)
+	_icon.custom_minimum_size = Vector2(112, 112)
 	_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -172,10 +149,13 @@ func _detail() -> Control:
 	_extra.add_theme_color_override("default_color", UITheme.BONE)
 	_extra.add_theme_font_size_override("normal_font_size", 16)
 	detail.add_child(_extra)
+	_effects = VBoxContainer.new()
+	_effects.add_theme_constant_override("separation", 6)
+	detail.add_child(_effects)
 	_can = UITheme.caption("", 18, UITheme.GOOD, 600)
 	detail.add_child(_can)
 	_make = Button.new()
-	_make.custom_minimum_size = Vector2(0, 72)
+	_make.custom_minimum_size = Vector2(0, 56)
 	_make.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_make.focus_mode = Control.FOCUS_ALL
 	var bone := Color("#E6D7B8")
@@ -195,30 +175,38 @@ func _detail() -> Control:
 	return card
 
 
-func _bar() -> HBoxContainer:
-	var bar := HBoxContainer.new()
-	bar.custom_minimum_size.y = 36
-	bar.add_theme_constant_override("separation", 28)
-	var lead := Control.new()
-	lead.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lead.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar.add_child(lead)
-	bar.add_child(UITheme.hint("@mouse_l", Loc.t("HINT_SELECT")))
-	bar.add_child(UITheme.hint("Enter", Loc.t("CRAFT_DO")))
-	bar.add_child(UITheme.hint(InputSetup.label(&"inventory"), Loc.t("TAB_INVENTORY")))
-	var mid := Control.new()
-	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar.add_child(mid)
-	bar.add_child(UITheme.hint("Esc", Loc.t("INV_BAR_CLOSE")))
-	return bar
-
-
 func _process(_delta: float) -> void:
-	if not visible or player == null or not _dirty:
+	if not is_visible_in_tree() or player == null:
+		return
+	_paint_state()
+	if not _dirty:
 		return
 	_dirty = false
 	_refresh()
+
+
+func _paint_state() -> void:
+	var s := player.stats
+	var bits := 0
+	for i in HUD.CONDITION_KEYS.size():
+		if s.has_condition(HUD.CONDITION_KEYS[i]):
+			bits |= 1 << i
+	var sig := "%d|%d|%d|%d" % [roundi(s.rest), int(s.body_temp * 10.0), int(s.last_effective_temp), bits]
+	if sig == _state_sig:
+		return
+	_state_sig = sig
+	var parts := PackedStringArray(["%s %d" % [Loc.t("STAT_REST"), roundi(s.rest)]])
+	var feels_cold := s.last_effective_temp < 8.0
+	if s.body_temp < 36.5 or s.body_temp > 37.6 or feels_cold:
+		var temp_key := "HUD_COLD" if (s.body_temp < 37.0 or feels_cold) else "HUD_HOT"
+		parts.append(Loc.t(temp_key, {"t": "%.1f" % s.body_temp}))
+	var hurt := false
+	for c: StringName in HUD.CONDITION_KEYS:
+		if s.has_condition(c):
+			hurt = true
+			parts.append(Loc.t("COND_%s" % String(c).to_upper()))
+	_state.text = " · ".join(parts)
+	_state.add_theme_color_override("font_color", UITheme.BAD if hurt else Color(UITheme.BONE, 0.78))
 
 
 func _pick_group(g: StringName) -> void:
@@ -344,6 +332,7 @@ func _refresh_detail() -> void:
 		_can.text = ""
 		_make.text = Loc.t("CRAFT_DO").to_upper()
 		_make.disabled = true
+		_fill_effects(null)
 		return
 	var d := ItemDB.get_item(r.result)
 	var name := d.display_name().to_upper()
@@ -364,10 +353,57 @@ func _refresh_detail() -> void:
 		lines.append("[color=%s]%s[/color]" % [UITheme.GOOD.to_html(false) if check.station_ok else UITheme.BAD.to_html(false),
 			Loc.t("REQ_STATION_%s" % String(r.station).to_upper())])
 	_extra.text = "\n".join(lines)
+	_fill_effects(d)
 	var n := _can_make(r)
 	_can.text = Loc.t("CRAFT_CAN", {"n": n}) if n > 0 else ""
 	_make.text = Loc.t("CRAFT_DO").to_upper()
 	_make.disabled = n <= 0
+
+
+## What the finished thing does to the body: a meal, a drink, a bandage.
+func _fill_effects(d: ItemData) -> void:
+	for c in _effects.get_children():
+		c.queue_free()
+	if d == null:
+		return
+	if d.food > 0.0:
+		_effects.add_child(_effect_row("hunger", Loc.t("STAT_HUNGER"), d.food, UITheme.OCHRE))
+	if d.water > 0.0:
+		_effects.add_child(_effect_row("thirst", Loc.t("STAT_THIRST"), d.water, UITheme.WATER))
+	if d.health > 0.0:
+		_effects.add_child(_effect_row("health", Loc.t("STAT_HEALTH"), d.health, UITheme.DANGER))
+	if not d.cures.is_empty():
+		var names := PackedStringArray()
+		for c: String in d.cures:
+			names.append(Loc.t("COND_%s" % c.to_upper()))
+		_effects.add_child(UITheme.caption("−  " + " · ".join(names), 15, UITheme.GOOD, 500))
+	if d.sickness_chance > 0.0:
+		_effects.add_child(UITheme.caption("%s  %d%%" % [Loc.t("COND_FOOD_POISONING"), roundi(d.sickness_chance * 100.0)],
+			15, UITheme.BAD, 500))
+
+
+func _effect_row(icon_name: String, caption: String, amount: float, color: Color) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var ic := TextureRect.new()
+	ic.custom_minimum_size = Vector2(18, 22)
+	ic.texture = UITheme.icon(icon_name, color, 18)
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(ic)
+	var l := UITheme.caption(caption.to_upper(), 15, UITheme.BONE, 500, 1)
+	l.custom_minimum_size.x = 118
+	row.add_child(l)
+	var g := VitalGauge.new()
+	g.show_icon = false
+	g.fill = color
+	g.ratio = amount / SurvivalStats.MAX
+	g.readout = "+%d" % roundi(amount)
+	g.custom_minimum_size = Vector2(0, 16)
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(g)
+	return row
 
 
 func _need_row(id: StringName, need: int) -> Control:
@@ -387,13 +423,13 @@ func _need_row(id: StringName, need: int) -> Control:
 	name.custom_minimum_size.x = 140
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(name)
-	var bar := UITheme.bar(UITheme.GOOD if ok else UITheme.BAD, 8.0)
-	bar.max_value = maxi(need, 1)
-	bar.value = mini(have, need)
-	bar.show_percentage = false
-	bar.custom_minimum_size.x = 90
-	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(bar)
+	var gauge := VitalGauge.new()
+	gauge.show_icon = false
+	gauge.fill = UITheme.GOOD if ok else UITheme.BAD
+	gauge.ratio = float(mini(have, need)) / float(maxi(need, 1))
+	gauge.custom_minimum_size = Vector2(110, 14)
+	gauge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(gauge)
 	var count := UITheme.caption("%d / %d" % [have, need], 16, UITheme.GOOD if ok else UITheme.BAD, 600)
 	count.custom_minimum_size.x = 64
 	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -510,15 +546,8 @@ func _first_up(t: String) -> String:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not visible:
+	if not is_visible_in_tree():
 		return
-	if event.is_action_pressed("craft") or event.is_action_pressed("pause"):
-		close()
-		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed("inventory"):
-		visible = false
-		inventory_requested.emit()
-		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed("ui_accept"):
+	if event.is_action_pressed("ui_accept"):
 		_craft_now()
 		get_viewport().set_input_as_handled()

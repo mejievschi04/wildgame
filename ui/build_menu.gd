@@ -30,7 +30,7 @@ func _ready() -> void:
 	theme = UITheme.get_theme(bool(Settings.get_value("accessibility", "high_contrast")))
 	visible = false
 	var dim := ColorRect.new()
-	dim.color = Color(0.03, 0.04, 0.03, 0.55)
+	dim.color = Color(0.035, 0.025, 0.016, 0.62)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 	_center = Control.new()
@@ -70,6 +70,10 @@ func _ready() -> void:
 	_cost.add_theme_color_override("default_color", UITheme.BONE)
 	_cost.add_theme_font_size_override("normal_font_size", 16)
 	info.add_child(_cost)
+	var body := VitalGauge.Plate.new()
+	body.compact = true
+	body.player = player
+	info.add_child(body)
 	var hint := UITheme.label(Loc.t("BUILD_MENU_HINT"), "MutedLabel")
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -79,7 +83,7 @@ func _ready() -> void:
 		var id: StringName = ids[i]
 		var b := UITheme.button(Loc.t("BUILD_%s" % String(id).to_upper()), _choose.bind(id))
 		b.custom_minimum_size = Vector2(148 if ids.size() > 16 else 176, 40 if ids.size() > 16 else 46)
-		b.icon = _swatch(Color(str(ItemDB.get_piece(id).get("icon", "#888888"))))
+		b.icon = UITheme.icon(String(id) if PrimalIcons.SVG.has(String(id)) else "tent", UITheme.BONE, 22)
 		var a := -PI * 0.5 + TAU * i / ids.size()
 		b.position = Vector2(cos(a) * _rx, sin(a) * _ry) - b.custom_minimum_size * 0.5
 		b.mouse_entered.connect(_show_info.bind(id))
@@ -91,7 +95,7 @@ func _ready() -> void:
 ## Little 3D stage for the piece preview: own world, soft daylight, transparent background.
 func _build_preview() -> Control:
 	var holder := SubViewportContainer.new()
-	holder.custom_minimum_size = Vector2(330, 160)
+	holder.custom_minimum_size = Vector2(330, 96)
 	holder.stretch = true
 	var vp := SubViewport.new()
 	vp.own_world_3d = true
@@ -145,12 +149,6 @@ func _show_preview(id: StringName) -> void:
 func _process(delta: float) -> void:
 	if visible and _pv_pivot:
 		_pv_pivot.rotate_y(delta * 0.5)
-
-
-func _swatch(c: Color) -> Texture2D:
-	var img := Image.create(14, 14, false, Image.FORMAT_RGBA8)
-	img.fill(c)
-	return ImageTexture.create_from_image(img)
 
 
 func open() -> void:

@@ -5,6 +5,36 @@ extends Control
 
 const SPAN := 0.12  # uv across the circle; about a kilometre, so the valley reads
 const DIAMETER := 188.0
+const CLAN_COLOR := {
+	"north": Color("224a73"),
+	"kharum": Color("813f31"),
+	"varkai": Color("a34323"),
+	"aruun": Color("90765b"),
+}
+
+
+## The same pin on the radar and on the hide: a fire, a clan, a hunting ground, a waypoint.
+static func mark(canvas: CanvasItem, at: Vector2, fill: Color, kind: String, scale := 1.0) -> void:
+	var s := scale
+	match kind:
+		"fire":
+			canvas.draw_circle(at, 7.0 * s, Color(0.08, 0.05, 0.03, 0.85))
+			canvas.draw_circle(at, 3.6 * s, fill)
+		"clan":
+			var d := 7.0 * s
+			var gem := PackedVector2Array([at + Vector2(0, -d), at + Vector2(d, 0), at + Vector2(0, d), at + Vector2(-d, 0)])
+			canvas.draw_colored_polygon(gem, fill)
+			canvas.draw_polyline(gem + PackedVector2Array([gem[0]]), UITheme.BONE_HI, 1.3 * s, true)
+		"ground":
+			canvas.draw_circle(at, 5.5 * s, Color(UITheme.BONE, 0.85))
+			canvas.draw_circle(at, 3.4 * s, fill)
+		"waypoint":
+			var w := 8.0 * s
+			var pin := PackedVector2Array([at + Vector2(0, -w), at + Vector2(w, 0), at + Vector2(0, w), at + Vector2(-w, 0)])
+			canvas.draw_colored_polygon(pin, fill)
+			canvas.draw_polyline(pin + PackedVector2Array([pin[0]]), UITheme.BONE_HI, 1.4 * s, true)
+		_:
+			canvas.draw_circle(at, 4.0 * s, fill)
 
 var player: Player
 var _face: ColorRect
@@ -12,7 +42,11 @@ var _chrome: Control
 var _mat: ShaderMaterial
 var _map_tex: Texture2D
 var _fog_tex: ImageTexture
-var _fog_wait := 0.0
+var _fog_rev := -1
+var _sent_center := Vector2(INF, INF)
+var _chrome_center := Vector2(INF, INF)
+var _sent_yaw := INF
+var _chrome_t := 0.0
 var _center := Vector2(0.5, 0.5)
 
 
@@ -89,17 +123,26 @@ func _process(delta: float) -> void:
 		return
 	_ensure_map()
 	_center = MapData.to_uv(player.global_position.x, player.global_position.z)
-	_mat.set_shader_parameter("center_uv", _center)
-	_fog_wait -= delta
-	if _fog_wait <= 0.0:
-		_fog_wait = 1.2
+	if _center.distance_squared_to(_sent_center) > 1.0e-12:
+		_sent_center = _center
+		_mat.set_shader_parameter("center_uv", _center)
+	if player.world.map_fog_rev != _fog_rev:
+		_fog_rev = player.world.map_fog_rev
 		var img := MapData.fog_image(player.world.map_fog)
 		if _fog_tex.get_width() != img.get_width():
 			_fog_tex = ImageTexture.create_from_image(img)
 			_mat.set_shader_parameter("fog_tex", _fog_tex)
 		else:
 			_fog_tex.update(img)
-	_chrome.queue_redraw()
+	_chrome_t -= delta
+	var yaw := player.global_rotation.y
+	var turned := absf(wrapf(yaw - _sent_yaw, -PI, PI)) > 0.01
+	var stepped := _center.distance_squared_to(_chrome_center) > 6.0e-8
+	if turned or stepped or _chrome_t <= 0.0:
+		_sent_yaw = yaw
+		_chrome_center = _center
+		_chrome_t = 0.4
+		_chrome.queue_redraw()
 
 
 func _ensure_map() -> void:
@@ -123,18 +166,22 @@ func _draw_chrome() -> void:
 		return
 	var c := size * 0.5
 	var rad := DIAMETER * 0.5 - 2.0
-	_chrome.draw_arc(c, rad, 0, TAU, 72, Color(0.11, 0.08, 0.05, 0.96), 6.0, true)
-	_chrome.draw_arc(c, rad - 4.0, 0, TAU, 72, Color(UITheme.OCHRE, 0.92), 1.4, true)
+	_chrome.draw_arc(c, rad, 0, TAU, 80, Color(0.16, 0.11, 0.07, 0.98), 9.0, true)
+	_chrome.draw_arc(c, rad - 5.5, 0, TAU, 80, Color(UITheme.OCHRE, 0.9), 1.6, true)
+	for i in 24:
+		var a := TAU * i / 24.0
+		var dir := Vector2(sin(a), -cos(a))
+		var long := i % 6 == 0
+		var ink := UITheme.GOLD if i == 0 else Color(UITheme.BONE, 0.72 if long else 0.4)
+		var inner := rad - (14.0 if i == 0 else (9.0 if long else 6.0))
+		_chrome.draw_line(c + dir * inner, c + dir * (rad - 2.0), ink, 2.2 if i == 0 else 1.2, true)
+	var north := PackedVector2Array([c + Vector2(0, -rad + 16.0), c + Vector2(5.5, -rad + 26.0), c + Vector2(-5.5, -rad + 26.0)])
+	_chrome.draw_colored_polygon(north, UITheme.GOLD)
 	var font := UITheme.display_font(600, 1)
-	for i in 4:
-		var dir := Vector2.UP.rotated(i * TAU / 4.0)
-		var ink := UITheme.GOLD if i == 0 else Color(UITheme.BONE, 0.75)
-		var inner := rad - (12.0 if i == 0 else 8.0)
-		_chrome.draw_line(c + dir * inner, c + dir * (rad - 2.0), ink, 2.0 if i == 0 else 1.4, true)
 	var n := Loc.t("MAP_NORTH")
-	var ns := font.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, 15)
-	_chrome.draw_string(font, c + Vector2(-ns.x * 0.5, -rad + 30.0), n,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UITheme.GOLD)
+	var ns := font.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
+	_chrome.draw_string(font, c + Vector2(-ns.x * 0.5, -rad + 42.0), n,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UITheme.GOLD)
 	_draw_marks(c, rad)
 	_draw_arrow(c)
 
@@ -147,10 +194,18 @@ func _draw_marks(c: Vector2, rad: float) -> void:
 		if f.eternal or f.structure_id == "player_camp_fire":
 			continue
 		var at := _to_local(f.global_position.x, f.global_position.z)
-		if at.distance_to(c) > rad - 12.0:
+		if at.distance_to(c) > rad - 14.0:
 			continue
 		var col := Color(0.95, 0.55, 0.16) if f.is_lit() else Color(0.45, 0.4, 0.34)
-		_chrome.draw_circle(at, 3.4, col)
+		mark(_chrome, at, col, "fire", 0.62)
+	for id: String in Camps.REGIONAL_BASES:
+		var site := Camps.site(Camps.REGIONAL_BASES[id])
+		if not MapData.explored(world.map_fog, site.x, site.y):
+			continue
+		var camp_at := _to_local(site.x, site.y)
+		if camp_at.distance_to(c) > rad - 14.0:
+			continue
+		mark(_chrome, camp_at, CLAN_COLOR.get(id, UITheme.OCHRE), "clan", 0.62)
 	if world.waypoint == Vector3.INF:
 		return
 	var wp := _to_local(world.waypoint.x, world.waypoint.z)
@@ -159,10 +214,7 @@ func _draw_marks(c: Vector2, rad: float) -> void:
 	if outside and delta.length() > 0.5:
 		wp = c + delta.normalized() * (rad - 13.0)
 	_chrome.draw_line(c, wp, Color(UITheme.OCHRE, 0.55), 1.5, true)
-	var d := 5.5
-	var gem := PackedVector2Array([wp + Vector2(0, -d), wp + Vector2(d, 0), wp + Vector2(0, d), wp + Vector2(-d, 0)])
-	_chrome.draw_colored_polygon(gem, UITheme.DANGER)
-	_chrome.draw_polyline(gem + PackedVector2Array([gem[0]]), UITheme.BONE_HI, 1.2, true)
+	mark(_chrome, wp, UITheme.DANGER, "waypoint", 0.7)
 
 
 func _draw_arrow(c: Vector2) -> void:

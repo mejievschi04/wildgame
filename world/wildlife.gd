@@ -369,8 +369,15 @@ func _on_died(a: Animal) -> void:
 		world.add_journal("JOURNAL_WOLF")
 
 
-## Strongest awareness any animal has of the player: {value, hostile}.
+var _aw_at := -1
+var _aw := {"value": 0.0, "hostile": false}
+
+## Strongest awareness any animal has of the player: {value, hostile}. The ring on the reticle reads it.
 func max_awareness() -> Dictionary:
+	var now := Time.get_ticks_msec()
+	if _aw_at >= 0 and now - _aw_at < 150:
+		return _aw
+	_aw_at = now
 	var v := 0.0
 	var hostile := false
 	for a in living():
@@ -378,7 +385,8 @@ func max_awareness() -> Dictionary:
 			v = a.awareness
 		if a.is_hostile() and a.threat == world.player:
 			hostile = true
-	return {"value": v, "hostile": hostile}
+	_aw = {"value": v, "hostile": hostile}
+	return _aw
 
 
 func save_state() -> Array:

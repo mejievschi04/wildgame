@@ -6,6 +6,10 @@ extends RefCounted
 ## steering round obstacles and herd mates, and keeping its feet on the ground.
 
 var a: Animal
+var _ground_n := Vector3.UP
+var _ground_at := Vector2(INF, INF)
+var _snap_at := Vector2(INF, INF)
+var _snap_y := 0.0
 
 
 func _init(owner: Animal) -> void:
@@ -269,7 +273,7 @@ func move(delta: float) -> void:
 	a.move_and_slide()
 	PerfMonitor.add_usec(&"a_slide", int(Time.get_ticks_usec() - t_slide))
 	if a.world and a._model:
-		HitPhysics.align_to_ground(a._model, a, HitPhysics.ground_normal(a.world, a.global_position.x, a.global_position.z), 0.45, delta)
+		HitPhysics.align_to_ground(a._model, a, sampled_normal(), 0.45, delta)
 	if a._speed > 0.5:
 		if a.global_position.distance_to(a._last_pos) < a._speed * delta * 0.2:
 			a._stuck_t += delta
@@ -333,10 +337,25 @@ func leave_heightmap() -> void:
 	a._off_heightmap = true
 
 
+## Slope under the feet. Resampled only after the body has moved, so a herd at rest does not re-read the bake.
+func sampled_normal() -> Vector3:
+	if a.world == null:
+		return _ground_n
+	var feet := Vector2(a.global_position.x, a.global_position.z)
+	if feet.distance_squared_to(_ground_at) > 0.16:
+		_ground_n = HitPhysics.ground_normal(a.world, feet.x, feet.y)
+		_ground_at = feet
+	return _ground_n
+
+
 func snap_ground() -> void:
 	if not a._off_heightmap or a.world == null:
 		return
-	a.global_position.y = a.world.height_at(a.global_position.x, a.global_position.z) + a._air + (a.lion.height if a.lion else 0.0)
+	var feet := Vector2(a.global_position.x, a.global_position.z)
+	if feet.distance_squared_to(_snap_at) > 0.0004:  # still feet stay on the height they already have
+		_snap_y = a.world.height_at(feet.x, feet.y)
+		_snap_at = feet
+	a.global_position.y = _snap_y + a._air + (a.lion.height if a.lion else 0.0)
 	a.velocity.y = 0.0
 
 

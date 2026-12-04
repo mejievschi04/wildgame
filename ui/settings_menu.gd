@@ -6,34 +6,74 @@ signal closed
 
 var _rebinding: StringName = &""
 var _rebind_buttons: Dictionary = {}
-var _tabs: TabContainer
+var _tab_buttons: Array[Button] = []
+var _pages: Array[Control] = []
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(760, 560)
+	custom_minimum_size = Vector2(820, 600)
+	add_theme_stylebox_override("panel", UITheme.hide_box(32.0))
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
+	v.add_theme_constant_override("separation", 8)
 	add_child(v)
-	v.add_child(UITheme.label(Loc.t("MENU_SETTINGS"), "HeadingLabel"))
-	_tabs = TabContainer.new()
-	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(_tabs)
-	_tabs.add_child(_video_tab())
-	_tabs.add_child(_audio_tab())
-	_tabs.add_child(_gameplay_tab())
-	_tabs.add_child(_access_tab())
-	_tabs.add_child(_controls_tab())
+	v.add_child(UITheme.caption(Loc.t("MENU_SETTINGS").to_upper(), 30, UITheme.GOLD_HI, 600, 1))
+	var strip := HBoxContainer.new()
+	strip.add_theme_constant_override("separation", 4)
+	v.add_child(strip)
 	var titles := ["SET_TAB_VIDEO", "SET_TAB_AUDIO", "SET_TAB_GAMEPLAY", "SET_TAB_ACCESS", "SET_TAB_CONTROLS"]
+	var pages: Array[Control] = [_video_tab(), _audio_tab(), _gameplay_tab(), _access_tab(), _controls_tab()]
+	var stack := Control.new()
+	stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stack.custom_minimum_size.y = 340
+	v.add_child(stack)
 	for i in titles.size():
-		_tabs.set_tab_title(i, Loc.t(titles[i]))
+		var b := Button.new()
+		b.text = Loc.t(titles[i])
+		b.focus_mode = Control.FOCUS_ALL
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(_show_tab.bind(i))
+		b.pressed.connect(Sfx.ui_click)
+		strip.add_child(b)
+		_tab_buttons.append(b)
+		pages[i].set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		pages[i].visible = false
+		stack.add_child(pages[i])
+		_pages.append(pages[i])
+	_show_tab(0)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_END
 	v.add_child(row)
-	row.add_child(UITheme.button(Loc.t("BTN_BACK"), func() -> void: closed.emit()))
+	row.add_child(UITheme.button(Loc.t("BTN_BACK"), func() -> void: closed.emit(), "MenuButtonBig"))
 
 
 func focus_first() -> void:
-	_tabs.get_tab_bar().grab_focus()
+	if not _tab_buttons.is_empty():
+		_tab_buttons[0].grab_focus()
+
+
+func _show_tab(index: int) -> void:
+	for i in _pages.size():
+		_pages[i].visible = i == index
+		_paint_tab(_tab_buttons[i], i == index)
+
+
+func _paint_tab(b: Button, on: bool) -> void:
+	var idle := StyleBoxEmpty.new()
+	idle.content_margin_left = 8
+	idle.content_margin_right = 8
+	idle.content_margin_top = 6
+	idle.content_margin_bottom = 8
+	var line := UITheme.stroke_box(UITheme.GOLD_HI if on else Color(0, 0, 0, 0.35), 10.0, 6.0)
+	for state in ["normal", "pressed", "hover_pressed", "disabled"]:
+		b.add_theme_stylebox_override(state, line if on else idle)
+	b.add_theme_stylebox_override("hover", line)
+	b.add_theme_stylebox_override("focus", line)
+	var ink := UITheme.INK if on else UITheme.BONE
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(key, ink)
+	b.add_theme_font_override("font", UITheme.display_font(500, 1))
+	b.add_theme_font_size_override("font_size", 16)
 
 
 func _page() -> ScrollContainer:
@@ -53,8 +93,8 @@ func _grid(page: ScrollContainer) -> GridContainer:
 
 
 func _row(page: ScrollContainer, key: String, control: Control) -> void:
-	var l := UITheme.label(Loc.t(key))
-	l.custom_minimum_size.x = 300
+	var l := UITheme.caption(Loc.t(key), 18, UITheme.BONE, 500)
+	l.custom_minimum_size.x = 280
 	_grid(page).add_child(l)
 	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_grid(page).add_child(control)

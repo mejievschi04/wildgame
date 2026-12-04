@@ -295,7 +295,15 @@ func test_save_and_restore_world_state() -> void:
 	var p := s.player
 	var w := s.world
 	var bush: ResourceNode = w.get_node_by_save_id("bush_000")
+	var berries := p.inventory.count_of(&"berries")
+	var fruit := bush.bears_fruit()
 	bush.perform_interaction(p, &"interact")
+	eq(bush.remaining, bush.capacity, "a bush is not picked by hand")
+	check(bush.on_hit(p, ItemDB.get_item(&"stone_axe")), "a bush is cut with a blade")
+	eq(bush.remaining, 0, "the cut takes the whole bush")
+	eq(p.inventory.count_of(&"berries"), berries + (bush.capacity * 2 if fruit else 0),
+		"berries only from a bush that is carrying them")
+	check(bush.get_interactions(p).is_empty(), "a cut bush is not gathered")
 	w.spawn_structure(&"campfire", Transform3D(Basis(), p.global_position + Vector3(2, 0, 0)), {"fuel": 120.0, "lit": true})
 	w.spawn_pickup(ItemStack.new(&"flint", 3), p.global_position + Vector3(0, 1, 2))
 	w.day_night.time_hours = 18.25
@@ -310,7 +318,7 @@ func test_save_and_restore_world_state() -> void:
 	for i in 3:
 		await tree.physics_frame
 	var bush2: ResourceNode = s2.world.get_node_by_save_id("bush_000")
-	eq(bush2.remaining, bush2.capacity - 1, "harvest state restored")
+	eq(bush2.remaining, 0, "a cut bush stays cut")
 	near(s2.world.day_night.time_hours, 18.25, 0.05, "time restored")
 	near(s2.player.stats.hunger, 42.0, 0.5, "stats restored")
 	eq(s2.player.inventory.count_of(&"flint_knife"), 1, "inventory restored")

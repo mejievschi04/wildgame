@@ -204,11 +204,20 @@ class Stain extends Decal:
 	var dry := Color(0.3, 0.055, 0.038, 0.58)
 	var age := 0.0
 
+	var _tick := 0.2  # the fresh colour is written on the first step, then a few times a second while it dries
+
 	func _process(delta: float) -> void:
 		age += delta
-		modulate = wet.lerp(dry, smoothstep(14.0, 100.0, age))
 		if age > 900.0:
 			queue_free()
+			return
+		if age >= 110.0:
+			return
+		_tick += delta
+		if _tick < 0.2:
+			return
+		_tick = 0.0
+		modulate = wet.lerp(dry, smoothstep(14.0, 100.0, age))
 
 
 static func _stain_tex(size: float) -> Texture2D:

@@ -21,6 +21,7 @@ uniform float crown_center = 9.0;    // model-space height of the crown's middle
 uniform float crown_radius = 3.5;
 uniform vec3 color_mul = vec3(1.0);
 uniform float far_begin = 0.0;   // FarForest copies: hidden closer than this (the streamed, fellable trees are there)
+uniform bool shadow_caster = false;  // the shadow-only copy: same wind and the same alpha cut, nothing else
 
 varying float v_ao;
 varying float v_cloud;
@@ -33,20 +34,28 @@ global uniform float rain_amount;
 
 void vertex() {
 	v_ao = 1.0;
-	// Snow on the upper boughs of conifers. The trunk and the lower needles stay dark.
-	vec3 wpos0 = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float cold = max(max(taiga_at(wpos0.xz), tundra_at(wpos0.xz)), smoothstep(230.0, 300.0, wpos0.y));
-	float crown_h = smoothstep(0.22, 0.62, clamp(VERTEX.y / max(height_ref, 0.1), 0.0, 1.0));
-	v_snow = snow_crown ? smoothstep(0.2, 0.65, cold) * crown_h : 0.0;
-	if (crown) {
-		vec3 out_dir = vec3(VERTEX.x, (VERTEX.y - crown_center) * 0.45, VERTEX.z);
-		float r = length(VERTEX.xz);
-		NORMAL = normalize(mix(NORMAL, normalize(out_dir + vec3(0.0, 0.15, 0.0)), 0.75));
-		// the crown's inside and underside are shaded, but light still filters through needles: not black
-		v_ao = mix(0.62, 1.0, clamp(r / crown_radius, 0.0, 1.0)) * mix(0.8, 1.0, clamp((VERTEX.y - crown_center) / crown_radius * 0.5 + 0.5, 0.0, 1.0));
+	v_snow = 0.0;
+	v_cloud = 0.0;
+	// The shadow map only needs the swayed silhouette. Snow, crown normals and cloud shade never reach it.
+	if (!shadow_caster) {
+		vec3 wpos0 = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		vec2 buv = biome_uv(wpos0.xz);
+		float cold = max(max(textureLod(biome_a, buv, 0.0).r, textureLod(biome_b, buv, 0.0).r), smoothstep(230.0, 300.0, wpos0.y));
+		float crown_h = smoothstep(0.22, 0.62, clamp(VERTEX.y / max(height_ref, 0.1), 0.0, 1.0));
+		v_snow = snow_crown ? smoothstep(0.2, 0.65, cold) * crown_h : 0.0;
+		if (crown) {
+			vec3 out_dir = vec3(VERTEX.x, (VERTEX.y - crown_center) * 0.45, VERTEX.z);
+			float r = length(VERTEX.xz);
+			NORMAL = normalize(mix(NORMAL, normalize(out_dir + vec3(0.0, 0.15, 0.0)), 0.75));
+			// the crown's inside and underside are shaded, but light still filters through needles: not black
+			v_ao = mix(0.62, 1.0, clamp(r / crown_radius, 0.0, 1.0)) * mix(0.8, 1.0, clamp((VERTEX.y - crown_center) / crown_radius * 0.5 + 0.5, 0.0, 1.0));
+		}
 	}
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	v_cloud = cloud_shadow(wp);
+	if (!shadow_caster) {
+		// A crown is small against the cloud layer, so one sample at the trunk matches a sample on every leaf.
+		v_cloud = cloud_shadow(MODEL_MATRIX[3].xyz);
+	}
 	float h = clamp(VERTEX.y / height_ref, 0.0, 1.0);
 	h *= h; // the base stays put; the crown travels further than the trunk
 	float dist = distance(MODEL_MATRIX[3].xz, INV_VIEW_MATRIX[3].xz);
@@ -63,32 +72,41 @@ void vertex() {
 	offset_world.y += flutter * 0.045 * wind_strength * h * sway;
 	offset_world.xz += vec2(-wind.y, wind.x) * flutter * 0.035 * wind_strength * h * sway;
 	VERTEX += inverse(mat3(MODEL_MATRIX)) * offset_world;
-	if (far_begin > 0.0 && distance(MODEL_MATRIX[3].xz, INV_VIEW_MATRIX[3].xz) < far_begin) {
+	if (far_begin > 0.0 && dist < far_begin) {
 		VERTEX = vec3(0.0);
 	}
 }
 
 void fragment() {
 	vec4 c = texture(albedo_tex, UV) * albedo_tint;
-	ALBEDO = c.rgb * color_mul * mix(1.0, v_ao, 0.5) * mix(1.0, 0.58, v_cloud);
-	// White clumps on the upper boughs. The lower needles stay dark, so the tree reads as a black comb.
-	float clump = smoothstep(0.22, 0.62, fract(sin(dot(floor(UV * 6.0 + VERTEX.xy), vec2(12.9898, 78.233))) * 43758.5453));
-	float snow = clamp(v_snow * (0.55 + 0.55 * clump) * (0.8 + 0.25 * snow_loading), 0.0, 0.95);
-	ALBEDO = mix(ALBEDO, vec3(0.92, 0.94, 0.97), snow);
-	AO = v_ao;
-	AO_LIGHT_AFFECT = 0.35;
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = alpha_cut;
 	// Leaves right in front of the eye thin out (standing at a trunk you'd push the branches aside): the
-	// screen no longer fills with dark needles while chopping.
+	// screen no longer fills with dark needles while chopping. The shadow copy uses the same cut, so the
+	// shadow still matches the crown.
 	float eye = length(VERTEX);
 	ALPHA *= smoothstep(0.5, 1.9, eye);
-	if (use_normal) {
-		NORMAL_MAP = texture(normal_tex, UV).rgb;
+	if (shadow_caster) {
+		ALBEDO = c.rgb;
+	} else {
+		ALBEDO = c.rgb * color_mul * mix(1.0, v_ao, 0.5) * mix(1.0, 0.58, v_cloud);
+		// White clumps on the upper boughs. The lower needles stay dark, so the tree reads as a black comb.
+		// A warm crown has no snow on any leaf, so the clump hash is skipped for the whole tree.
+		float snow = 0.0;
+		if (v_snow > 0.001) {
+			float clump = smoothstep(0.22, 0.62, fract(sin(dot(floor(UV * 6.0 + VERTEX.xy), vec2(12.9898, 78.233))) * 43758.5453));
+			snow = clamp(v_snow * (0.55 + 0.55 * clump) * (0.8 + 0.25 * snow_loading), 0.0, 0.95);
+		}
+		ALBEDO = mix(ALBEDO, vec3(0.92, 0.94, 0.97), snow);
+		AO = v_ao;
+		AO_LIGHT_AFFECT = 0.35;
+		if (use_normal) {
+			NORMAL_MAP = texture(normal_tex, UV).rgb;
+		}
+		BACKLIGHT = backlight_color * (crown ? v_ao : 1.0);
+		float wet = clamp(rain_amount, 0.0, 1.0);
+		ALBEDO *= mix(1.0, 0.78, wet);
+		ROUGHNESS = mix(0.86, 0.58, wet * 0.65);
+		SPECULAR = mix(0.08, 0.2, wet);
 	}
-	BACKLIGHT = backlight_color * (crown ? v_ao : 1.0);
-	float wet = clamp(rain_amount, 0.0, 1.0);
-	ALBEDO *= mix(1.0, 0.78, wet);
-	ROUGHNESS = mix(0.86, 0.58, wet * 0.65);
-	SPECULAR = mix(0.08, 0.2, wet);
 }

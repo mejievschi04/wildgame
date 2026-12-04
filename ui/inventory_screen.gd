@@ -1,20 +1,21 @@
 class_name InventoryScreen
 extends Control
-## Inventory and journal in one tabbed screen, in the shared UITheme look: a tab strip with painted underline,
-## a scraped hide holding the item grid (cave paintings and the vitals ring on its left), stone-slab cards on the right.
-## Crafting is its own screen (K). Build opens the build menu. Skills and tribe are placeholders.
+## Inventory, crafting and the journal in one tabbed screen: a tab strip with a painted underline,
+## a scraped hide (cave paintings and the vitals ring on its left), stone-slab cards on the right.
+## Build opens the build menu. Skills and tribe are placeholders.
 
 signal closed
 signal build_requested
-signal craft_requested
 
 
 var player: Player
 var _tab := 0
 var _pages: Array[Control] = []
 var _tab_buttons: Array[Button] = []
-## Visual tab order. Page index, or -1 to open the build menu.
-var _tab_pages: Array[int] = [0, -1, 2, 3, 1]
+## Visual tab order. Page index, or -1 to open the build menu. Craft is a page of this screen, not its own.
+const CRAFT_PAGE := 4
+var _tab_pages: Array[int] = [0, CRAFT_PAGE, -1, 2, 3, 1]
+var craft_page: CraftScreen
 const SECTIONS := [["POUCH_WEAPONS", [&"weapon", &"tool"]], ["POUCH_FOOD", [&"food", &"drink"]],
 	["POUCH_MEDICAL", [&"medical"]], ["POUCH_CAMP", [&"placeable"]], ["POUCH_MATERIALS", [&"resource"]]]
 const CELL := 96.0
@@ -32,10 +33,13 @@ var _detail_icon: TextureRect
 var _detail_bars: VBoxContainer
 var _detail_buttons: HBoxContainer
 var _weight_label: Label
-var _vitals: _Vitals
-var _journal_text: RichTextLabel
+var _vitals: VitalGauge.Ring
+var _journal_head: Label
+var _journal_list: VBoxContainer
 var _swatches: Dictionary = {}
 var _bar_inv: HBoxContainer
+var _bar_craft: HBoxContainer
+var _craft_hint: Control
 var _bar_close: Button
 var _dirty := true
 
@@ -63,8 +67,10 @@ func _ready() -> void:
 	root.add_child(pages)
 	_pages.append(_build_inventory_page())
 	_pages.append(_build_journal_page())
-	_pages.append(_soon_page("skills"))
-	_pages.append(_soon_page("tribe"))
+	_pages.append(_soon_page("skills", "TAB_SKILLS"))
+	_pages.append(_soon_page("tribe", "TAB_TRIBE"))
+	craft_page = CraftScreen.new()
+	_pages.append(craft_page)
 	for p in _pages:
 		p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		pages.add_child(p)
@@ -75,6 +81,7 @@ func _ready() -> void:
 
 func bind(p: Player) -> void:
 	player = p
+	craft_page.bind(p)
 	p.inventory.changed.connect(func() -> void: _dirty = true)
 
 
@@ -106,7 +113,11 @@ func _set_tab(i: int) -> void:
 		(b as _Tab).active = int(b.get_meta("page")) == i
 	if _bar_inv:
 		_bar_inv.visible = i == 0
+		_bar_craft.visible = i == CRAFT_PAGE
+		_craft_hint.visible = i != CRAFT_PAGE
 		_bar_close.text = Loc.t("INV_BAR_CLOSE")
+	if i == CRAFT_PAGE and craft_page:
+		craft_page.shown()
 	_dirty = true
 
 
@@ -125,8 +136,8 @@ func _build_tabs() -> Control:
 	strip.add_theme_constant_override("separation", 6)
 	strip.custom_minimum_size.y = 58
 	strip.add_child(_centered(UITheme.keycap(InputSetup.label(&"weapon_wheel"))))
-	var keys := ["TAB_INVENTORY", "TAB_BUILD", "TAB_SKILLS", "TAB_TRIBE", "TAB_JOURNAL"]
-	var icons := ["bag", "tent", "skills", "tribe", "book"]
+	var keys := ["TAB_INVENTORY", "TAB_CRAFT", "TAB_BUILD", "TAB_SKILLS", "TAB_TRIBE", "TAB_JOURNAL"]
+	var icons := ["bag", "tools", "tent", "skills", "tribe", "book"]
 	for i in keys.size():
 		var page: int = _tab_pages[i]
 		var b := _Tab.new()
@@ -160,7 +171,14 @@ func _build_bar() -> HBoxContainer:
 	_bar_inv.add_child(_bar_button("@mouse_r", Loc.t("INV_BAR_USE"), _primary_use))
 	_bar_inv.add_child(_bar_button("", Loc.t("INV_BAR_DROP"), _drop_selected))
 	bar.add_child(_bar_inv)
-	bar.add_child(UITheme.hint(InputSetup.label(&"craft"), Loc.t("TAB_CRAFT")))
+	_bar_craft = HBoxContainer.new()
+	_bar_craft.add_theme_constant_override("separation", 40)
+	_bar_craft.visible = false
+	_bar_craft.add_child(UITheme.hint("@mouse_l", Loc.t("HINT_SELECT")))
+	_bar_craft.add_child(UITheme.hint("Enter", Loc.t("CRAFT_DO")))
+	bar.add_child(_bar_craft)
+	_craft_hint = UITheme.hint(InputSetup.label(&"craft"), Loc.t("TAB_CRAFT"))
+	bar.add_child(_craft_hint)
 	bar.add_child(UITheme.hint(InputSetup.label(&"weapon_wheel") + " " + InputSetup.label(&"interact"), Loc.t("HINT_TAB")))
 	var mid := Control.new()
 	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -229,7 +247,7 @@ func _build_inventory_page() -> Control:
 	var art := _CaveArt.new()
 	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(art)
-	_vitals = _Vitals.new()
+	_vitals = VitalGauge.Ring.new()
 	_vitals.custom_minimum_size = Vector2(196, 196)
 	left.add_child(_vitals)
 	var mid := VBoxContainer.new()
@@ -314,40 +332,50 @@ func _rule() -> TextureRect:
 
 
 
-func _soon_page(icon_name: String) -> Control:
-	var c := CenterContainer.new()
-	var p := PanelContainer.new()
-	p.custom_minimum_size = Vector2(520, 220)
-	c.add_child(p)
+func _soon_page(icon_name: String, title_key: String) -> Control:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UITheme.hide_box(64.0))
+	var center := CenterContainer.new()
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_child(center)
 	var v := VBoxContainer.new()
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", 14)
-	p.add_child(v)
+	v.add_theme_constant_override("separation", 12)
+	center.add_child(v)
 	var ic := TextureRect.new()
-	ic.texture = UITheme.icon(icon_name, Color(UITheme.GOLD, 0.8), 56)
+	ic.texture = UITheme.icon(icon_name, UITheme.GOLD_HI, 64)
+	ic.custom_minimum_size = Vector2(72, 72)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ic.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
 	v.add_child(ic)
-	var l := UITheme.caption(Loc.t("TAB_SOON"), 24, UITheme.BONE, 500, 1)
+	var title := UITheme.caption(Loc.t(title_key).to_upper(), 34, UITheme.GOLD_HI, 600, 2)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+	v.add_child(_rule())
+	var l := UITheme.caption(Loc.t("TAB_SOON"), 20, Color(UITheme.BONE, 0.82), 400)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(l)
-	return c
+	return panel
 
 
 func _build_journal_page() -> Control:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UITheme.hide_box(64.0))
+	panel.add_theme_stylebox_override("panel", UITheme.hide_box(48.0))
 	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
 	panel.add_child(v)
 	v.add_child(UITheme.caption(Loc.t("TAB_JOURNAL").to_upper(), 30, UITheme.GOLD_HI, 600, 2))
+	_journal_head = UITheme.caption("", 18, Color(UITheme.BONE, 0.8), 400)
+	v.add_child(_journal_head)
 	v.add_child(_rule())
-	_journal_text = RichTextLabel.new()
-	_journal_text.bbcode_enabled = true
-	_journal_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_journal_text.add_theme_color_override("default_color", UITheme.BONE)
-	_journal_text.add_theme_font_size_override("normal_font_size", 19)
-	_journal_text.add_theme_font_override("bold_font", UITheme.display_font(600, 1))
-	_journal_text.add_theme_font_size_override("bold_font_size", 23)
-	v.add_child(_journal_text)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(scroll)
+	_journal_list = VBoxContainer.new()
+	_journal_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_journal_list.add_theme_constant_override("separation", 4)
+	scroll.add_child(_journal_list)
 	return panel
 
 
@@ -655,14 +683,20 @@ func _refresh_journal() -> void:
 		part = "TIME_DAY"
 	elif dn.time_hours >= 17.0 and dn.time_hours < 21.0:
 		part = "TIME_EVENING"
-	var out := PackedStringArray([Loc.t("JOURNAL_HEADER", {"day": dn.day, "part": Loc.t(part)}), ""])
+	var head := Loc.t("JOURNAL_HEADER", {"day": dn.day, "part": Loc.t(part)})
+	_journal_head.text = head.replace("[b]", "").replace("[/b]", "")
+	for c in _journal_list.get_children():
+		c.queue_free()
 	var entries := player.world.journal.duplicate()
 	entries.reverse()
 	for key: String in entries:
-		out.append("[b]%s[/b]" % Loc.t(key + "_TITLE"))
-		out.append(Loc.t(key))
-		out.append("")
-	_journal_text.text = "\n".join(out)
+		var title := UITheme.caption(Loc.t(key + "_TITLE").to_upper(), 22, UITheme.GOLD_HI, 600, 1)
+		var body := UITheme.caption(Loc.t(key), 17, UITheme.BONE, 400)
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.custom_minimum_size.x = 860
+		_journal_list.add_child(title)
+		_journal_list.add_child(body)
+		_journal_list.add_child(_rule())
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -672,8 +706,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		close()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("craft"):
-		visible = false
-		craft_requested.emit()
+		if _tab == CRAFT_PAGE:
+			close()
+		else:
+			_set_tab(CRAFT_PAGE)
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("journal"):
 		_set_tab(1)
@@ -786,58 +822,6 @@ class _CaveArt extends Control:
 		draw_texture_rect(hun, Rect2(Vector2(w * 0.05, 24 + ms2.y + 18), hs2), false, paint)
 
 
-## Vitals ring like a hide shield: four arcs (health top, hunger right, thirst bottom, stamina left), icons on them,
-## a handprint in the middle.
-class _Vitals extends Control:
-	var stats: SurvivalStats
-
-	func _ready() -> void:
-		mouse_filter = MOUSE_FILTER_PASS
-
-	func _process(_delta: float) -> void:
-		if is_visible_in_tree():
-			queue_redraw()
-			if stats:
-				tooltip_text = "%s %d · %s %d · %s %d · %s %d" % [Loc.t("STAT_HEALTH"), roundi(stats.health),
-					Loc.t("STAT_HUNGER"), roundi(stats.hunger), Loc.t("STAT_THIRST"), roundi(stats.thirst),
-					Loc.t("STAT_STAMINA"), roundi(stats.stamina)]
-
-	func _draw() -> void:
-		var c := size * 0.5
-		var r := minf(size.x, size.y) * 0.4
-		draw_circle(c, r + 18.0, Color(0.06, 0.04, 0.028, 0.92))
-		draw_arc(c, r + 18.0, 0, TAU, 64, Color("#7A5A36", 0.9), 3.0, true)
-		draw_arc(c, r + 13.0, 0, TAU, 64, Color(0, 0, 0, 0.5), 1.5, true)
-		var parts := [
-			["health", -PI * 0.5, Color("#D2543F"), 1.0],
-			["hunger", 0.0, Color("#E0A43C"), 1.0],
-			["thirst", PI * 0.5, Color("#4C9BD0"), 1.0],
-			["stamina", PI, Color("#7DB85A"), 1.0],
-		]
-		if stats:
-			parts[0][3] = stats.health / 100.0
-			parts[1][3] = stats.hunger / 100.0
-			parts[2][3] = stats.thirst / 100.0
-			parts[3][3] = stats.stamina / maxf(stats.max_stamina(), 1.0)
-		var half := TAU / 8.0 - 0.1
-		for p: Array in parts:
-			var mid: float = p[1]
-			draw_arc(c, r, mid - half, mid + half, 24, Color(0, 0, 0, 0.55), 12.0, true)
-			var span := clampf(p[3], 0.0, 1.0) * half * 2.0
-			draw_arc(c, r, mid - half, mid - half + span, 24, p[2], 10.0, true)
-			var at := c + Vector2(cos(mid), sin(mid)) * r
-			draw_circle(at, 13.0, Color(0.06, 0.04, 0.028, 1.0))
-			draw_arc(at, 13.0, 0, TAU, 24, p[2], 1.5, true)
-			var ic := UITheme.icon(p[0], UITheme.BONE_HI, 16)
-			draw_texture(ic, at - ic.get_size() * 0.5)
-		var inner := r - 16.0
-		draw_circle(c, inner, Color(0.1, 0.07, 0.048, 1.0))
-		draw_arc(c, inner, 0, TAU, 48, Color(UITheme.GOLD, 0.5), 1.5, true)
-		var hand := UITheme.tex("Hand")
-		var hs := Vector2(inner, inner) * 1.75
-		draw_texture_rect(hand, Rect2(c - hs * 0.5, hs), false, Color("#E8DCC4", 0.45))
-
-
 ## Durability strip at the bottom of a cell.
 class _Wear extends Control:
 	var frac := 1.0
@@ -859,11 +843,7 @@ class _Meter extends Control:
 		mouse_filter = MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
-		var r := Rect2(Vector2.ZERO, size)
-		draw_rect(r, Color(0, 0, 0, 0.5))
-		var f := Rect2(r.position, Vector2(r.size.x * frac, r.size.y))
-		draw_rect(f, Color("#E7C88A"))
-		draw_rect(Rect2(f.position, Vector2(f.size.x, f.size.y * 0.4)), Color(1, 0.95, 0.82, 0.5))
+		VitalGauge.capsule(self, Rect2(Vector2.ZERO, size), frac, Color("#E7C88A"))
 
 
 ## Warm glow inside the selected cell.

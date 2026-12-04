@@ -6,6 +6,7 @@ signal resumed
 signal save_requested(slot: String)
 
 var _main: VBoxContainer
+var _resume: Button
 var _settings: SettingsMenu
 var _slots: SaveSlotsPanel
 var _day_label: Label
@@ -18,28 +19,30 @@ func _ready() -> void:
 	theme = UITheme.get_theme(bool(Settings.get_value("accessibility", "high_contrast")))
 	visible = false
 	var dim := ColorRect.new()
-	dim.color = Color(0.03, 0.04, 0.03, 0.66)
+	dim.color = Color(0.035, 0.025, 0.016, 0.78)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(380, 0)
+	panel.custom_minimum_size = Vector2(440, 0)
+	panel.add_theme_stylebox_override("panel", UITheme.hide_box(36.0))
 	_main = VBoxContainer.new()
-	_main.add_theme_constant_override("separation", 6)
+	_main.add_theme_constant_override("separation", 2)
 	panel.add_child(_main)
 	center.add_child(panel)
-	_main.add_child(UITheme.label(Loc.t("MENU_PAUSED"), "HeadingLabel"))
-	_day_label = UITheme.label("", "MutedLabel")
+	_main.add_child(UITheme.caption(Loc.t("MENU_PAUSED").to_upper(), 32, UITheme.GOLD_HI, 600, 2))
+	_day_label = UITheme.caption("", 16, Color(UITheme.BONE, 0.75), 400)
 	_main.add_child(_day_label)
-	_main.add_child(HSeparator.new())
-	_main.add_child(UITheme.button(Loc.t("MENU_RESUME"), resume, "MenuButtonBig"))
-	_main.add_child(UITheme.button(Loc.t("MENU_SAVE"), _show_slots.bind("save"), "MenuButtonBig"))
-	_main.add_child(UITheme.button(Loc.t("MENU_LOAD"), _show_slots.bind("load"), "MenuButtonBig"))
-	_main.add_child(UITheme.button(Loc.t("MENU_SETTINGS"), _show_settings, "MenuButtonBig"))
-	_main.add_child(UITheme.button(Loc.t("MENU_MAIN_MENU"), Game.to_main_menu, "MenuButtonBig"))
-	_main.add_child(UITheme.button(Loc.t("MENU_QUIT"), Game.quit, "MenuButtonBig"))
+	_main.add_child(_rule())
+	_resume = _row("play", Loc.t("MENU_RESUME"), resume, true)
+	_main.add_child(_resume)
+	_main.add_child(_row("book", Loc.t("MENU_SAVE"), _show_slots.bind("save")))
+	_main.add_child(_row("load", Loc.t("MENU_LOAD"), _show_slots.bind("load")))
+	_main.add_child(_row("settings", Loc.t("MENU_SETTINGS"), _show_settings))
+	_main.add_child(_row("tent", Loc.t("MENU_MAIN_MENU"), Game.to_main_menu))
+	_main.add_child(_row("power", Loc.t("MENU_QUIT"), Game.quit))
 	_settings = SettingsMenu.new()
 	_settings.visible = false
 	_settings.closed.connect(_back)
@@ -75,7 +78,7 @@ func _back() -> void:
 	_settings.visible = false
 	_slots.visible = false
 	_panel().visible = true
-	(_main.get_child(3) as Button).grab_focus.call_deferred()
+	_resume.grab_focus.call_deferred()
 
 
 func _show_settings() -> void:
@@ -97,6 +100,27 @@ func _on_slot(slot: String) -> void:
 		_slots.refresh()
 	else:
 		Game.load_slot(slot)
+
+
+func _row(icon_name: String, text: String, cb: Callable, primary := false) -> UITheme.Row:
+	var b := UITheme.Row.new()
+	b.icon_name = icon_name
+	b.row_title = text
+	b.primary = primary
+	b.pressed.connect(cb)
+	b.pressed.connect(Sfx.ui_click)
+	return b
+
+
+func _rule() -> TextureRect:
+	var r := TextureRect.new()
+	r.texture = UITheme.tex("Stroke")
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_SCALE
+	r.custom_minimum_size.y = 8
+	r.modulate = UITheme.GOLD
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return r
 
 
 func _unhandled_input(event: InputEvent) -> void:

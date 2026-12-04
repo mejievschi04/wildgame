@@ -6,7 +6,7 @@
 script = ExtResource("1_bxvsq")
 item_id = &"digging_stick"
 grip_position = Vector3(0.06, 0.14, 0.26)
-handle_direction = Vector3(0.253, 0.962, -0.101)
+handle_direction = Vector3(-0.253, 0.962, -0.101)
 forearm_direction = Vector3(0.922, -0.272, -0.277)
 handle_roll = 0.0
 item_scale = 0.9

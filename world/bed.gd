@@ -1,6 +1,6 @@
 class_name LeafBed
 extends StaticBody3D
-## Placed leaf bed: sleep (time skip) and respawn point. PLACEHOLDER graybox.
+## Placed leaf bed: sleep (time skip) and respawn point. Two logs with a thatch pile between them.
 
 var structure_type: StringName = &"bed"
 var structure_id := ""
@@ -11,11 +11,13 @@ func _ready() -> void:
 	collision_mask = 0
 	add_to_group("interactable")
 	add_to_group("structure")
-	Graybox.part_mat(self, Graybox.box(Vector3(0.95, 0.16, 2.0)), Graybox.tex("Thatch", Color(0.75, 0.8, 0.6), 1.2), Vector3(0, 0.08, 0))
-	Graybox.part_mat(self, Graybox.box(Vector3(0.8, 0.08, 1.75)), Graybox.tex("Leather", Color(0.85, 0.72, 0.6), 1.5), Vector3(0, 0.19, 0))
-	for x in [-0.5, 0.5]:
-		Graybox.part_mat(self, Graybox.cylinder(0.06, 0.06, 2.1, 8), Graybox.tex("Log", Color.WHITE, 2.0),
-			Vector3(x, 0.06, 0), Vector3(90, 0, 0))
+	for x in [-0.48, 0.48]:
+		Graybox.part_mat(self, Graybox.cylinder(0.07, 0.06, 2.05, 10), Graybox.tex("Log", Color(0.9, 0.82, 0.7), 2.0),
+			Vector3(x, 0.07, 0), Vector3(90, 0, 0))
+	Graybox.part_mat(self, Graybox.box(Vector3(0.82, 0.16, 1.85)), Graybox.tex("Thatch", Color(0.78, 0.7, 0.42), 1.5),
+		Vector3(0, 0.16, 0))
+	Graybox.part_mat(self, Graybox.box(Vector3(0.68, 0.07, 1.55)), Graybox.tex("Thatch", Color(0.5, 0.58, 0.28), 1.8),
+		Vector3(0, 0.26, 0))
 	Graybox.add_shape(self, Graybox.box_shape(Vector3(1.0, 0.3, 2.1)), Vector3(0, 0.15, 0))
 
 

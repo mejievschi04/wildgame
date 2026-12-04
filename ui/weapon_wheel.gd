@@ -101,8 +101,8 @@ func _draw() -> void:
 			var a := lerpf(a1, a0, k / 16.0)
 			pts.append(c + Vector2(cos(a), sin(a)) * INNER)
 		var sel := i == _sel
-		draw_colored_polygon(pts, Color(UITheme.OCHRE, 0.55) if sel else Color(UITheme.CHARCOAL, 0.78))
-		draw_polyline(pts + PackedVector2Array([pts[0]]), Color(UITheme.BONE, 0.35 if sel else 0.12), 1.5, true)
+		draw_colored_polygon(pts, Color(UITheme.GOLD, 0.62) if sel else Color(0.11, 0.08, 0.05, 0.86))
+		draw_polyline(pts + PackedVector2Array([pts[0]]), Color(UITheme.GOLD_HI, 0.85) if sel else Color(UITheme.BONE, 0.16), 1.5, true)
 		var at := c + _sector_dir(i) * (INNER + RADIUS) * 0.5
 		var id := _ids[i]
 		if id == &"":
@@ -116,7 +116,7 @@ func _draw() -> void:
 			if cnt > 1:
 				draw_string(get_theme_default_font(), at + Vector2(14, 28), "×%d" % cnt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UITheme.BONE)
 	# Centre: name, wear, ammo of the highlighted weapon.
-	draw_circle(c, INNER - 6, Color(UITheme.CHARCOAL, 0.9))
+	draw_circle(c, INNER - 6, Color(0.09, 0.06, 0.04, 0.94))
 	var name := Loc.t("WHEEL_HANDS")
 	var sub := ""
 	if _sel >= 0 and _sel < n and _ids[_sel] != &"":
@@ -130,7 +130,7 @@ func _draw() -> void:
 				if st != null and st.id == d.id:
 					best = maxi(best, st.durability)
 			sub = "%d%%" % roundi(100.0 * best / d.max_durability)
-	var font := get_theme_default_font()
+	var font := UITheme.display_font(600, 1)
 	var w := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
 	draw_string(font, c + Vector2(-w * 0.5, sub.is_empty() and 6.0 or -2.0), name, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, UITheme.BONE)
 	if not sub.is_empty():
@@ -143,11 +143,9 @@ func _draw() -> void:
 			c + d * (INNER - 16) - d.orthogonal() * 7.0]), UITheme.OCHRE)
 
 
-## Bare hands: an open palm.
+## Bare hands: the same open palm as the menus, not a stick figure.
 func _draw_hand(at: Vector2, sel: bool) -> void:
-	var col := Color(UITheme.BONE, 1.0 if sel else 0.75)
-	draw_circle(at + Vector2(0, 6), 13.0, col)
-	for k in 4:
-		var x := -10.0 + k * 6.7
-		draw_line(at + Vector2(x, 0), at + Vector2(x * 1.1, -16 + absf(x) * 0.3), col, 5.0, true)
-	draw_line(at + Vector2(-12, 8), at + Vector2(-21, -2), col, 5.0, true)
+	var col := UITheme.BONE if sel else Color(UITheme.BONE, 0.7)
+	var s := 52.0 if sel else 42.0
+	var tex := UITheme.icon("hand", col, int(s))
+	draw_texture_rect(tex, Rect2(at - Vector2(s, s) * 0.5, Vector2(s, s)), false)

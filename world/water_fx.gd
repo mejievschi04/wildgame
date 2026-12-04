@@ -14,6 +14,7 @@ var _under := 0.0
 var _lp: AudioEffectLowPassFilter
 var _bed: AudioStreamPlayer3D
 var _bubble_t := 0.0
+var _bed_t := 0.0
 
 
 func _ready() -> void:
@@ -77,6 +78,7 @@ func _exit_tree() -> void:
 func disturb(at: Vector3, strength: float) -> void:
 	var s := clampf(strength, 0.05, 1.0)
 	_ring[_slot] = Vector4(at.x, at.z, float(Time.get_ticks_msec()) * 0.001, s)
+	_push_ring(_slot)
 	_slot = (_slot + 1) % SLOTS
 	if s < 0.35 or int(water_quality()) < 2:
 		return
@@ -90,17 +92,19 @@ func disturb(at: Vector3, strength: float) -> void:
 	p.emitting = true
 
 
+func _push_ring(i: int) -> void:
+	RenderingServer.global_shader_parameter_set(StringName("ripple_%d" % i), _ring[i])
+
+
 func _process(delta: float) -> void:
 	var now := float(Time.get_ticks_msec()) * 0.001
 	for i in SLOTS:
-		var name := "ripple_%d" % i
 		var r: Vector4 = _ring[i]
 		if r.w > 0.0 and now - r.z > 2.6:
-			r = Vector4.ZERO
-			_ring[i] = r
-		RenderingServer.global_shader_parameter_set(StringName(name), r)
+			_ring[i] = Vector4.ZERO
+			_push_ring(i)
 	_underwater(delta)
-	_bed_audio()
+	_bed_audio(delta)
 
 
 func _underwater(delta: float) -> void:
@@ -111,9 +115,13 @@ func _underwater(delta: float) -> void:
 	if cam:
 		var d := world.submersion_depth(cam.global_position)
 		target = clampf(d / 0.45, 0.0, 1.0)
+	if target < 0.001 and _under < 0.001:
+		return
 	_under = lerpf(_under, target, 1.0 - exp(-6.0 * delta))
 	if _lp:
-		_lp.cutoff_hz = lerpf(20000.0, 650.0, _under)
+		var hz := lerpf(20000.0, 650.0, _under)
+		if absf(_lp.cutoff_hz - hz) > 40.0:
+			_lp.cutoff_hz = hz
 	if _under < 0.02:
 		return
 	var env := world.day_night.environment
@@ -125,7 +133,11 @@ func _underwater(delta: float) -> void:
 	env.fog_aerial_perspective = lerpf(env.fog_aerial_perspective, 0.15, _under)
 
 
-func _bed_audio() -> void:
+func _bed_audio(delta: float) -> void:
+	_bed_t -= delta
+	if _bed_t > 0.0:
+		return
+	_bed_t = 0.12
 	if _bed.stream == null or world == null or world.player == null:
 		return
 	if world.weather and world.weather.rain > 0.2:

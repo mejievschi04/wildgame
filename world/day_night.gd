@@ -46,6 +46,9 @@ var _b_sun_e := 1.0
 var _b_fog_mul := 1.0
 var _b_amb := 1.0
 var _b_mist := 0.0
+var _paint_due := 0.1  # the first playing frame paints; after that, ten times a second
+## Climate colours, built once. Weights are filled in per sample.
+static var _looks: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -179,7 +182,17 @@ func _process(delta: float) -> void:
 func _process_work(delta: float) -> void:
 	if not frozen:
 		advance(delta)
-	update_visuals()
+	# The moon and the stars ride on the camera. Everything else (sun, fog, biome air) moves slowly.
+	_follow_eye()
+	if sky_material:
+		sky_material.set_shader_parameter("cloud_offset", _cloud_offset)
+	RenderingServer.global_shader_parameter_set(&"cloud_offset", _cloud_offset)
+	_paint_due += delta
+	if _paint_due < 0.1:
+		return
+	var step := _paint_due
+	_paint_due = 0.0
+	update_visuals(step)
 
 
 func advance(sim_seconds: float) -> void:
@@ -191,6 +204,8 @@ func advance(sim_seconds: float) -> void:
 		time_hours -= 24.0
 		day += 1
 		new_day.emit(day)
+	if sim_seconds >= 1.0:  # a sleep skip: the sky should already be the morning on the next frame
+		_paint_due = 0.1
 
 
 ## Simulated seconds until the given clock hour (always in the future, < 24 h).
@@ -269,41 +284,54 @@ func _view_xz() -> Vector2:
 
 ## Blend the local climate into the sky. Painted forest only fills what no other climate claims,
 ## so a jungle that is also wooded stays a jungle.
-func _blend_biome() -> void:
-	var p := _view_xz()
-	var rows: Array[Dictionary] = [
-		{"w": ForestWorld.taiga_at(p.x, p.y), "day_top": Color(0.14, 0.34, 0.74), "day_hor": Color(0.68, 0.80, 0.94),
+static func _biome_looks() -> Array[Dictionary]:
+	if not _looks.is_empty():
+		return _looks
+	_looks = [
+		{"day_top": Color(0.14, 0.34, 0.74), "day_hor": Color(0.68, 0.80, 0.94),
 			"night_top": Color(0.03, 0.055, 0.16), "night_hor": Color(0.14, 0.22, 0.42), "fog": Color(0.62, 0.74, 0.90),
 			"sun": Color(1.0, 0.97, 0.92), "sun_e": 0.94, "fog_mul": 0.42, "amb": 1.0, "mist": 0.0},
-		{"w": ForestWorld.tundra_at(p.x, p.y), "day_top": Color(0.20, 0.38, 0.72), "day_hor": Color(0.78, 0.84, 0.90),
+		{"day_top": Color(0.20, 0.38, 0.72), "day_hor": Color(0.78, 0.84, 0.90),
 			"night_top": Color(0.04, 0.06, 0.15), "night_hor": Color(0.18, 0.24, 0.38), "fog": Color(0.74, 0.80, 0.88),
 			"sun": Color(1.0, 0.97, 0.92), "sun_e": 0.96, "fog_mul": 0.3, "amb": 1.02, "mist": 0.0},
-		{"w": ForestWorld.jungle_at(p.x, p.y), "day_top": Color(0.08, 0.22, 0.42), "day_hor": Color(0.42, 0.58, 0.50),
+		{"day_top": Color(0.08, 0.22, 0.42), "day_hor": Color(0.42, 0.58, 0.50),
 			"night_top": Color(0.02, 0.05, 0.09), "night_hor": Color(0.07, 0.12, 0.11), "fog": Color(0.36, 0.50, 0.42),
 			"sun": Color(1.0, 0.90, 0.68), "sun_e": 0.86, "fog_mul": 1.65, "amb": 1.12, "mist": 0.016},
-		{"w": ForestWorld.swamp_at(p.x, p.y), "day_top": Color(0.12, 0.16, 0.18), "day_hor": Color(0.44, 0.48, 0.36),
+		{"day_top": Color(0.12, 0.16, 0.18), "day_hor": Color(0.44, 0.48, 0.36),
 			"night_top": Color(0.02, 0.035, 0.04), "night_hor": Color(0.08, 0.11, 0.08), "fog": Color(0.34, 0.40, 0.30),
 			"sun": Color(0.82, 0.86, 0.72), "sun_e": 0.76, "fog_mul": 2.6, "amb": 1.22, "mist": 0.04},
-		{"w": ForestWorld.steppe_at(p.x, p.y), "day_top": Color(0.22, 0.38, 0.64), "day_hor": Color(0.84, 0.72, 0.50),
+		{"day_top": Color(0.22, 0.38, 0.64), "day_hor": Color(0.84, 0.72, 0.50),
 			"night_top": Color(0.06, 0.05, 0.10), "night_hor": Color(0.28, 0.20, 0.16), "fog": Color(0.72, 0.64, 0.46),
 			"sun": Color(1.0, 0.86, 0.64), "sun_e": 1.04, "fog_mul": 1.35, "amb": 0.92, "mist": 0.0},
-		{"w": ForestWorld.redrock_at(p.x, p.y), "day_top": Color(0.12, 0.30, 0.70), "day_hor": Color(0.64, 0.72, 0.86),
+		{"day_top": Color(0.12, 0.30, 0.70), "day_hor": Color(0.64, 0.72, 0.86),
 			"night_top": Color(0.04, 0.05, 0.14), "night_hor": Color(0.20, 0.16, 0.22), "fog": Color(0.60, 0.58, 0.62),
 			"sun": Color(1.0, 0.70, 0.42), "sun_e": 1.1, "fog_mul": 1.2, "amb": 0.86, "mist": 0.0},
-		{"w": ForestWorld.sand_at(p.x, p.y), "day_top": Color(0.24, 0.40, 0.68), "day_hor": Color(0.90, 0.82, 0.66),
+		{"day_top": Color(0.24, 0.40, 0.68), "day_hor": Color(0.90, 0.82, 0.66),
 			"night_top": Color(0.06, 0.05, 0.09), "night_hor": Color(0.30, 0.22, 0.16), "fog": Color(0.82, 0.74, 0.56),
 			"sun": Color(1.0, 0.93, 0.78), "sun_e": 1.1, "fog_mul": 1.15, "amb": 0.9, "mist": 0.0},
+		{"day_top": Color(0.07, 0.22, 0.46), "day_hor": Color(0.46, 0.64, 0.74),
+			"night_top": Color(0.02, 0.04, 0.09), "night_hor": Color(0.08, 0.12, 0.16), "fog": Color(0.40, 0.52, 0.48),
+			"sun": Color(0.96, 0.98, 0.88), "sun_e": 0.9, "fog_mul": 1.55, "amb": 1.1, "mist": 0.012},
+	]
+	return _looks
+
+
+func _blend_biome(delta: float) -> void:
+	var p := _view_xz()
+	var rows := _biome_looks()
+	var weights: Array[float] = [
+		ForestWorld.taiga_at(p.x, p.y), ForestWorld.tundra_at(p.x, p.y), ForestWorld.jungle_at(p.x, p.y),
+		ForestWorld.swamp_at(p.x, p.y), ForestWorld.steppe_at(p.x, p.y), ForestWorld.redrock_at(p.x, p.y),
+		ForestWorld.sand_at(p.x, p.y),
 	]
 	var sum := 0.0
-	for row: Dictionary in rows:
-		sum += float(row.w)
+	for w in weights:
+		sum += w
 	var woods := ForestWorld.painted_forest_at(p.x, p.y) * clampf(1.0 - sum, 0.0, 1.0)
-	if woods > 0.02:
-		rows.append({"w": woods, "day_top": Color(0.07, 0.22, 0.46), "day_hor": Color(0.46, 0.64, 0.74),
-			"night_top": Color(0.02, 0.04, 0.09), "night_hor": Color(0.08, 0.12, 0.16), "fog": Color(0.40, 0.52, 0.48),
-			"sun": Color(0.96, 0.98, 0.88), "sun_e": 0.9, "fog_mul": 1.55, "amb": 1.1, "mist": 0.012})
-		sum += woods
-	var f := 1.0 if not _b_ready else 0.12
+	weights.append(woods if woods > 0.02 else 0.0)
+	sum += weights[7]
+	# 0.12 of the way per frame at 60 fps, so a slower refresh still arrives in the same moment.
+	var f := 1.0 if not _b_ready else clampf(1.0 - pow(0.88, delta * 60.0), 0.0, 1.0)
 	_b_ready = true
 	if sum < 0.02:
 		_b_k = lerpf(_b_k, 0.0, f)
@@ -319,8 +347,9 @@ func _blend_biome() -> void:
 	var fog_mul := 0.0
 	var amb := 0.0
 	var mist := 0.0
-	for row: Dictionary in rows:
-		var w := float(row.w)
+	for i in rows.size():
+		var row: Dictionary = rows[i]
+		var w := weights[i]
 		if w <= 0.0:
 			continue
 		top += (row.day_top as Color) * w
@@ -346,7 +375,7 @@ func _blend_biome() -> void:
 	_b_mist = lerpf(_b_mist, mist * inv, f)
 
 
-func update_visuals() -> void:
+func update_visuals(step := 1.0) -> void:
 	var w: Weather = get_parent().get("weather") if get_parent() else null
 	var cloud := w.cloud if w else 0.0
 	var fog_extra := w.fog_extra if w else 0.0
@@ -389,7 +418,7 @@ func update_visuals() -> void:
 	var gold := smoothstep(0.58, 0.02, elev) * day_k
 	day_top = day_top.lerp(Color(0.18, 0.24, 0.52), gold * 0.32)
 	day_hor = day_hor.lerp(Color(1.0, 0.58, 0.30), gold * 0.9)
-	_blend_biome()
+	_blend_biome(step)
 	var bk := _b_k
 	day_top = day_top.lerp(_b_day_top, bk)
 	day_hor = day_hor.lerp(_b_day_hor, bk)
@@ -497,6 +526,18 @@ func _build_night_sky() -> void:
 	_stars.material_override = _stars_mat
 	_stars.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_stars)
+
+
+## Keeps the moon and the stars glued to the eye. Their brightness is painted with the rest of the sky.
+func _follow_eye() -> void:
+	if _moon_disc == null or not is_inside_tree():
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var eye := cam.global_position
+	_moon_disc.global_position = eye + moon_direction() * MOON_DIST
+	_stars.global_position = eye
 
 
 func _update_night_sky(day_k: float, cloud: float, m_elev: float, m_up: float) -> void:

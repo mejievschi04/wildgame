@@ -47,12 +47,7 @@
 		"blocking": true
 	},
 	"bush": {
-		"hand_yield": {
-			"fiber": 2,
-			"berries": 2
-		},
 		"capacity": 3,
-		"hold": 0.9,
 		"regrow": 1440,
 		"blocking": false
 	},

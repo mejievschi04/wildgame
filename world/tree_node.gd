@@ -410,9 +410,15 @@ func _add_lod() -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# shadows are drawn only out to the quality's shadow distance (65 m on medium): only trees within it cast one,
 	# all through the cheap LOD (behind the camera too: every caster counts in the shadow pass)
-	for mi: GeometryInstance3D in _tree_shadow.find_children("*", "GeometryInstance3D", true, false):
+	var casters: Array[Node] = [_tree_shadow]
+	casters.append_array(_tree_shadow.find_children("*", "GeometryInstance3D", true, false))
+	for node in casters:
+		var mi := node as GeometryInstance3D
+		if mi == null:
+			continue
 		mi.visibility_range_end = shadow_reach()
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		_cheap_shadow(mi as MeshInstance3D)
 	for mi: GeometryInstance3D in _tree_lod.find_children("*", "GeometryInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visibility_range_begin = LOD_DIST
@@ -425,6 +431,31 @@ func _add_lod() -> void:
 ## How far trees cast shadows: just past the sun's shadow distance for the quality setting.
 static func shadow_reach() -> float:
 	return float(Settings.quality().shadow_dist) + 10.0
+
+
+## One cheap copy of each leaf material, shared by every shadow tree of that kind. The silhouette
+## (wind and alpha) stays; snow, cloud shade and the normal map are not written into the shadow map.
+static var _shadow_leaf: Dictionary = {}
+
+
+static func _shadow_leaf_mat(mat: ShaderMaterial) -> ShaderMaterial:
+	var key := mat.get_instance_id()
+	var cached: ShaderMaterial = _shadow_leaf.get(key)
+	if cached != null:
+		return cached
+	var cheap := mat.duplicate() as ShaderMaterial
+	cheap.set_shader_parameter(&"shadow_caster", true)
+	_shadow_leaf[key] = cheap
+	return cheap
+
+
+func _cheap_shadow(mi: MeshInstance3D) -> void:
+	if mi == null or mi.mesh == null:
+		return
+	for s in mi.mesh.get_surface_count():
+		var mat := mi.get_active_material(s)
+		if mat is ShaderMaterial and (mat as ShaderMaterial).shader == AssetLib.FOLIAGE_SHADER:
+			mi.set_surface_override_material(s, _shadow_leaf_mat(mat as ShaderMaterial))
 
 
 func _drop_lod() -> void:

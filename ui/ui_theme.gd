@@ -333,6 +333,67 @@ static func button(text: String, cb: Callable, variation: String = "") -> Button
 	return b
 
 
+## A menu line like the start screen: an icon, a title, an optional second line. Gold when it is the main action.
+class Row extends Button:
+	var icon_name := ""
+	var row_title := ""
+	var subtitle := ""
+	var primary := false
+	var _icon: TextureRect
+	var _title: Label
+	var _sub: Label
+
+	func _ready() -> void:
+		focus_mode = Control.FOCUS_ALL
+		custom_minimum_size.y = 58
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var h := HBoxContainer.new()
+		h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		h.offset_left = 18
+		h.offset_right = -14
+		h.add_theme_constant_override("separation", 14)
+		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(h)
+		_icon = TextureRect.new()
+		_icon.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+		_icon.custom_minimum_size = Vector2(28, 0)
+		_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(_icon)
+		var v := VBoxContainer.new()
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_theme_constant_override("separation", -4)
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(v)
+		_title = UITheme.caption(row_title.to_upper(), 22, UITheme.BONE, 600, 1)
+		_title.add_theme_constant_override("outline_size", 0)
+		v.add_child(_title)
+		if subtitle != "":
+			_sub = UITheme.caption(subtitle, 14, Color(UITheme.BONE, 0.75), 400)
+			v.add_child(_sub)
+		mouse_entered.connect(_paint)
+		mouse_exited.connect(_paint)
+		focus_entered.connect(_paint)
+		focus_exited.connect(_paint)
+		_paint()
+
+	func _paint() -> void:
+		var hot := (is_hovered() or has_focus()) and not disabled
+		var idle := StyleBoxEmpty.new()
+		var lit := UITheme.stroke_box(UITheme.GOLD, 8.0, 4.0)
+		var gold := UITheme.stroke_box(UITheme.GOLD_HI if hot else UITheme.GOLD, 8.0, 4.0)
+		for state in ["normal", "focus", "disabled"]:
+			add_theme_stylebox_override(state, gold if primary and not disabled else (lit if hot else idle))
+		add_theme_stylebox_override("hover", gold if primary else lit)
+		add_theme_stylebox_override("pressed", gold)
+		add_theme_stylebox_override("hover_pressed", gold)
+		var ink := UITheme.INK if (primary or hot) and not disabled else (Color(UITheme.BONE, 0.38) if disabled else UITheme.BONE)
+		_title.add_theme_color_override("font_color", ink)
+		if _sub:
+			_sub.add_theme_color_override("font_color", Color(ink, 0.78))
+		_icon.texture = UITheme.icon(icon_name, ink, 24)
+
+
 static func bar(color: Color, min_h: float = 8.0) -> ProgressBar:
 	var p := ProgressBar.new()
 	p.show_percentage = false

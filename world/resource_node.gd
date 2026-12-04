@@ -74,6 +74,8 @@ func _build_scattered() -> void:
 		art.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_visual.add_child(art)
 	_full(art)
+	if bears_fruit():
+		_add_berries(_scattered_scale.x)
 	_shape = Graybox.add_shape(self, Graybox.box_shape(Vector3.ONE))
 	_shape.basis = _scattered_basis
 
@@ -105,6 +107,12 @@ func get_display_name() -> String:
 
 
 func get_interactions(player: Node) -> Array:
+	if kind == &"bush":
+		if _cut or remaining <= 0:
+			return []
+		var blade := _blade(player)
+		var text := Loc.t("ACT_HIT_BUSH") if blade else Loc.t("NEED_BLADE")
+		return [{"action": &"primary_action", "text": text, "hold": 0.0, "enabled": blade, "swing": true}]
 	if cfg.has("hand_yield"):
 		if remaining <= 0:
 			return [{"action": &"interact", "text": Loc.t("ACT_EMPTY"), "hold": 0.0, "enabled": false}]
@@ -145,7 +153,9 @@ func _give_hand_yield(player: Node) -> void:
 
 ## LMB swing with the equipped item. Returns true when the hit landed (tool wears).
 func on_hit(player: Node, item: ItemData) -> bool:
-	if kind in [&"bush", &"hazel", &"deadwood"]:
+	if kind == &"bush":
+		return _cut_bush(player, item)
+	if kind in [&"hazel", &"deadwood"]:
 		if _cut or item == null or not item.is_equippable():
 			return false
 		var fiber := remaining * 2
@@ -170,6 +180,63 @@ func on_hit(player: Node, item: ItemData) -> bool:
 	_shake()
 	Sfx.play(&"axe_chop" if String(kind).begins_with("tree") else &"stone_knock", global_position + Vector3.UP * 1.0)
 	return true
+
+
+## A knife or an axe. A bush is cut, not picked.
+func _blade(player: Node) -> bool:
+	var hand: ItemStack = player.inventory.hand
+	if hand == null:
+		return false
+	var d := hand.get_data()
+	return d.has_tag(&"tool_axe") or d.has_tag(&"tool_knife")
+
+
+## One bush in four carries berries. The rest are only leaves, and cutting them gives none.
+func bears_fruit() -> bool:
+	return kind == &"bush" and absi(hash(node_id + "fruit")) % 4 == 0
+
+
+func _cut_bush(player: Node, item: ItemData) -> bool:
+	if _cut or remaining <= 0:
+		return false
+	if item == null or not (item.has_tag(&"tool_axe") or item.has_tag(&"tool_knife")):
+		Events.toast(Loc.t("NEED_BLADE"), &"warn")
+		return false
+	var take := remaining * 2
+	var fruit := bears_fruit()
+	_cut = true
+	remaining = 0
+	if regrow_left <= 0.0:
+		regrow_left = regrow_seconds
+	_refresh()
+	if take > 0:
+		player.give_item(&"fiber", take)
+	if fruit:
+		player.give_item(&"berries", take)
+	Sfx.play(&"rustle", global_position)
+	return true
+
+
+func _add_berries(s: float) -> void:
+	var berries := Node3D.new()
+	_visual.add_child(berries)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(node_id + "berries")
+	for i in 6:
+		var a := rng.randf() * TAU
+		var r := rng.randf_range(0.12, 0.58) * s
+		berries.add_child(_item_prop(&"berries", Vector3(cos(a) * r, rng.randf_range(0.2, 0.62) * s, sin(a) * r),
+			rng.randf_range(2.4, 3.2) * s, rng.randf() * TAU, Vector3(rng.randf_range(-0.35, 0.35), 0.0, rng.randf_range(-0.45, 0.45))))
+	_full(berries)
+
+
+## The same mesh you see in the pouch, stood in the world.
+func _item_prop(id: StringName, at: Vector3, scl: float, yaw: float, tilt: Vector3) -> Node3D:
+	var n := AssetLib.instance(AssetLib.item_model_path(id))
+	n.position = at
+	n.rotation = Vector3(tilt.x, yaw, tilt.z)
+	n.scale = Vector3.ONE * scl
+	return n
 
 
 func simulate(seconds: float) -> void:
@@ -302,22 +369,8 @@ func _build(s: float) -> void:
 				var a := TAU * i / 9.0 + rngb.randf() * 0.4
 				sprig.position = Vector3(cos(a), 0, sin(a)) * rngb.randf_range(0.05, 0.35) * s
 				sprig.rotation = Vector3(cos(a) * 0.35, rngb.randf() * TAU, sin(a) * 0.35)
-			var berry_mat := StandardMaterial3D.new()
-			berry_mat.albedo_color = Color(0.32, 0.04, 0.12)
-			berry_mat.roughness = 0.25
-			var berries := Node3D.new()
-			_visual.add_child(berries)
-			var rng := RandomNumberGenerator.new()
-			rng.seed = hash(node_id)
-			for i in 14:
-				var mi := MeshInstance3D.new()
-				mi.mesh = Graybox.sphere(0.035, 6)
-				mi.material_override = berry_mat
-				var a := rng.randf() * TAU
-				var r := rng.randf_range(0.2, 0.75) * s
-				mi.position = Vector3(cos(a) * r, rng.randf_range(0.15, 0.55) * s, sin(a) * r)
-				berries.add_child(mi)
-			_full(berries)
+			if bears_fruit():
+				_add_berries(s)
 			_shape = Graybox.add_shape(self, Graybox.box_shape(Vector3(1.6, 1.0, 1.6) * s), Vector3(0, 0.45 * s, 0))
 		&"sticks":
 			var b1 := _art(AssetLib.pick(AssetLib.PLANTS[&"branches"], node_id), Vector3.ONE)
@@ -350,10 +403,25 @@ func _build(s: float) -> void:
 				_full(st)
 			_shape = Graybox.add_shape(self, Graybox.box_shape(Vector3(0.9, 0.45, 0.9)), Vector3(0, 0.15, 0))
 		&"mushroom":
-			_full(Graybox.part(_visual, Graybox.cylinder(0.04, 0.05, 0.18, 6), Color(0.86, 0.82, 0.72), Vector3(0, 0.09, 0)))
-			_full(Graybox.part(_visual, Graybox.sphere(0.12, 7), Color(0.6, 0.42, 0.26), Vector3(0, 0.19, 0),
-				Vector3.ZERO, Vector3(1.2, 0.55, 1.2)))
-			_shape = Graybox.add_shape(self, Graybox.box_shape(Vector3(0.5, 0.4, 0.5)), Vector3(0, 0.15, 0))
+			var patch := Node3D.new()
+			_visual.add_child(patch)
+			var rngm := RandomNumberGenerator.new()
+			rngm.seed = hash(node_id + "cap")
+			var stem_m := Graybox.mat(Color(0.9, 0.84, 0.72), 0.65)
+			var cap_m := Graybox.mat(Color(0.4, 0.22, 0.1), 0.55)
+			var gill_m := Graybox.mat(Color(0.72, 0.58, 0.4), 0.7)
+			for i in 4:
+				var a := TAU * float(i) / 4.0 + rngm.randf_range(-0.4, 0.4)
+				var r := rngm.randf_range(0.02, 0.16) * s
+				var h := rngm.randf_range(0.11, 0.18) * s
+				var cr := rngm.randf_range(0.07, 0.11) * s
+				var at := Vector3(cos(a) * r, 0.0, sin(a) * r)
+				var lean := Vector3(rngm.randf_range(-12.0, 12.0), 0.0, rngm.randf_range(-12.0, 12.0))
+				Graybox.part_mat(patch, Graybox.cylinder(cr * 0.22, cr * 0.32, h, 8), stem_m, at + Vector3(0, h * 0.5, 0), lean)
+				Graybox.part_mat(patch, Graybox.sphere(cr, 10), cap_m, at + Vector3(0, h + cr * 0.15, 0), lean, Vector3(1.15, 0.48, 1.15))
+				Graybox.part_mat(patch, Graybox.cylinder(cr * 0.85, cr * 0.85, cr * 0.08, 10), gill_m, at + Vector3(0, h, 0), lean)
+			_full(patch)
+			_shape = Graybox.add_shape(self, Graybox.box_shape(Vector3(0.55, 0.4, 0.55)), Vector3(0, 0.16, 0))
 		&"hazel":
 			# A hazel bush: leafy sprigs with clusters of brown nuts in their husks.
 			var rngh := RandomNumberGenerator.new()
@@ -365,15 +433,12 @@ func _build(s: float) -> void:
 				sprig.rotation = Vector3(cos(a) * 0.3, rngh.randf() * TAU, sin(a) * 0.3)
 			var nuts := Node3D.new()
 			_visual.add_child(nuts)
-			var nm := Graybox.mat(Color(0.45, 0.3, 0.16), 0.5)
-			var husk := Graybox.mat(Color(0.48, 0.55, 0.25), 0.8)
-			for i in 9:
+			for i in 7:
 				var a := rngh.randf() * TAU
-				var r := rngh.randf_range(0.25, 0.7) * s
-				var c := Vector3(cos(a) * r, rngh.randf_range(0.35, 0.85) * s, sin(a) * r)
-				for k in 3:
-					Graybox.part_mat(nuts, Graybox.sphere(0.03, 6), nm, c + Vector3(k * 0.035 - 0.035, 0, 0))
-				Graybox.part_mat(nuts, Graybox.sphere(0.045, 6), husk, c + Vector3(0, 0.03, 0), Vector3.ZERO, Vector3(1.6, 0.6, 1.0))
+				var r := rngh.randf_range(0.18, 0.62) * s
+				nuts.add_child(_item_prop(&"hazelnuts", Vector3(cos(a) * r, rngh.randf_range(0.28, 0.78) * s, sin(a) * r),
+					rngh.randf_range(2.6, 3.6) * s, rngh.randf() * TAU,
+					Vector3(rngh.randf_range(-0.5, 0.15), 0.0, rngh.randf_range(-0.4, 0.4))))
 			_full(nuts)
 			_shape = Graybox.add_shape(self, Graybox.box_shape(Vector3(1.8, 1.2, 1.8) * s), Vector3(0, 0.55 * s, 0))
 		&"wild_grain", &"wild_carrot", &"herbs", &"flax", &"reeds", &"clay":
