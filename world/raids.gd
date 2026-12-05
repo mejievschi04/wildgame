@@ -54,6 +54,7 @@ var _plan_hour := -1.0  # hour of tonight's raid (-1 = none tonight)
 var _plan_day := -1  # the in-game day whose daylight raid is planned
 var _day_hour := -1.0  # hour of today's daylight raid (-1 = none today)
 var by_day := false  # the current raid came by daylight: no torch, and it does not end at dawn
+var _scarred := false
 var _count := 0
 var _tick := 0.0
 var rng := RandomNumberGenerator.new()
@@ -110,9 +111,38 @@ func _night_key() -> int:
 
 
 ## Decides once per night whether and when a war party comes.
+## No war party until the player has a fire of their own and a roof. The valley stays quiet through the first days.
+func _camp_ready() -> bool:
+	return world != null and world.days_done.has("fire") and world.days_done.has("shelter")
+
+
+## The lit fire the player laid, if they are still near it. That light is what a night party walks toward.
+func _player_fire() -> Vector3:
+	var pp := _player_pos()
+	var best := Vector3.INF
+	var best_d := 90.0 * 90.0
+	for f: Campfire in get_tree().get_nodes_in_group("campfire"):
+		if not f.is_lit() or f.eternal or not ForestWorld.is_player_structure(f.structure_id):
+			continue
+		var d := f.global_position.distance_squared_to(pp)
+		if d < best_d:
+			best_d = d
+			best = f.global_position
+	return best
+
+
+func _approach_target() -> Vector3:
+	var fire := _player_fire()
+	if fire != Vector3.INF:
+		return fire
+	return _player_pos()
+
+
 func _plan() -> void:
 	var key := _night_key()
 	if key == _plan_night:
+		return
+	if not _camp_ready():
 		return
 	_plan_night = key
 	_plan_hour = -1.0
@@ -131,6 +161,8 @@ func _plan() -> void:
 func _plan_daylight() -> void:
 	var day := world.day_night.day
 	if day == _plan_day:
+		return
+	if not _camp_ready():
 		return
 	_plan_day = day
 	_day_hour = -1.0
@@ -246,6 +278,7 @@ func start(f: StringName, size := -1, dist := SPAWN_DIST) -> Array[HumanNPC]:
 		return party
 	faction = f
 	_origin = center
+	_scarred = false
 	_total_t = 0.0
 	by_day = _hour() >= 5.5 and _hour() < 21.0
 	if size_was_default and by_day:
@@ -271,6 +304,8 @@ func start(f: StringName, size := -1, dist := SPAWN_DIST) -> Array[HumanNPC]:
 			n.carry_torch()
 		party.append(n)
 	_set_phase(&"approach")
+	if _player_fire() != Vector3.INF:
+		Events.notify.emit(Loc.t("MSG_RAID_FIRE"), &"danger")
 	return party
 
 
@@ -281,7 +316,7 @@ func _set_phase(p: StringName) -> void:
 		&"approach":
 			_track_t = 0.0
 			for n in _alive():
-				n.raid_order(&"approach", _player_pos())
+				n.raid_order(&"approach", _approach_target())
 		&"stalk":
 			_stalk_for = rng.randf_range(STALK_TIME.x, STALK_TIME.y)
 			_shift_t = rng.randf_range(7.0, 11.0)
@@ -292,6 +327,7 @@ func _set_phase(p: StringName) -> void:
 			for n in _alive():
 				n.raid_order(&"attack", _player_pos())
 			_caption("CAPTION_RAID_ATTACK")
+			_scar_the_camp(_player_pos())
 		&"withdraw":
 			var away := _origin - _player_pos()
 			away.y = 0.0
@@ -342,10 +378,17 @@ func _direct(dt: float) -> void:
 	match phase:
 		&"approach":
 			_track_t -= dt
+			var goal := _approach_target()
 			if _track_t <= 0.0:
 				_track_t = 3.0
 				for n in alive:
-					n.raid_order(&"approach", pp)
+					n.raid_order(&"approach", goal)
+			var fire := _player_fire()
+			if fire != Vector3.INF:
+				for n in alive:
+					if n.global_position.distance_to(fire) < 16.0:
+						_scar_the_camp(fire)
+						break
 			for n in alive:
 				if n.global_position.distance_to(pp) < STALK_AT or n.awareness > 0.6 or n.state == HumanNPC.State.COMBAT:
 					_set_phase(&"stalk")
@@ -415,6 +458,21 @@ func _trunks_near(at: Vector3, radius: float) -> Array[Vector3]:
 	return out
 
 
+## One player-built piece near the fight or the fire comes away damaged, so the morning has something to mend.
+func _scar_the_camp(at: Vector3) -> void:
+	if _scarred or world == null:
+		return
+	for p: BuildingPiece in world.pieces_near(at, 14.0):
+		if not p.built or p.health <= 0.0 or not ForestWorld.is_player_structure(p.structure_id):
+			continue
+		if p.piece_id in [&"snare", &"spike_trap"]:
+			continue
+		p.damage(minf(p.max_health * 0.4, 80.0))
+		_scarred = true
+		Events.notify.emit(Loc.t("MSG_CAMP_SCAR"), &"danger")
+		return
+
+
 func _end() -> void:
 	for n in party:
 		if is_instance_valid(n) and not n.is_dead():
@@ -422,6 +480,7 @@ func _end() -> void:
 	party.clear()
 	phase = &""
 	faction = &""
+	_scarred = false
 
 
 ## Time skip (sleep): a raid due in this span arrives now, close, and wakes the player.

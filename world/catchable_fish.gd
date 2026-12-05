@@ -44,4 +44,7 @@ func catch_fish(player: Node) -> bool:
 	collision_layer = 0
 	Sfx.play(&"step_water", global_position, -3.0)
 	player.give_item(&"fish_raw", 1)
+	var valley: Object = player.get("world")
+	if valley != null and valley.has_method("mark_day"):
+		valley.mark_day("fish")
 	return true

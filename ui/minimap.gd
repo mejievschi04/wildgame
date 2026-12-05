@@ -33,6 +33,9 @@ static func mark(canvas: CanvasItem, at: Vector2, fill: Color, kind: String, sca
 			var pin := PackedVector2Array([at + Vector2(0, -w), at + Vector2(w, 0), at + Vector2(0, w), at + Vector2(-w, 0)])
 			canvas.draw_colored_polygon(pin, fill)
 			canvas.draw_polyline(pin + PackedVector2Array([pin[0]]), UITheme.BONE_HI, 1.4 * s, true)
+		"camp":
+			canvas.draw_circle(at, 8.0 * s, Color(UITheme.BONE_HI, 0.95))
+			canvas.draw_colored_polygon(PackedVector2Array([at + Vector2(-5, 2) * s, at + Vector2(5, 2) * s, at + Vector2(0, -6) * s]), fill)
 		_:
 			canvas.draw_circle(at, 4.0 * s, fill)
 
@@ -190,6 +193,10 @@ func _draw_marks(c: Vector2, rad: float) -> void:
 	var world := player.world
 	if world == null:
 		return
+	var home := ForestWorld.SPAWN
+	var home_at := _to_local(home.x, home.y)
+	if home_at.distance_to(c) <= rad - 10.0:
+		mark(_chrome, home_at, UITheme.OCHRE, "camp", 0.7)
 	for f: Campfire in get_tree().get_nodes_in_group("campfire"):
 		if f.eternal or f.structure_id == "player_camp_fire":
 			continue

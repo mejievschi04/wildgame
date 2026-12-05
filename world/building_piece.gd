@@ -298,7 +298,7 @@ func get_status_text() -> String:
 	match piece_id:
 		&"door": bits.append(Loc.t("STATUS_DOOR_OPEN" if door_open else "STATUS_DOOR_CLOSED"))
 		&"storage": bits.append(Loc.t("STATUS_STORAGE", {"n": storage.size - storage.free_slots()}))
-		&"drying_rack":
+		&"drying_rack", &"smoker":
 			if not drying.is_empty():
 				bits.append(Loc.t("STATUS_DRYING", {"n": drying.size()}))
 		&"snare", &"spike_trap":
@@ -355,10 +355,11 @@ func _primary_option(inv: Inventory) -> Dictionary:
 			return {"action": &"interact", "text": Loc.t("ACT_CLOSE" if door_open else "ACT_OPEN"), "hold": 0.0, "enabled": true, "op": &"door"}
 		&"storage":
 			return {"action": &"interact", "text": Loc.t("ACT_OPEN_STORAGE"), "hold": 0.0, "enabled": true, "op": &"storage"}
-		&"drying_rack":
+		&"drying_rack", &"smoker":
+			var out := &"meat_cooked" if piece_id == &"smoker" else &"meat_dried"
 			var ready := _dry_ready_index()
 			if ready >= 0:
-				return {"action": &"interact", "text": Loc.t("ACT_TAKE", {"item": ItemDB.get_item(&"meat_dried").display_name()}),
+				return {"action": &"interact", "text": Loc.t("ACT_TAKE", {"item": ItemDB.get_item(out).display_name()}),
 					"hold": 0.0, "enabled": true, "op": &"dry_take"}
 			if inv.count_of(&"meat_raw") > 0 and drying.size() < DRY_SLOTS:
 				return {"action": &"interact", "text": Loc.t("ACT_HANG", {"item": ItemDB.get_item(&"meat_raw").display_name()}),
@@ -395,8 +396,11 @@ func perform_interaction(player: Node, action: StringName) -> void:
 		&"dry_take":
 			var i := _dry_ready_index()
 			drying.remove_at(i)
-			player.give_item(&"meat_dried", 1)
+			player.give_item(&"meat_cooked" if piece_id == &"smoker" else &"meat_dried", 1)
 			_refresh()
+			var home := _world()
+			if home:
+				home.mark_day("cure")
 		&"dismantle":
 			_world().remove_piece(self, 0.5, player)
 
@@ -410,9 +414,14 @@ func set_door_open(open: bool) -> void:
 		tw.tween_property(_hinge, "rotation:y", deg_to_rad(-100.0) if open else 0.0, 0.25).set_trans(Tween.TRANS_SINE)
 
 
+func _cure_time() -> float:
+	return 90.0 if piece_id == &"smoker" else DRY_TIME
+
+
 func _dry_ready_index() -> int:
+	var need := _cure_time()
 	for i in drying.size():
-		if float(drying[i].t) >= DRY_TIME:
+		if float(drying[i].t) >= need:
 			return i
 	return -1
 
@@ -426,7 +435,7 @@ func simulate(seconds: float) -> void:
 	if farm and built:
 		farm.grow(seconds, _rained_on())
 		return
-	if piece_id != &"drying_rack" or drying.is_empty() or _rained_on():
+	if piece_id not in [&"drying_rack", &"smoker"] or drying.is_empty() or _rained_on():
 		return
 	for d: Dictionary in drying:
 		d.t = float(d.t) + seconds
@@ -436,7 +445,7 @@ func simulate(seconds: float) -> void:
 func _process(delta: float) -> void:
 	if farm and built:
 		farm.grow(delta, _rained_on())
-	if piece_id == &"drying_rack" and not drying.is_empty() and not _rained_on():
+	if piece_id in [&"drying_rack", &"smoker"] and not drying.is_empty() and not _rained_on():
 		for d: Dictionary in drying:
 			d.t = float(d.t) + delta
 
@@ -646,6 +655,10 @@ func _build_collision() -> void:
 			_shelter_shell("rect", Vector2(4.0, 5.5), 7.4)
 		&"canopy":
 			_shelter_shell("open", Vector2(2.2, 2.7), 3.3)
+		&"lookout":
+			Graybox.add_shape(self, Graybox.cyl_shape(1.35, 6.2), Vector3(0, 3.1, 0))
+		&"smoker":
+			Graybox.add_shape(self, Graybox.box_shape(Vector3(1.5, 1.3, 1.2)), Vector3(0, 0.65, 0))
 		&"snare":
 			Graybox.add_shape(self, Graybox.box_shape(Vector3(1.2, 1.1, 1.2)), Vector3(0, 0.55, 0))
 		&"spike_trap":
@@ -669,16 +682,10 @@ func _creature_gate(at: Vector3, size: Vector3) -> void:
 var _door_shape: CollisionShape3D
 var _trap_area: Area3D
 var _trap_hit: Dictionary = {}
-var _trap_wait := 0.0
 var _spike_left := 8
 
 
-func _physics_process(delta: float) -> void:
-	if _trap_area and built:
-		_trap_wait -= delta
-		if _trap_wait <= 0.0:
-			_trap_wait = 0.35
-			_trip_trap()
+func _physics_process(_delta: float) -> void:
 	if _door_shape and _hinge:
 		# Keep the door's collision aligned with the animated hinge.
 		var xf := _hinge.transform * Transform3D(Basis(), Vector3(DOOR_W * 0.5, DOOR_H * 0.5, 0))
@@ -688,6 +695,8 @@ func _physics_process(delta: float) -> void:
 func _arm_trap() -> void:
 	if not built or piece_id not in [&"snare", &"spike_trap"] or _trap_area != null:
 		return
+	# The beast's body sits at belly height and a runner crosses a small box between polls.
+	# The volume is tall enough to meet that body, and it trips the moment something steps in.
 	_trap_area = Area3D.new()
 	_trap_area.collision_layer = 0
 	_trap_area.collision_mask = Animal.LAYER_CREATURE
@@ -695,10 +704,11 @@ func _arm_trap() -> void:
 	_trap_area.monitoring = true
 	var cs := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(1.3, 0.75, 1.3) if piece_id == &"snare" else Vector3(1.7, 0.9, 1.7)
+	box.size = Vector3(2.0, 1.7, 2.0) if piece_id == &"snare" else Vector3(2.4, 1.8, 2.4)
 	cs.shape = box
-	cs.position = Vector3(0, 0.35, 0)
+	cs.position = Vector3(0, 0.85, 0)
 	_trap_area.add_child(cs)
+	_trap_area.body_entered.connect(_on_trap_body)
 	add_child(_trap_area)
 
 
@@ -711,35 +721,33 @@ func _trap_ready(body: Node) -> bool:
 	return true
 
 
-func _trip_trap() -> void:
-	if _trap_area == null:
+func _on_trap_body(body: Node) -> void:
+	if not built or not _trap_ready(body):
 		return
-	for body in _trap_area.get_overlapping_bodies():
-		if body is Animal:
-			var animal := body as Animal
-			if animal.is_dead():
-				continue
-			if piece_id == &"snare":
-				if float(animal.def.get("height", 9.0)) > 2.4 or not _trap_ready(animal):
-					continue
-				animal.die(&"trap")
-				damage(max_health)
+	if body is Animal:
+		var animal := body as Animal
+		if animal.is_dead():
+			return
+		if piece_id == &"snare":
+			# A loop takes a deer or a wolf. A bear walks through it.
+			if float(animal.def.get("height", 9.0)) > 1.65:
 				return
-			if _trap_ready(animal):
-				animal.take_damage(42.0, self, animal.global_position + Vector3.UP * 0.3)
-				_spend_spike()
-		elif body is HumanNPC:
-			var npc := body as HumanNPC
-			if npc.is_dead() or npc.factions == null or npc.factions.stance(npc.faction) != &"hostile":
-				continue
-			if not _trap_ready(npc):
-				continue
-			var dmg := 55.0 if piece_id == &"snare" else 42.0
-			npc.take_damage(dmg, self, npc.global_position + Vector3.UP * 0.6)
-			if piece_id == &"snare":
-				damage(max_health)
-				return
-			_spend_spike()
+			animal.die(&"trap")
+			damage(max_health)
+			return
+		animal.take_damage(70.0, self, animal.global_position + Vector3.UP * 0.4)
+		_spend_spike()
+	elif body is HumanNPC:
+		var npc := body as HumanNPC
+		if npc.is_dead() or npc.factions == null or npc.factions.stance(npc.faction) != &"hostile":
+			return
+		if piece_id == &"snare":
+			# The loop takes the man off his feet. The cord snaps.
+			npc.take_damage(npc.max_health, self, npc.global_position + Vector3.UP * 0.4)
+			damage(max_health)
+			return
+		npc.take_damage(62.0, self, npc.global_position + Vector3.UP * 0.4)
+		_spend_spike()
 
 
 func _spend_spike() -> void:

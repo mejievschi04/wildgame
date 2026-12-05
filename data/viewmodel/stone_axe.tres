@@ -5,9 +5,9 @@
 [resource]
 script = ExtResource("1_7yeai")
 item_id = &"stone_axe"
-grip_position = Vector3(-0.06, 0.16, 0.14)
-handle_direction = Vector3(-0.34, 0.88, -0.33)
-forearm_direction = Vector3(0.818, -0.512, -0.264)
+grip_position = Vector3(0.2, -0.06, 0.05)
+handle_direction = Vector3(-0.42, 0.74, -0.52)
+forearm_direction = Vector3(0.82, -0.52, -0.22)
 light_move = &"side"
 heavy_move = &"overhead"
 mass = 1.15
@@ -16,7 +16,7 @@ bob = 0.82
 sprint = 1.15
 breath = 0.7
 length = 0.85
-handle_roll = -90.0
+handle_roll = 180.0
 wrist_bend = 0.0
 grip_point = Vector3(0.0, -0.14, 0.0)
 item_scale = 1.0

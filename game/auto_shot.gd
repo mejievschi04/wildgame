@@ -756,8 +756,9 @@ func _ready() -> void:
 					mi.visible = false
 				if m is MeshInstance3D:
 					(m as MeshInstance3D).visible = false)
-		# SHOT_GRIP=px,py,pz,hx,hy,hz,fx,fy,fz,roll[,bend]: try a hold on the item's ViewmodelProfile (grip position,
-		# handle direction, forearm direction, handle roll, wrist bend) without editing its file
+		# SHOT_GRIP=px,py,pz,hx,hy,hz,fx,fy,fz,roll[,bend,gpx,gpy,gpz,left,left_off]: try a hold on the item's
+		# ViewmodelProfile without editing its file. After the wrist bend, optional grip point on the model and,
+		# when left is 1, the second hand at left_off along the haft.
 		if _env("grip") != "":
 			var g := _env("grip").split_floats(",")
 			var prof := HandModels.profile(weapon)
@@ -767,6 +768,12 @@ func _ready() -> void:
 			prof.handle_roll = g[9]
 			if g.size() > 10:
 				prof.wrist_bend = g[10]
+			if g.size() > 13:
+				prof.grip_point = Vector3(g[11], g[12], g[13])
+			if g.size() > 14 and g[14] > 0.5:
+				prof.left_hand = true
+				if g.size() > 15:
+					prof.left_grip_offset = g[15]
 			var old: Node = p._hand_models.get(weapon)
 			if old:
 				old.queue_free()

@@ -330,39 +330,77 @@ def add_volcano(h, axis):
     h[np.ix_(iz, ix)] += np.minimum(cone, bowl)
 
 
+def _bilinear(img, fx, fz):
+    """Sample img[z, x] (or img[z, x, c]) at fractional indices."""
+    h, w = img.shape[:2]
+    fx = np.clip(fx, 0, w - 1.001)
+    fz = np.clip(fz, 0, h - 1.001)
+    x0 = np.floor(fx).astype(np.int32)
+    z0 = np.floor(fz).astype(np.int32)
+    x1 = x0 + 1
+    z1 = z0 + 1
+    tx = (fx - x0)[..., None]
+    tz = (fz - z0)[..., None]
+    return (img[z0, x0] * (1 - tx) + img[z0, x1] * tx) * (1 - tz) + (img[z1, x0] * (1 - tx) + img[z1, x1] * tx) * tz
+
+
 def bake_map(h, file):
-    """The in-game map: the concept's biomes (snow, rock, forest, meadow, steppe, red rock, sand, water) shaded by
-    the baked relief."""
-    n = 1600
+    """The in-game map, seen from above the way a lit model is: the real ground, biome by biome, with the sun on
+    one face of each ridge. Not a flat painted diagram."""
+    n = 2048
     px = 2 * PLAYABLE / n
     coords = -PLAYABLE + (np.arange(n) + .5) * px
-    ix = np.rint((coords + HALF) / (2*HALF) * (h.shape[0]-1)).astype(int)
-    terrain = h[np.ix_(ix, ix)]
+    cell = (2 * HALF) / (h.shape[0] - 1)
+    f = np.clip((coords + HALF) / cell, 0, h.shape[0] - 1.001)
     x, z = np.meshgrid(coords, coords)
-    # Shade a blurred copy of the ground. The old 2.2x slope turned every meadow into black ridges.
-    shade_h = concept_relief.soft_blur(terrain, 8)
+    fx, fz = np.meshgrid(f, f)
+    terrain = _bilinear(h[..., None], fx, fz)[..., 0]
+    # A few metres of blur, so a 2 m sample does not speckle, and the ridges stay.
+    shade_h = concept_relief.soft_blur(terrain, 3)
     gz, gx = np.gradient(shade_h, px)
-    normal = np.sqrt(1.0 + (gx * 1.1) ** 2 + (gz * 1.1) ** 2)
-    light = np.clip((0.42 - gx * 1.2 - gz * 0.8) / normal, 0.0, 1.0)  # broad forms, from the north-west
-    grain = fbm(Noise(211), x / 420, z / 420, 3)
+    ex = 1.35  # enough slope to read from above, not so much that a ridge burns out
+    light = np.array([-0.48, 0.80, -0.36], np.float32)
+    light /= np.linalg.norm(light)
+    nx, ny, nz = -gx * ex, np.ones_like(gx), -gz * ex
+    ndl = np.clip((nx * light[0] + ny * light[1] + nz * light[2]) / np.sqrt(nx * nx + ny * ny + nz * nz), 0, 1)
+    broad = concept_relief.soft_blur(terrain, 8)
+    ao = np.clip(0.72 + (terrain - broad) * 0.018, 0.55, 1.0)
+    global _CONCEPT
+    if _CONCEPT is None:
+        _CONCEPT = concept_relief.load()
     c = _CONCEPT(x, z)
-    cols = {"meadow": (.46, .56, .28), "forest": (.16, .34, .18), "rock": (.58, .52, .44), "snow": (.93, .95, .96),
-            "steppe": (.78, .68, .34), "red": (.70, .40, .24), "sand": (.84, .74, .52)}
-    total = sum(np.clip(c[k], 0, 1) for k in cols) + 1e-3
-    tint = sum(np.clip(c[k], 0, 1)[..., None] * np.array(v) for k, v in cols.items()) / total[..., None]
-    snow_h = smoothstep(150.0, 300.0, terrain) * smoothstep(.05, .3, c["snow_wide"])
-    tint += snow_h[..., None] * (np.array(cols["snow"]) - tint)
-    tint *= (0.68 + 0.40 * light + 0.02 * grain)[..., None]
-    water_mask = terrain < .12
-    shore = (~water_mask) & (concept_relief.soft_blur(water_mask.astype(np.float32), 1) > 0.04)
-    tint = np.where(shore[..., None], tint * 0.78, tint)
-    depth = smoothstep(-1.5, -16., terrain)
-    aqua = np.array([.10, .46, .52])
-    deep = np.array([.04, .20, .32])
-    water = aqua + depth[..., None]*(deep-aqua)
+    meadow = np.array([0.34, 0.44, 0.22], np.float32)
+    tint = np.broadcast_to(meadow, terrain.shape + (3,)).copy()
+
+    def lay(color, weight):
+        nonlocal tint
+        tint = tint * (1 - weight[..., None]) + color * weight[..., None]
+
+    lay(np.array([0.15, 0.26, 0.13]), np.clip(c["forest"] * 1.15, 0, 1) * 0.82)
+    lay(np.array([0.11, 0.30, 0.14]), smoothstep(0.25, 0.55, c["jungle"]) * 0.9)
+    lay(np.array([0.55, 0.46, 0.22]), smoothstep(0.15, 0.42, c["steppe_wide"]) * 0.8)
+    lay(np.array([0.58, 0.32, 0.20]), smoothstep(0.15, 0.42, c["red_wide"]) * 0.88)
+    lay(np.array([0.48, 0.50, 0.38]), smoothstep(0.02, 0.12, c["snow_wide"]) * 0.7)
+    lay(np.array([0.72, 0.64, 0.42]), smoothstep(0.2, 0.5, c["sand_wide"]) * 0.85)
+    lay(np.array([0.18, 0.24, 0.15]), smoothstep(0.3, 0.7, c["swamp"]) * 0.75)
+    taiga = smoothstep(0.1, 0.32, c["snow_wide"])
+    lay(np.array([0.28, 0.36, 0.28]), taiga * 0.55)
+    slope = np.hypot(gx, gz)
+    lay(np.array([0.46, 0.43, 0.38]), np.clip((slope - 0.38) / 0.45, 0, 1))
+    snow = np.maximum(smoothstep(150, 240, terrain) * np.clip(taiga * 1.3, 0, 1), smoothstep(250, 340, terrain))
+    lay(np.array([0.86, 0.88, 0.90]), snow)
+    # A flat meadow stays near its colour. A slope only leans lighter or darker, so a ridge
+    # does not burn white or drop to a black stripe.
+    shade = (0.74 + 0.38 * ndl) * (0.9 + 0.1 * ao)
+    tint = tint * shade[..., None]
+    water_mask = terrain < 0.18
+    shore = (~water_mask) & (concept_relief.soft_blur(water_mask.astype(np.float32), 1) > 0.08)
+    tint = np.where(shore[..., None], tint * 0.9, tint)
+    depth = np.clip((0.18 - terrain) / 7.0, 0, 1)
+    water = np.array([0.10, 0.28, 0.36]) * (1 - depth[..., None]) + np.array([0.04, 0.13, 0.22]) * depth[..., None]
     tint = np.where(water_mask[..., None], water, tint)
     img = np.empty((n, n, 4), np.uint8)
-    img[..., :3] = np.clip(tint*255, 0, 255)
+    img[..., :3] = np.clip(tint * 255, 0, 255)
     img[..., 3] = 255
     write_png(file, img)
 

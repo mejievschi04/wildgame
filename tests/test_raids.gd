@@ -137,8 +137,32 @@ func test_raid_wakes_a_sleeper() -> void:
 	await _teardown(s)
 
 
+func test_no_raid_until_the_camp_stands() -> void:
+	var s: GameSession = await _boot()
+	var r := s.world.raids
+	r._plan_night = -5
+	r._plan_hour = 4.0
+	r._plan()
+	eq(r._plan_night, -5, "without a fire and a roof the night stays unplanned")
+	eq(r._plan_hour, 4.0, "and no hour is chosen")
+	s.world.mark_day("fire")
+	s.world.mark_day("shelter")
+	var planned := false
+	for i in 8:
+		s.world.day_night.day = 1 + i
+		r._plan_night = -5
+		r._plan()
+		if r._plan_hour >= 0.0 and r._plan_night != -5:
+			planned = true
+			break
+	check(planned, "once the camp stands, a night can bring a war party")
+	await _teardown(s)
+
+
 func test_daylight_raids_are_occasional() -> void:
 	var s: GameSession = await _boot()
+	s.world.mark_day("fire")
+	s.world.mark_day("shelter")
 	var r := s.world.raids
 	var dn := s.world.day_night
 	var planned := 0

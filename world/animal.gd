@@ -47,6 +47,7 @@ var last_known := Vector3.ZERO
 var home := Vector3.ZERO
 var herd: Array = []  # other members (prey alarm)
 var butchered := false
+var skinned := false
 var killed_by: StringName = &""
 var hungry := false
 var calm_until := 0.0  # predators won't re-engage the player before this (seconds of uptime)
@@ -765,8 +766,10 @@ func get_interactions(player: Node) -> Array:
 	if not is_dead() or butchered:
 		return []
 	var ok: bool = player.inventory.has_tag(&"tool_knife")
-	return [{"action": &"interact", "text": Loc.t("ACT_BUTCHER") if ok else Loc.t("NEED_TOOL_KNIFE"),
-		"hold": 4.0, "enabled": ok}]
+	# The hide comes off first and the body stays. Meat is a second cut, as in a skinning kneel.
+	var key := "ACT_TAKE_MEAT" if skinned else "ACT_SKIN"
+	return [{"action": &"interact", "text": Loc.t(key) if ok else Loc.t("NEED_TOOL_KNIFE"),
+		"hold": 2.4 if skinned else 3.2, "enabled": ok}]
 
 
 func perform_interaction(player: Node, _action: StringName) -> void:
@@ -774,14 +777,39 @@ func perform_interaction(player: Node, _action: StringName) -> void:
 		return
 	var loot: Dictionary = def.get("loot", {})
 	var share := 0.5 if ItemDB.animals.has(killed_by) else 1.0  # a predator already ate part of it
+	if not skinned:
+		var hides := maxi(1, int(round(int(loot.get("hide", 1)) * share)))
+		player.give_item(&"hide", hides)
+		skinned = true
+		_bare_hide()
+		Sfx.play(&"rustle", global_position)
+		if species == &"deer" and world:
+			world.add_journal("JOURNAL_HUNT")
+		if world:
+			world.mark_day("skin")
+		return
 	for id: String in loot.keys():
+		if id == "hide":
+			continue
 		var n := maxi(1, int(round(int(loot[id]) * share)))
 		player.give_item(StringName(id), n)
 	butchered = true
 	Sfx.play(&"rustle", global_position)
-	if species == &"deer":
-		world.add_journal("JOURNAL_HUNT")
 	queue_free()
+
+
+## The pelt is gone: the body reads as meat and muscle, and it stays where it fell.
+func _bare_hide() -> void:
+	if _model == null:
+		return
+	for mi: MeshInstance3D in _model.find_children("*", "MeshInstance3D", true, false):
+		for s in mi.mesh.get_surface_count():
+			var src := mi.get_active_material(s)
+			if not src is BaseMaterial3D:
+				continue
+			var m := (src as BaseMaterial3D).duplicate() as BaseMaterial3D
+			m.albedo_color = Color(0.62, 0.34, 0.28)
+			mi.set_surface_override_material(s, m)
 
 
 # ---------------------------------------------------------------- brain
@@ -1348,4 +1376,4 @@ func _leave_tracks(delta: float) -> void:
 func save_state() -> Dictionary:
 	var p := global_position
 	return {"species": String(species), "id": animal_id, "pos": [p.x, p.y, p.z], "yaw": rotation.y,
-		"killed_by": String(killed_by)}
+		"killed_by": String(killed_by), "skinned": skinned}

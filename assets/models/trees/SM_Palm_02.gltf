@@ -22,16 +22,19 @@
   {
    "doubleSided": true,
    "name": "M_PalmBark",
-   "normalTexture": {
-    "index": 0
-   },
    "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     1,
+     1,
+     1,
+     0
+    ],
     "baseColorTexture": {
-     "index": 1
+     "index": 0,
+     "texCoord": -1
     },
-    "metallicRoughnessTexture": {
-     "index": 2
-    }
+    "metallicFactor": 0,
+    "roughnessFactor": 0.690034806728363
    }
   },
   {
@@ -39,36 +42,95 @@
    "doubleSided": true,
    "name": "M_PalmFoliage",
    "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     1,
+     1,
+     1,
+     0
+    ],
     "baseColorTexture": {
-     "index": 3
+     "index": 1,
+     "texCoord": -1
     },
     "metallicFactor": 0,
-    "roughnessFactor": 0.8500000238418579
+    "roughnessFactor": 0.690034806728363
    },
-   "alphaCutoff": 0.4
+   "alphaCutoff": 0.45
+  },
+  {
+   "alphaMode": "MASK",
+   "doubleSided": true,
+   "name": "M_PalmFoliageDark",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     1,
+     1,
+     1,
+     0
+    ],
+    "baseColorTexture": {
+     "index": 2,
+     "texCoord": -1
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.690034806728363
+   },
+   "alphaCutoff": 0.45
+  },
+  {
+   "doubleSided": true,
+   "name": "M_PalmNut",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     1,
+     1,
+     1,
+     0
+    ],
+    "baseColorTexture": {
+     "index": 3,
+     "texCoord": -1
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.690034806728363
+   }
   }
  ],
  "meshes": [
   {
-   "name": "SM_Palm_02",
+   "name": "Cylinder.037",
    "primitives": [
     {
      "attributes": {
       "POSITION": 0,
-      "NORMAL": 1,
-      "TEXCOORD_0": 2
+      "NORMAL": 1
      },
-     "indices": 3,
+     "indices": 2,
      "material": 0
     },
     {
      "attributes": {
-      "POSITION": 4,
-      "NORMAL": 5,
-      "TEXCOORD_0": 6
+      "POSITION": 3,
+      "NORMAL": 4
      },
-     "indices": 7,
+     "indices": 5,
      "material": 1
+    },
+    {
+     "attributes": {
+      "POSITION": 6,
+      "NORMAL": 7
+     },
+     "indices": 8,
+     "material": 2
+    },
+    {
+     "attributes": {
+      "POSITION": 9,
+      "NORMAL": 10
+     },
+     "indices": 11,
+     "material": 3
     }
    ]
   }
@@ -93,143 +155,211 @@
  ],
  "images": [
   {
-   "mimeType": "image/jpeg",
-   "name": "T_PineBark_nor_gl",
-   "uri": "textures/T_PineBark_nor_gl.jpg"
-  },
-  {
-   "mimeType": "image/jpeg",
-   "name": "T_PineBark_diff",
-   "uri": "textures/T_PineBark_diff.jpg"
-  },
-  {
-   "mimeType": "image/jpeg",
-   "name": "T_PineBark_arm",
-   "uri": "textures/T_PineBark_arm.jpg"
+   "mimeType": "image/png",
+   "name": "T_SM_Palm_02_Wood",
+   "uri": "textures/T_SM_Palm_02_Wood.png"
   },
   {
    "mimeType": "image/png",
-   "name": "T_PalmFrondCard_D",
-   "uri": "textures/T_PalmFrondCard_D.png"
+   "name": "T_SM_Palm_02_Green",
+   "uri": "textures/T_SM_Palm_02_Green.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_Palm_02_DarkGreen",
+   "uri": "textures/T_SM_Palm_02_DarkGreen.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_Palm_02_Coconuts",
+   "uri": "textures/T_SM_Palm_02_Coconuts.png"
   }
  ],
  "accessors": [
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 165,
+   "count": 168,
    "max": [
-    0.3880762457847595,
-    10.12362289428711,
-    1.1369980573654175
+    -0.047308504581451416,
+    10.071432113647461,
+    0.26465409994125366
    ],
    "min": [
-    -0.26999956369400024,
-    -0.0019963914528489113,
-    -0.2567797601222992
+    -1.0317492485046387,
+    0,
+    -0.8383100628852844
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 165,
+   "count": 168,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
-   "componentType": 5126,
-   "count": 165,
-   "type": "VEC2"
+   "componentType": 5123,
+   "count": 276,
+   "type": "SCALAR"
   },
   {
    "bufferView": 3,
-   "componentType": 5123,
-   "count": 840,
-   "type": "SCALAR"
+   "componentType": 5126,
+   "count": 1564,
+   "max": [
+    2.705695390701294,
+    10.730283737182617,
+    3.3114829063415527
+   ],
+   "min": [
+    -4.0277180671691895,
+    6.946361064910889,
+    -3.5197043418884277
+   ],
+   "type": "VEC3"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 180,
-   "max": [
-    3.876767158508301,
-    12.267471313476562,
-    4.370669364929199
-   ],
-   "min": [
-    -3.666395664215088,
-    8.49129867553711,
-    -3.012221336364746
-   ],
+   "count": 1564,
    "type": "VEC3"
   },
   {
    "bufferView": 5,
+   "componentType": 5123,
+   "count": 2304,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1172,
+   "max": [
+    4.0277180671691895,
+    11,
+    3.5197043418884277
+   ],
+   "min": [
+    -3.2605693340301514,
+    6.792915344238281,
+    -2.0554869174957275
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5126,
+   "count": 1172,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5123,
+   "count": 1728,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 180,
+   "max": [
+    0.2623822093009949,
+    10.217101097106934,
+    0.6073813438415527
+   ],
+   "min": [
+    -0.7701756954193115,
+    9.46446418762207,
+    -0.24321982264518738
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
    "componentType": 5126,
    "count": 180,
    "type": "VEC3"
   },
   {
-   "bufferView": 6,
-   "componentType": 5126,
-   "count": 180,
-   "type": "VEC2"
-  },
-  {
-   "bufferView": 7,
+   "bufferView": 11,
    "componentType": 5123,
-   "count": 360,
+   "count": 180,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 1980,
+   "byteLength": 2016,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1980,
-   "byteOffset": 1980,
+   "byteLength": 2016,
+   "byteOffset": 2016,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1320,
-   "byteOffset": 3960,
+   "byteLength": 552,
+   "byteOffset": 4032,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 18768,
+   "byteOffset": 4584,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1680,
-   "byteOffset": 5280,
+   "byteLength": 18768,
+   "byteOffset": 23352,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 4608,
+   "byteOffset": 42120,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 14064,
+   "byteOffset": 46728,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 14064,
+   "byteOffset": 60792,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 3456,
+   "byteOffset": 74856,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 2160,
-   "byteOffset": 6960,
+   "byteOffset": 78312,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2160,
-   "byteOffset": 9120,
+   "byteOffset": 80472,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1440,
-   "byteOffset": 11280,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 720,
-   "byteOffset": 12720,
+   "byteLength": 360,
+   "byteOffset": 82632,
    "target": 34963
   }
  ],
@@ -241,7 +371,7 @@
  ],
  "buffers": [
   {
-   "byteLength": 13440,
+   "byteLength": 82992,
    "uri": "SM_Palm_02.bin"
   }
  ]

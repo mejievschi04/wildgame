@@ -1,0 +1,272 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "SM_Jungle_02_LOD"
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "M_JungleBark",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  },
+  {
+   "doubleSided": true,
+   "name": "M_JungleFoliage",
+   "normalTexture": {
+    "index": 3
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 4
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "index": 5
+    }
+   },
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.45
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Circle.003",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  },
+  {
+   "sampler": 0,
+   "source": 3
+  },
+  {
+   "sampler": 0,
+   "source": 4
+  },
+  {
+   "sampler": 0,
+   "source": 5
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/jpeg",
+   "name": "pachira_aquatica_01_bark_nor_gl_1k",
+   "uri": "textures/pachira_aquatica_01_bark_nor_gl_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "pachira_aquatica_01_bark_diff_1k",
+   "uri": "textures/pachira_aquatica_01_bark_diff_1k.jpg"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "pachira_aquatica_01_bark_arm_1k",
+   "uri": "textures/pachira_aquatica_01_bark_arm_1k.png"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "pachira_aquatica_01_leaves_nor_gl_1k",
+   "uri": "textures/pachira_aquatica_01_leaves_nor_gl_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "pachira_aquatica_01_leaves_diff_1k",
+   "uri": "textures/pachira_aquatica_01_leaves_diff_1k.jpg"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "pachira_aquatica_01_leaves_arm_1k",
+   "uri": "textures/pachira_aquatica_01_leaves_arm_1k.png"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 289,
+   "max": [
+    2.717700958251953,
+    11.323190689086914,
+    2.543778657913208
+   ],
+   "min": [
+    -3.991513252258301,
+    -0.0011468746233731508,
+    -3.0844829082489014
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 289,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 289,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 939,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 2209,
+   "max": [
+    5.526758670806885,
+    12.991881370544434,
+    5.24164342880249
+   ],
+   "min": [
+    -5.518507957458496,
+    2.8801422119140625,
+    -5.246781349182129
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 2209,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 2209,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5123,
+   "count": 5661,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 3468,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 3468,
+   "byteOffset": 3468,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 2312,
+   "byteOffset": 6936,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 1878,
+   "byteOffset": 9248,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 26508,
+   "byteOffset": 11128,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 26508,
+   "byteOffset": 37636,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 17672,
+   "byteOffset": 64144,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 11322,
+   "byteOffset": 81816,
+   "target": 34963
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 93140,
+   "uri": "SM_Jungle_02_LOD.bin"
+  }
+ ]
+}

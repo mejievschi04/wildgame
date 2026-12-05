@@ -1,0 +1,174 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "extensionsUsed": [
+  "KHR_materials_specular",
+  "KHR_materials_ior"
+ ],
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "SM_Anthurium_03"
+  }
+ ],
+ "materials": [
+  {
+   "alphaMode": "MASK",
+   "doubleSided": true,
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.7100000381469727
+    },
+    "KHR_materials_ior": {
+     "ior": 1.4500000476837158
+    }
+   },
+   "name": "M_Broadleaf",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   },
+   "alphaCutoff": 0.45
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Plane.039",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/jpeg",
+   "name": "anthurium_botany_01_nor_gl_1k",
+   "uri": "textures/anthurium_botany_01_nor_gl_1k.jpg"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "anthurium_botany_01_diff_1k",
+   "uri": "textures/anthurium_botany_01_diff_1k.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "anthurium_botany_01_arm_1k",
+   "uri": "textures/anthurium_botany_01_arm_1k.png"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1634,
+   "max": [
+    0.30045902729034424,
+    0.35867899656295776,
+    0.3287504017353058
+   ],
+   "min": [
+    -0.30045729875564575,
+    4.4424486986827105e-05,
+    -0.32869753241539
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1634,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1634,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 8400,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 19608,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 19608,
+   "byteOffset": 19608,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 13072,
+   "byteOffset": 39216,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 16800,
+   "byteOffset": 52288,
+   "target": 34963
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 69088,
+   "uri": "SM_Anthurium_03.bin"
+  }
+ ]
+}

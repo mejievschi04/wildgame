@@ -70,6 +70,11 @@ var _water_mat: ShaderMaterial
 var _camp_sites: Array[Vector2] = []
 var _camp_clearings: Array[Vector2] = []
 var journal: Array[String] = []
+## First-days tasks already finished (gather, knife, fire, skin, shelter). Saved with the world.
+var days_done: Array[String] = []
+## The player walked away from their own camp. The second-week list asks them to come back and find it standing.
+var camp_left := false
+const WEEK_STEPS := ["cure", "fish", "plant", "sleep", "return"]
 ## World map: explored cells (MapData fog), the player's waypoint, the painted map (ready when map_task finishes).
 var map_fog := MapData.new_fog()
 var map_fog_rev := 0  # climbs only when a new cell is revealed, so the minimap skips idle redraws
@@ -225,6 +230,7 @@ func _ready() -> void:
 
 ## Paints the world map once per seed in the background (it is cached on disk afterwards).
 func _start_map_paint() -> void:
+	# relief.png is the overhead map: the real ground, lit so each ridge has a face.
 	var relief := load(Layout.TERRAIN_DIR + "relief.png") as Texture2D
 	map_image = relief.get_image() if relief else MapData.cached()
 	if map_image:
@@ -1351,6 +1357,80 @@ func get_stations_near(pos: Vector3) -> Array:
 	return out
 
 
+func mark_day(id: String) -> void:
+	if id in days_done:
+		return
+	days_done.append(id)
+	var label := "WEEK_%s" % id.to_upper() if id in WEEK_STEPS else "DAY_%s" % id.to_upper()
+	Events.notify.emit("%s  ·  %s" % [Loc.t("DAY_DONE"), Loc.t(label)], &"good")
+	match id:
+		"cure": add_journal("JOURNAL_CURE")
+		"fish": add_journal("JOURNAL_FISH")
+		"plant": add_journal("JOURNAL_PLANT")
+		"sleep": add_journal("JOURNAL_SLEEP")
+		"return": add_journal("JOURNAL_RETURN")
+
+
+func first_days_done() -> bool:
+	for id: String in ["gather", "knife", "fire", "skin", "shelter"]:
+		if not days_done.has(id):
+			return false
+	return true
+
+
+## A fire the player laid, or the roof they raised. Clan camps do not count.
+func player_home() -> Vector3:
+	var origin := (player as Node3D).global_position if player is Node3D else Vector3(SPAWN.x, 0.0, SPAWN.y)
+	var best := Vector3.INF
+	var best_d := INF
+	for f: Campfire in get_tree().get_nodes_in_group("campfire"):
+		if f.is_lit() and not f.eternal and is_player_structure(f.structure_id):
+			var d := f.global_position.distance_squared_to(origin)
+			if d < best_d:
+				best_d = d
+				best = f.global_position
+	for p: BuildingPiece in get_tree().get_nodes_in_group("building"):
+		if p.built and is_player_structure(p.structure_id) and p.piece_id in [&"hut", &"house", &"longhouse", &"canopy", &"lookout"]:
+			var d := p.global_position.distance_squared_to(origin)
+			if d < best_d:
+				best_d = d
+				best = p.global_position
+	for n: Node in get_tree().get_nodes_in_group("structure"):
+		if str(n.get("structure_type")) == "bed" and is_player_structure(str(n.get("structure_id"))) and n is Node3D:
+			var at := (n as Node3D).global_position
+			var d := at.distance_squared_to(origin)
+			if d < best_d:
+				best_d = d
+				best = at
+	return best
+
+
+func has_roof_at(pos: Vector3) -> bool:
+	for p: BuildingPiece in pieces_near(pos, 8.0):
+		if not p.built or not is_player_structure(p.structure_id):
+			continue
+		var local := p.global_transform.affine_inverse() * pos
+		if p.piece_id in [&"hut", &"house", &"longhouse", &"canopy"] and _inside_dwelling(p.piece_id, local + Vector3(0, 0.5, 0)):
+			return true
+		if p.piece_id == &"lookout" and Vector2(local.x, local.z).length() < 1.8 and local.y > -0.2 and local.y < 7.0:
+			return true
+	return false
+
+
+## Second week: walk far enough that the camp is behind you, then come back and find it still there.
+func note_return(at: Vector3) -> void:
+	if not first_days_done() or days_done.has("return"):
+		return
+	var home := player_home()
+	if home == Vector3.INF:
+		return
+	var d := Vector2(at.x - home.x, at.z - home.z).length()
+	if d > 110.0:
+		camp_left = true
+	elif camp_left and d < 22.0:
+		mark_day("return")
+
+
 func add_journal(key: String) -> void:
 	if key in journal:
 		return
@@ -1619,6 +1699,7 @@ func collect_save() -> Dictionary:
 		"layout_version": Layout.VERSION,
 		"snow": snow.save_state() if snow else {},
 		"time_hours": day_night.time_hours, "day": day_night.day, "journal": journal.duplicate(),
+		"days_done": days_done.duplicate(), "camp_left": camp_left,
 		"map_fog": Marshalls.raw_to_base64(map_fog.compress(FileAccess.COMPRESSION_DEFLATE)),
 		"waypoint": [] if waypoint == Vector3.INF else [waypoint.x, waypoint.y, waypoint.z],
 		"nodes": nodes, "pickups": pickups, "structures": structures, "structure_counter": _structure_counter,
@@ -1643,6 +1724,10 @@ func apply_save(d: Dictionary) -> void:
 		factions.load_state(d.get("factions", {}))
 	if camps:
 		camps.load_state(d.get("npcs", {}))
+	days_done.clear()
+	for id: Variant in d.get("days_done", []):
+		days_done.append(str(id))
+	camp_left = bool(d.get("camp_left", false))
 	journal.clear()
 	if current and d.has("map_fog"):
 		var raw := Marshalls.base64_to_raw(str(d.map_fog)).decompress(MapData.FOG_RES * MapData.FOG_RES, FileAccess.COMPRESSION_DEFLATE)

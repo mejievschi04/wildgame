@@ -6,20 +6,22 @@ extends Control
 signal chosen(piece_id: StringName)
 signal closed
 
-const RADIUS := 270.0
-## Arc length per button on the ring: the ring grows with the number of pieces so buttons never overlap.
-const SLOT_ARC := 188.0
+## Hide board, one trade at a time: shelter, walls, camp, traps. The old ring no longer fits the pieces.
+const GROUPS := [
+	["BUILD_GROUP_SHELTER", ["hut", "house", "longhouse", "canopy", "lookout", "foundation"]],
+	["BUILD_GROUP_WALLS", ["wall", "doorway", "window_wall", "half_wall", "door", "pillar", "roof", "gable", "fence", "palisade"]],
+	["BUILD_GROUP_CAMP", ["storage", "drying_rack", "smoker", "garden_bed"]],
+	["BUILD_GROUP_TRAPS", ["snare", "spike_trap"]],
+]
 
 var player: Player
-var _center: Control
 var _buttons: Array[Button] = []
+var _list: VBoxContainer
+var _group_buttons: Array[Button] = []
+var _shown := 0
 var _title: Label
 var _desc: Label
 var _cost: RichTextLabel
-var _radius := RADIUS
-## The ring is an ellipse: wide enough for every button, short enough to clear the hotbar at the bottom.
-var _rx := RADIUS
-var _ry := RADIUS
 var _pv_pivot: Node3D
 var _pv_cam: Camera3D
 var _pv_id: StringName = &""
@@ -33,40 +35,62 @@ func _ready() -> void:
 	dim.color = Color(0.035, 0.025, 0.016, 0.62)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
-	_center = Control.new()
-	_center.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	add_child(_center)
-	_radius = maxf(RADIUS, ItemDB.piece_order.size() * SLOT_ARC / TAU)
-	_ry = minf(_radius, 300.0)  # UI units: below the centre text, above the hotbar
-	_rx = minf(_radius * _radius / _ry, 540.0)
-	var ring := Control.new()
-	ring.draw.connect(func() -> void:
-		var pts := PackedVector2Array()
-		for k in 97:
-			pts.append(Vector2(cos(TAU * k / 96.0) * _rx, sin(TAU * k / 96.0) * _ry))
-		ring.draw_polyline(pts, Color(UITheme.OCHRE, 0.25), 2.0, true)
-		ring.draw_circle(Vector2.ZERO, _ry - 70, Color(UITheme.CHARCOAL, 0.55)))
-	_center.add_child(ring)
+	var board := PanelContainer.new()
+	board.set_anchors_preset(Control.PRESET_CENTER)
+	board.custom_minimum_size = Vector2(980, 560)
+	board.offset_left = -490
+	board.offset_top = -280
+	board.offset_right = 490
+	board.offset_bottom = 280
+	board.add_theme_stylebox_override("panel", UITheme.hide_box(28))
+	add_child(board)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 22)
+	margin.add_theme_constant_override("margin_right", 22)
+	margin.add_theme_constant_override("margin_top", 18)
+	margin.add_theme_constant_override("margin_bottom", 16)
+	board.add_child(margin)
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 18)
+	margin.add_child(cols)
+	var groups := VBoxContainer.new()
+	groups.custom_minimum_size = Vector2(168, 0)
+	groups.add_theme_constant_override("separation", 8)
+	cols.add_child(groups)
+	var head := UITheme.caption(Loc.t("BUILD_MENU_TITLE"), 18, UITheme.GOLD, 600)
+	groups.add_child(head)
+	for i in GROUPS.size():
+		var gb := UITheme.button(Loc.t(GROUPS[i][0]), _show_group.bind(i))
+		gb.custom_minimum_size = Vector2(160, 42)
+		gb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		groups.add_child(gb)
+		_group_buttons.append(gb)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(280, 500)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	cols.add_child(scroll)
+	_list = VBoxContainer.new()
+	_list.add_theme_constant_override("separation", 6)
+	_list.custom_minimum_size = Vector2(260, 0)
+	scroll.add_child(_list)
 	var info := VBoxContainer.new()
-	info.custom_minimum_size = Vector2(330, 0)
-	info.position = Vector2(-165, -270)
+	info.custom_minimum_size = Vector2(360, 0)
 	info.alignment = BoxContainer.ALIGNMENT_CENTER
-	_center.add_child(info)
+	cols.add_child(info)
 	info.add_child(_build_preview())
-	var head := UITheme.label(Loc.t("BUILD_MENU_TITLE"), "MutedLabel")
-	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	info.add_child(head)
 	_title = UITheme.label("", "HeadingLabel")
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	info.add_child(_title)
 	_desc = UITheme.label("", "SmallLabel")
 	_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_desc.custom_minimum_size = Vector2(340, 72)
 	_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	info.add_child(_desc)
 	_cost = RichTextLabel.new()
 	_cost.bbcode_enabled = true
 	_cost.fit_content = true
 	_cost.scroll_active = false
+	_cost.custom_minimum_size = Vector2(340, 80)
 	_cost.add_theme_color_override("default_color", UITheme.BONE)
 	_cost.add_theme_font_size_override("normal_font_size", 16)
 	info.add_child(_cost)
@@ -78,18 +102,7 @@ func _ready() -> void:
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	info.add_child(hint)
-	var ids := ItemDB.piece_order
-	for i in ids.size():
-		var id: StringName = ids[i]
-		var b := UITheme.button(Loc.t("BUILD_%s" % String(id).to_upper()), _choose.bind(id))
-		b.custom_minimum_size = Vector2(148 if ids.size() > 16 else 176, 40 if ids.size() > 16 else 46)
-		b.icon = UITheme.icon(String(id) if PrimalIcons.SVG.has(String(id)) else "tent", UITheme.BONE, 22)
-		var a := -PI * 0.5 + TAU * i / ids.size()
-		b.position = Vector2(cos(a) * _rx, sin(a) * _ry) - b.custom_minimum_size * 0.5
-		b.mouse_entered.connect(_show_info.bind(id))
-		b.focus_entered.connect(_show_info.bind(id))
-		_center.add_child(b)
-		_buttons.append(b)
+	_show_group(0)
 
 
 ## Little 3D stage for the piece preview: own world, soft daylight, transparent background.
@@ -151,10 +164,33 @@ func _process(delta: float) -> void:
 		_pv_pivot.rotate_y(delta * 0.5)
 
 
+func _show_group(index: int) -> void:
+	_shown = index
+	for i in _group_buttons.size():
+		_group_buttons[i].modulate = UITheme.GOLD if i == index else Color.WHITE
+	for c in _list.get_children():
+		c.queue_free()
+	_buttons.clear()
+	var ids: Array = GROUPS[index][1]
+	for raw in ids:
+		var id := StringName(str(raw))
+		var b := UITheme.button(Loc.t("BUILD_%s" % String(id).to_upper()), _choose.bind(id))
+		b.custom_minimum_size = Vector2(250, 40)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.icon = UITheme.icon(String(id) if PrimalIcons.SVG.has(String(id)) else "tent", UITheme.BONE, 20)
+		b.mouse_entered.connect(_show_info.bind(id))
+		b.focus_entered.connect(_show_info.bind(id))
+		_list.add_child(b)
+		_buttons.append(b)
+	if not _buttons.is_empty():
+		_show_info(StringName(str(ids[0])))
+
+
 func open() -> void:
 	UITheme.show_animated(self, true)
-	_show_info(ItemDB.piece_order[0])
-	_buttons[0].grab_focus.call_deferred()
+	_show_group(_shown)
+	if not _buttons.is_empty():
+		_buttons[0].grab_focus.call_deferred()
 
 
 func close() -> void:

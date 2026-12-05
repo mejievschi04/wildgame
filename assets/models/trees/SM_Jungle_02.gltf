@@ -29,28 +29,34 @@
     "baseColorTexture": {
      "index": 1
     },
+    "metallicFactor": 0,
     "metallicRoughnessTexture": {
      "index": 2
     }
    }
   },
   {
-   "alphaMode": "MASK",
    "doubleSided": true,
    "name": "M_JungleFoliage",
+   "normalTexture": {
+    "index": 3
+   },
    "pbrMetallicRoughness": {
     "baseColorTexture": {
-     "index": 3
+     "index": 4
     },
     "metallicFactor": 0,
-    "roughnessFactor": 0.8500000238418579
+    "metallicRoughnessTexture": {
+     "index": 5
+    }
    },
-   "alphaCutoff": 0.4
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.45
   }
  ],
  "meshes": [
   {
-   "name": "SM_Jungle_02",
+   "name": "Circle.001",
    "primitives": [
     {
      "attributes": {
@@ -89,147 +95,165 @@
   {
    "sampler": 0,
    "source": 3
+  },
+  {
+   "sampler": 0,
+   "source": 4
+  },
+  {
+   "sampler": 0,
+   "source": 5
   }
  ],
  "images": [
   {
    "mimeType": "image/jpeg",
-   "name": "T_AlderBark_nor_gl",
-   "uri": "textures/T_AlderBark_nor_gl.jpg"
+   "name": "pachira_aquatica_01_bark_nor_gl_1k",
+   "uri": "textures/pachira_aquatica_01_bark_nor_gl_1k.jpg"
   },
   {
    "mimeType": "image/jpeg",
-   "name": "T_AlderBark_diff",
-   "uri": "textures/T_AlderBark_diff.jpg"
-  },
-  {
-   "mimeType": "image/jpeg",
-   "name": "T_AlderBark_arm",
-   "uri": "textures/T_AlderBark_arm.jpg"
+   "name": "pachira_aquatica_01_bark_diff_1k",
+   "uri": "textures/pachira_aquatica_01_bark_diff_1k.jpg"
   },
   {
    "mimeType": "image/png",
-   "name": "T_JungleLeafCard_D",
-   "uri": "textures/T_JungleLeafCard_D.png"
+   "name": "pachira_aquatica_01_bark_arm_1k",
+   "uri": "textures/pachira_aquatica_01_bark_arm_1k.png"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "pachira_aquatica_01_leaves_nor_gl_1k",
+   "uri": "textures/pachira_aquatica_01_leaves_nor_gl_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "pachira_aquatica_01_leaves_diff_1k",
+   "uri": "textures/pachira_aquatica_01_leaves_diff_1k.jpg"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "pachira_aquatica_01_leaves_arm_1k",
+   "uri": "textures/pachira_aquatica_01_leaves_arm_1k.png"
   }
  ],
  "accessors": [
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 575,
+   "count": 737,
    "max": [
-    3.76894474029541,
-    17.32459831237793,
-    2.9795780181884766
+    2.7243597507476807,
+    11.332103729248047,
+    2.5034990310668945
    ],
    "min": [
-    -2.892918586730957,
-    -0.18503537774085999,
-    -4.868311405181885
+    -3.9946377277374268,
+    2.883572960854508e-05,
+    -3.091181516647339
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 575,
+   "count": 737,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 575,
+   "count": 737,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 2160,
+   "count": 3204,
    "type": "SCALAR"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 3438,
+   "count": 5944,
    "max": [
-    7.058454513549805,
-    19.941099166870117,
-    6.008220195770264
+    5.516096591949463,
+    13,
+    5.225186347961426
    ],
    "min": [
-    -6.394195079803467,
-    1.3796108961105347,
-    -8.336418151855469
+    -5.518507957458496,
+    2.884956121444702,
+    -5.225186347961426
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 3438,
+   "count": 5944,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 3438,
+   "count": 5944,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 6876,
+   "count": 20796,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 6900,
+   "byteLength": 8844,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 6900,
-   "byteOffset": 6900,
+   "byteLength": 8844,
+   "byteOffset": 8844,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4600,
-   "byteOffset": 13800,
+   "byteLength": 5896,
+   "byteOffset": 17688,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4320,
-   "byteOffset": 18400,
+   "byteLength": 6408,
+   "byteOffset": 23584,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 41256,
-   "byteOffset": 22720,
+   "byteLength": 71328,
+   "byteOffset": 29992,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 41256,
-   "byteOffset": 63976,
+   "byteLength": 71328,
+   "byteOffset": 101320,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 27504,
-   "byteOffset": 105232,
+   "byteLength": 47552,
+   "byteOffset": 172648,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 13752,
-   "byteOffset": 132736,
+   "byteLength": 41592,
+   "byteOffset": 220200,
    "target": 34963
   }
  ],
@@ -241,7 +265,7 @@
  ],
  "buffers": [
   {
-   "byteLength": 146488,
+   "byteLength": 261792,
    "uri": "SM_Jungle_02.bin"
   }
  ]

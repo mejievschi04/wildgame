@@ -70,7 +70,9 @@ void vertex() {
 	vec2 wrapped = cam.xz + mod(inst.xz - cam.xz + radius, span) - radius;
 	float dist = distance(wrapped, cam.xz);
 	float fade = 1.0 - smoothstep(radius * 0.7, radius * 0.97, dist);
-	float lod = step(COLOR.g, 1.0 - 0.66 * smoothstep(radius * 0.35, radius * 0.6, dist));
+	// Thin only as the cards are already fading out. Dropping two thirds of them from 7 m left the
+	// ground a blur past the first few steps.
+	float lod = step(COLOR.g, 1.0 - 0.5 * smoothstep(radius * 0.62, radius * 0.9, dist));
 	float tg = 0.0;
 	float tn = 0.0;
 	// One fetch per climate map. taiga/jungle/steppe/red rock share biome_a; tundra/sand/swamp share biome_b.
@@ -189,7 +191,10 @@ void vertex() {
 
 void fragment() {
 	vec2 uv = vec2((v_col + clamp(UV.x, 0.002, 0.998)) / columns, UV.y);
-	vec4 c = v_jungle > 0.5 ? texture(atlas_jungle, uv) : texture(atlas, uv);
+	// Cards are thin. The default mip turns a blade into a soft blob by about 8 m, then the alpha
+	// scissor deletes it. Hold a sharper mip through the clump's range.
+	float bias = mix(-2.2, -0.5, smoothstep(5.0, 24.0, length(VERTEX)));
+	vec4 c = v_jungle > 0.5 ? texture(atlas_jungle, uv, bias) : texture(atlas, uv, bias);
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.45;
 	NORMAL = v_up;

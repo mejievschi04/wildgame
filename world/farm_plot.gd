@@ -110,6 +110,9 @@ func perform(op: StringName, player: Node) -> void:
 				progress = 0.0
 				Sfx.play(&"rustle", piece.global_position, -4.0)
 				refresh()
+				var valley: Object = player.get("world")
+				if valley != null and valley.has_method("mark_day"):
+					valley.mark_day("plant")
 		&"water":
 			for id: StringName in [&"waterskin_raw", &"waterskin_boiled"]:
 				var i := inv.first_slot_of(id)

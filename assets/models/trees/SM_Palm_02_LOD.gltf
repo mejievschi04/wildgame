@@ -1,0 +1,378 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "SM_Palm_02_LOD"
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "M_PalmBark",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     1,
+     1,
+     1,
+     0
+    ],
+    "baseColorTexture": {
+     "index": 0,
+     "texCoord": -1
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.690034806728363
+   }
+  },
+  {
+   "alphaMode": "MASK",
+   "doubleSided": true,
+   "name": "M_PalmFoliage",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     1,
+     1,
+     1,
+     0
+    ],
+    "baseColorTexture": {
+     "index": 1,
+     "texCoord": -1
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.690034806728363
+   },
+   "alphaCutoff": 0.45
+  },
+  {
+   "alphaMode": "MASK",
+   "doubleSided": true,
+   "name": "M_PalmFoliageDark",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     1,
+     1,
+     1,
+     0
+    ],
+    "baseColorTexture": {
+     "index": 2,
+     "texCoord": -1
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.690034806728363
+   },
+   "alphaCutoff": 0.45
+  },
+  {
+   "doubleSided": true,
+   "name": "M_PalmNut",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     1,
+     1,
+     1,
+     0
+    ],
+    "baseColorTexture": {
+     "index": 3,
+     "texCoord": -1
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.690034806728363
+   }
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Cylinder.001",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1
+     },
+     "indices": 2,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 3,
+      "NORMAL": 4
+     },
+     "indices": 5,
+     "material": 1
+    },
+    {
+     "attributes": {
+      "POSITION": 6,
+      "NORMAL": 7
+     },
+     "indices": 8,
+     "material": 2
+    },
+    {
+     "attributes": {
+      "POSITION": 9,
+      "NORMAL": 10
+     },
+     "indices": 11,
+     "material": 3
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  },
+  {
+   "sampler": 0,
+   "source": 3
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_Palm_02_Wood",
+   "uri": "textures/T_SM_Palm_02_Wood.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_Palm_02_Green",
+   "uri": "textures/T_SM_Palm_02_Green.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_Palm_02_DarkGreen",
+   "uri": "textures/T_SM_Palm_02_DarkGreen.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_Palm_02_Coconuts",
+   "uri": "textures/T_SM_Palm_02_Coconuts.png"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 106,
+   "max": [
+    -0.04075705632567406,
+    10.071432113647461,
+    0.27464205026626587
+   ],
+   "min": [
+    -1.0317492485046387,
+    0,
+    -0.8383100628852844
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 106,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5123,
+   "count": 198,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 434,
+   "max": [
+    2.6956655979156494,
+    10.730283737182617,
+    3.294264078140259
+   ],
+   "min": [
+    -4.029650688171387,
+    6.9422078132629395,
+    -3.511094808578491
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 434,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5123,
+   "count": 1002,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 316,
+   "max": [
+    4.019199371337891,
+    11,
+    3.519376277923584
+   ],
+   "min": [
+    -3.258765459060669,
+    6.78783655166626,
+    -2.0636892318725586
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5126,
+   "count": 316,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5123,
+   "count": 720,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 180,
+   "max": [
+    0.2623822093009949,
+    10.217101097106934,
+    0.6073813438415527
+   ],
+   "min": [
+    -0.7701756954193115,
+    9.46446418762207,
+    -0.24321982264518738
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 180,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5123,
+   "count": 180,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 1272,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 1272,
+   "byteOffset": 1272,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 396,
+   "byteOffset": 2544,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 5208,
+   "byteOffset": 2940,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 5208,
+   "byteOffset": 8148,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 2004,
+   "byteOffset": 13356,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 3792,
+   "byteOffset": 15360,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 3792,
+   "byteOffset": 19152,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 1440,
+   "byteOffset": 22944,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 2160,
+   "byteOffset": 24384,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 2160,
+   "byteOffset": 26544,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 360,
+   "byteOffset": 28704,
+   "target": 34963
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 29064,
+   "uri": "SM_Palm_02_LOD.bin"
+  }
+ ]
+}

@@ -112,6 +112,9 @@ void fragment() {
 	w[5] = snow;
 
 	vec2 uv = wpos.xz * tile;
+	// The ground is seen almost edge-on, so the hardware picks a blurry mip by about 8 m. Hold a sharp
+	// mip through the first few dozen metres, then ease back so the horizon does not shimmer.
+	float lod_bias = mix(-3.0, -1.0, smoothstep(36.0, 120.0, cam_d));
 	// Rock: true triplanar (three projections blended by the normal). Picking only the dominant vertical plane
 	// left hard zigzag seams wherever a slope turned through 45° and stretched the texture in between.
 	vec3 tw = pow(abs(wnrm), vec3(4.0));
@@ -132,16 +135,16 @@ void fragment() {
 			vec3 px = vec3(wpos.zy * rs, float(i));
 			vec3 py = vec3(wpos.xz * rs, float(i));
 			vec3 pz = vec3(wpos.xy * rs, float(i));
-			a = texture(albedo_tex, px).rgb * tw.x + texture(albedo_tex, py).rgb * tw.y + texture(albedo_tex, pz).rgb * tw.z;
-			nrm_i = texture(normal_tex, px).rgb * tw.x + texture(normal_tex, py).rgb * tw.y + texture(normal_tex, pz).rgb * tw.z;
-			arm_i = texture(arm_tex, px).rgb * tw.x + texture(arm_tex, py).rgb * tw.y + texture(arm_tex, pz).rgb * tw.z;
+			a = texture(albedo_tex, px, lod_bias).rgb * tw.x + texture(albedo_tex, py, lod_bias).rgb * tw.y + texture(albedo_tex, pz, lod_bias).rgb * tw.z;
+			nrm_i = texture(normal_tex, px, lod_bias).rgb * tw.x + texture(normal_tex, py, lod_bias).rgb * tw.y + texture(normal_tex, pz, lod_bias).rgb * tw.z;
+			arm_i = texture(arm_tex, px, lod_bias).rgb * tw.x + texture(arm_tex, py, lod_bias).rgb * tw.y + texture(arm_tex, pz, lod_bias).rgb * tw.z;
 		} else {
 			// Anti-tiling: second, rotated & scaled sample blended by noise.
 			vec2 u2 = mat2(vec2(0.8, -0.6), vec2(0.6, 0.8)) * u * 0.43 + 0.5;
 			float mixv = smoothstep(0.35, 0.65, n2);
-			a = mix(texture(albedo_tex, vec3(u, float(i))).rgb, texture(albedo_tex, vec3(u2, float(i))).rgb, mixv);
-			nrm_i = texture(normal_tex, vec3(u, float(i))).rgb;
-			arm_i = texture(arm_tex, vec3(u, float(i))).rgb;
+			a = mix(texture(albedo_tex, vec3(u, float(i)), lod_bias).rgb, texture(albedo_tex, vec3(u2, float(i)), lod_bias).rgb, mixv);
+			nrm_i = texture(normal_tex, vec3(u, float(i)), lod_bias).rgb;
+			arm_i = texture(arm_tex, vec3(u, float(i)), lod_bias).rgb;
 		}
 		if (i == 1) {
 			// Meadow: keep the scan's detail (its brightness) but give it living colour — lush green with
@@ -149,15 +152,18 @@ void fragment() {
 			float lum = dot(a, vec3(0.299, 0.587, 0.114));
 			float dry = smoothstep(0.5, 0.85, texture(macro_noise, wpos.xz * 0.004).r + (n1 - 0.5) * 0.3);
 			vec3 meadow = mix(vec3(0.17, 0.26, 0.09), vec3(0.34, 0.32, 0.15), dry * 0.55);
-			a = mix(a, meadow * clamp(lum / 0.34, 0.65, 1.2), 0.75);
+			a = mix(a, meadow * clamp(lum / 0.34, 0.5, 1.45), 0.55);
 			// alpine turf: higher up the sward is shorter, olive and straw-coloured, patched with lichen
 			float alp = smoothstep(70.0, 220.0, h);
 			a = mix(a, a * vec3(1.08, 0.98, 0.72) * mix(1.0, 1.15, n2), alp * 0.65);
 		}
 		if (i == 5) {
 			// fresh snow: bright and cool in the shade. A low sun (water_glint) warms the lit face, the alpenglow.
+			// The scan's crystals stay in the brightness. Crushing them to a flat white is what made the
+			// ground a blur past the first few metres, once the mip had averaged the scan away.
 			float ls = dot(a, vec3(0.299, 0.587, 0.114));
-			vec3 snow_col = vec3(0.90, 0.93, 0.97) * clamp(0.82 + (ls - 0.6) * 0.5, 0.75, 1.0);
+			float grain = clamp(0.84 + (ls - 0.52) * 1.25, 0.6, 1.2);
+			vec3 snow_col = vec3(0.90, 0.93, 0.97) * grain;
 			a = mix(snow_col, snow_col * water_glint * vec3(1.15, 1.05, 0.92), 0.28);
 		}
 		if (i == 3) {
@@ -234,11 +240,11 @@ void fragment() {
 	// Under the 3D grass the ground is the dark, shaded base of the sward: gaps between clumps read as grass, not dirt.
 	// (wherever MeadowGrass grows: open, dry ground up to fairly steep slopes, including the rock layer's edge)
 	float grassy = (1.0 - smoothstep(0.42, 0.62, slope)) * (1.0 - w[2] - w[4] - w[5]) * (1.0 - smoothstep(0.62, 0.9, forest));
-	float sward = clamp(grassy, 0.0, 1.0) * (1.0 - smoothstep(20.0, 34.0, cam_d)) * (1.0 - wet);
+	float sward = clamp(grassy, 0.0, 1.0) * (1.0 - smoothstep(3.0, 9.0, cam_d)) * (1.0 - wet);
 	alb = mix(alb, vec3(0.075, 0.095, 0.04) * (0.8 + 0.4 * n2), sward * 0.85);
 	// under the trees: dark, damp humus between the forest-floor plants
 	float humus = smoothstep(0.35, 0.75, forest) * (1.0 - smoothstep(0.45, 0.65, slope)) * (1.0 - w[2] - w[4] - w[5])
-		* (1.0 - smoothstep(18.0, 30.0, cam_d)) * (1.0 - wet);
+		* (1.0 - smoothstep(4.0, 11.0, cam_d)) * (1.0 - wet);
 	// ... broken by low moss and sward in broad patches: in an open grove a sunlit slope was one sheet of bare earth
 	float mossy = smoothstep(0.35, 0.65, n2 + (n1 - 0.5) * 0.5 + (texture(macro_noise, wpos.xz * 0.11).r - 0.5) * 0.35);
 	// brown needles and moss (lighter than before: the canopy's shade already darkens it, as in The Forest's woods)

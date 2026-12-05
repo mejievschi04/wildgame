@@ -114,8 +114,11 @@ func test_hunt_and_butcher() -> void:
 	check(deer.get_interactions(p)[0].enabled == false, "needs a knife")
 	p.inventory.add_item(&"flint_knife")
 	deer.perform_interaction(p, &"interact")
+	eq(p.inventory.count_of(&"hide"), 2, "the hide comes off first")
+	eq(p.inventory.count_of(&"meat_raw"), 0, "the meat stays on the body")
+	check(deer.skinned and not deer.butchered, "the skinned carcass is still there")
+	deer.perform_interaction(p, &"interact")
 	eq(p.inventory.count_of(&"meat_raw"), 6, "meat from a deer")
-	eq(p.inventory.count_of(&"hide"), 2, "hides from a deer")
 	check("JOURNAL_HUNT" in s.world.journal, "first hunt journal entry")
 	await _teardown(s)
 

@@ -41,6 +41,8 @@ const PLANTS := {
 	&"flowers": ["res://assets/models/plants/SM_Periwinkle_01.gltf", "res://assets/models/plants/SM_Periwinkle_02.gltf", "res://assets/models/plants/SM_Periwinkle_03.gltf", "res://assets/models/plants/SM_Celandine_01.gltf", "res://assets/models/plants/SM_Celandine_03.gltf", "res://assets/models/plants/SM_Celandine_04.gltf"],
 	&"weed": ["res://assets/models/plants/SM_Weed_01.gltf", "res://assets/models/plants/SM_Weed_02.gltf", "res://assets/models/plants/SM_Weed_03.gltf"],
 	&"sapling": ["res://assets/models/plants/SM_FirSaplingM_01.gltf", "res://assets/models/plants/SM_FirSaplingM_02.gltf", "res://assets/models/plants/SM_FirSaplingM_03.gltf", "res://assets/models/plants/SM_PineSaplingM_01.gltf", "res://assets/models/plants/SM_PineSaplingM_02.gltf", "res://assets/models/plants/SM_PineSaplingM_03.gltf"],
+	# jungle floor (CC0 Poly Haven): calathea and anthurium, used instead of the temperate herbs
+	&"broadleaf": ["res://assets/models/plants/SM_Calathea_01.gltf", "res://assets/models/plants/SM_Calathea_02.gltf", "res://assets/models/plants/SM_Calathea_03.gltf", "res://assets/models/plants/SM_Anthurium_01.gltf", "res://assets/models/plants/SM_Anthurium_02.gltf", "res://assets/models/plants/SM_Anthurium_03.gltf"],
 	&"roots": ["res://assets/models/ground/SM_Roots_01.gltf"],
 	&"branches": ["res://assets/models/ground/SM_Branches_01.gltf", "res://assets/models/ground/SM_Branches_02.gltf",
 		"res://assets/models/ground/SM_Branches_03.gltf"],
@@ -128,16 +130,19 @@ static func tuned(m: Material, profile: StringName = &"ground") -> Material:
 			var tropical := "Jungle" in mname or "Palm" in mname
 			f.set_shader_parameter("crown", true)
 			f.set_shader_parameter("snow_crown", conifer)
-			f.set_shader_parameter("crown_center", 15.0 if "Jungle" in mname else (8.5 if "Palm" in mname else (8.0 if conifer else 10.0)))
-			f.set_shader_parameter("crown_radius", 5.0 if "Jungle" in mname else (3.5 if "Palm" in mname else (3.0 if conifer else 4.0)))
+			# Pachira crowns are leafy from a few metres up; palms carry the crown at the top of a bare trunk.
+			f.set_shader_parameter("crown_center", 7.5 if "Jungle" in mname else (9.0 if "Palm" in mname else (8.0 if conifer else 10.0)))
+			f.set_shader_parameter("crown_radius", 5.0 if "Jungle" in mname else (3.6 if "Palm" in mname else (3.0 if conifer else 4.0)))
 			f.set_shader_parameter("color_mul", Vector3(1.0, 1.05, 0.95) if tropical else (Vector3(0.82, 0.92, 0.7) if not conifer else Vector3(0.95, 1.05, 0.88)))
 			f.set_shader_parameter("backlight_color", Color(0.32, 0.38, 0.14))
 		else:
-			f.set_shader_parameter("sway", 0.12)
-			f.set_shader_parameter("height_ref", 0.35)
-			# ferns and shrubs: deeper, less yellow green (the scans read lime against the forest floor)
-			f.set_shader_parameter("color_mul", Vector3(0.62, 0.72, 0.5))
-			f.set_shader_parameter("backlight_color", Color(0.18, 0.24, 0.08))
+			var broad := "Broadleaf" in String(b.resource_name)
+			f.set_shader_parameter("sway", 0.2 if broad else 0.12)
+			f.set_shader_parameter("height_ref", 1.1 if broad else 0.35)
+			# ferns and shrubs: deeper, less yellow green (the scans read lime against the forest floor).
+			# The jungle herbs are already a dark scanned green; only a light touch, or they go black in the shade.
+			f.set_shader_parameter("color_mul", Vector3(0.9, 0.98, 0.86) if broad else Vector3(0.62, 0.72, 0.5))
+			f.set_shader_parameter("backlight_color", Color(0.28, 0.36, 0.12) if broad else Color(0.18, 0.24, 0.08))
 		out = f
 	elif profile == &"tree" and b.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and b.albedo_texture:
 		var bark := ShaderMaterial.new()

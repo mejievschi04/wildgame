@@ -1,6 +1,7 @@
 class_name MapData
 extends RefCounted
-## The world map (Far Cry Primal style): a painted hide made from the real terrain, plus fog of war.
+## The world map: the ground seen from above, plus fog of war. The picture itself is relief.png;
+## paint() is the same view, used only when that picture is missing.
 ##
 ## paint(): hillshaded relief on tanned-hide colours, contour lines, ink rivers and lake, stippled forest,
 ## snowy peaks. Pure function of the world's heights (deterministic per SEED), cached to user://.

@@ -1606,6 +1606,8 @@ func sleep_at(bed: Node3D) -> void:
 	is_sleeping = false
 	var hours := elapsed * 24.0 / world.day_night.day_length_sec
 	slept.emit(hours)
+	if not woke_cold and not (world.raids and world.raids.wake_player) and hours >= 3.0 and world.has_roof_at(global_position):
+		world.mark_day("sleep")
 	if world.raids and world.raids.wake_player:
 		world.raids.wake_player = false
 		Events.toast(Loc.t("MSG_WOKE_RAID"), &"danger")

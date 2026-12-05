@@ -2383,7 +2383,10 @@ func _step_around_wall(direction: Vector3) -> void:
 		var along := tangent.dot(direction)
 		var side := signf(along) if absf(along) > 0.18 else _strafe_dir
 		_detour = tangent * side + normal * 0.18
-		_detour_t = 1.15
+		var col := get_slide_collision(i).get_collider()
+		var player_wall := col is BuildingPiece and ForestWorld.is_player_structure((col as BuildingPiece).structure_id) \
+			and (col as BuildingPiece).piece_id in [&"fence", &"palisade", &"wall", &"door", &"doorway"]
+		_detour_t = 2.4 if player_wall else 1.15
 		_path_t = 0.0  # replan after getting around it
 		return
 

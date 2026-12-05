@@ -22,16 +22,19 @@
   {
    "doubleSided": true,
    "name": "M_PalmBark",
-   "normalTexture": {
-    "index": 0
-   },
    "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     1,
+     1,
+     1,
+     0
+    ],
     "baseColorTexture": {
-     "index": 1
+     "index": 0,
+     "texCoord": -1
     },
-    "metallicRoughnessTexture": {
-     "index": 2
-    }
+    "metallicFactor": 0,
+    "roughnessFactor": 0.690034806728363
    }
   },
   {
@@ -39,36 +42,69 @@
    "doubleSided": true,
    "name": "M_PalmFoliage",
    "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     1,
+     1,
+     1,
+     0
+    ],
     "baseColorTexture": {
-     "index": 3
+     "index": 1,
+     "texCoord": -1
     },
     "metallicFactor": 0,
-    "roughnessFactor": 0.8500000238418579
+    "roughnessFactor": 0.690034806728363
    },
-   "alphaCutoff": 0.4
+   "alphaCutoff": 0.45
+  },
+  {
+   "alphaMode": "MASK",
+   "doubleSided": true,
+   "name": "M_PalmFoliageDark",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     1,
+     1,
+     1,
+     0
+    ],
+    "baseColorTexture": {
+     "index": 2,
+     "texCoord": -1
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.690034806728363
+   },
+   "alphaCutoff": 0.45
   }
  ],
  "meshes": [
   {
-   "name": "SM_Palm_01",
+   "name": "Cylinder.041",
    "primitives": [
     {
      "attributes": {
       "POSITION": 0,
-      "NORMAL": 1,
-      "TEXCOORD_0": 2
+      "NORMAL": 1
      },
-     "indices": 3,
+     "indices": 2,
      "material": 0
     },
     {
      "attributes": {
-      "POSITION": 4,
-      "NORMAL": 5,
-      "TEXCOORD_0": 6
+      "POSITION": 3,
+      "NORMAL": 4
      },
-     "indices": 7,
+     "indices": 5,
      "material": 1
+    },
+    {
+     "attributes": {
+      "POSITION": 6,
+      "NORMAL": 7
+     },
+     "indices": 8,
+     "material": 2
     }
    ]
   }
@@ -85,151 +121,164 @@
   {
    "sampler": 0,
    "source": 2
-  },
-  {
-   "sampler": 0,
-   "source": 3
   }
  ],
  "images": [
   {
-   "mimeType": "image/jpeg",
-   "name": "T_PineBark_nor_gl",
-   "uri": "textures/T_PineBark_nor_gl.jpg"
-  },
-  {
-   "mimeType": "image/jpeg",
-   "name": "T_PineBark_diff",
-   "uri": "textures/T_PineBark_diff.jpg"
-  },
-  {
-   "mimeType": "image/jpeg",
-   "name": "T_PineBark_arm",
-   "uri": "textures/T_PineBark_arm.jpg"
+   "mimeType": "image/png",
+   "name": "T_SM_Palm_01_Wood",
+   "uri": "textures/T_SM_Palm_01_Wood.png"
   },
   {
    "mimeType": "image/png",
-   "name": "T_PalmFrondCard_D",
-   "uri": "textures/T_PalmFrondCard_D.png"
+   "name": "T_SM_Palm_01_Green",
+   "uri": "textures/T_SM_Palm_01_Green.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_Palm_01_DarkGreen",
+   "uri": "textures/T_SM_Palm_01_DarkGreen.png"
   }
  ],
  "accessors": [
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 165,
+   "count": 176,
    "max": [
-    1.6431061029434204,
-    9.72205638885498,
-    0.35375186800956726
+    -0.05290064215660095,
+    11.2376708984375,
+    1.3037824630737305
    ],
    "min": [
-    -0.26998308300971985,
-    -0.003024064237251878,
-    -0.2567864954471588
+    -1.1537086963653564,
+    0,
+    -1.2072136402130127
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 165,
+   "count": 176,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
-   "componentType": 5126,
-   "count": 165,
-   "type": "VEC2"
+   "componentType": 5123,
+   "count": 276,
+   "type": "SCALAR"
   },
   {
    "bufferView": 3,
-   "componentType": 5123,
-   "count": 840,
-   "type": "SCALAR"
+   "componentType": 5126,
+   "count": 2320,
+   "max": [
+    4.50382137298584,
+    14,
+    4.084390640258789
+   ],
+   "min": [
+    -4.50382137298584,
+    9.070527076721191,
+    -4.084390640258789
+   ],
+   "type": "VEC3"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 204,
-   "max": [
-    5.335560321807861,
-    11.96623420715332,
-    3.9046249389648438
-   ],
-   "min": [
-    -2.178072214126587,
-    8.494356155395508,
-    -3.481639862060547
-   ],
+   "count": 2320,
    "type": "VEC3"
   },
   {
    "bufferView": 5,
-   "componentType": 5126,
-   "count": 204,
-   "type": "VEC3"
+   "componentType": 5123,
+   "count": 3420,
+   "type": "SCALAR"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 204,
-   "type": "VEC2"
+   "count": 1100,
+   "max": [
+    3.025526762008667,
+    12.401412010192871,
+    3.3434009552001953
+   ],
+   "min": [
+    -4.273531913757324,
+    7.707736492156982,
+    -2.2572686672210693
+   ],
+   "type": "VEC3"
   },
   {
    "bufferView": 7,
+   "componentType": 5126,
+   "count": 1100,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 8,
    "componentType": 5123,
-   "count": 408,
+   "count": 1620,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 1980,
+   "byteLength": 2112,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1980,
-   "byteOffset": 1980,
+   "byteLength": 2112,
+   "byteOffset": 2112,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1320,
-   "byteOffset": 3960,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 1680,
-   "byteOffset": 5280,
+   "byteLength": 552,
+   "byteOffset": 4224,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 2448,
-   "byteOffset": 6960,
+   "byteLength": 27840,
+   "byteOffset": 4776,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2448,
-   "byteOffset": 9408,
+   "byteLength": 27840,
+   "byteOffset": 32616,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1632,
-   "byteOffset": 11856,
+   "byteLength": 6840,
+   "byteOffset": 60456,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 13200,
+   "byteOffset": 67296,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 816,
-   "byteOffset": 13488,
+   "byteLength": 13200,
+   "byteOffset": 80496,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 3240,
+   "byteOffset": 93696,
    "target": 34963
   }
  ],
@@ -241,7 +290,7 @@
  ],
  "buffers": [
   {
-   "byteLength": 14304,
+   "byteLength": 96936,
    "uri": "SM_Palm_01.bin"
   }
  ]

@@ -1,6 +1,6 @@
 class_name MapScreen
 extends Control
-## Full-screen world map (Far Cry Primal style): the painted hide with fog of war, the player, your fires,
+## Full-screen world map: the ground seen from above, with fog of war, the player, your fires,
 ## the clans' camps once found, region names, and a waypoint you set with a click (shown in the HUD too).
 ## Mouse wheel zooms about the cursor, drag pans, left click sets / clears the waypoint, F centres on you.
 
@@ -234,6 +234,7 @@ func _draw_map() -> void:
 	_draw_key_places()
 	_draw_animal_grounds()
 	_draw_fires()
+	_draw_my_camp()
 	_draw_waypoint()
 	_draw_player()
 	_draw_compass()
@@ -346,6 +347,16 @@ func _draw_animal_grounds() -> void:
 			Minimap.mark(_view, p, col, "ground")
 			if _zoom > 3.6:
 				_ink(font, p + Vector2(0, 16), String(home.get("name", species)), 13, UITheme.BONE, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## The standing you woke in. There is no fire built for you; the mark is the place itself.
+func _draw_my_camp() -> void:
+	var c := ForestWorld.SPAWN
+	var p := _world_to_screen(c.x, c.y)
+	Minimap.mark(_view, p, UITheme.OCHRE, "camp")
+	if _zoom < 1.4:
+		return
+	_ink(UITheme.display_font(600, 1), p + Vector2(0, 18), Loc.t("MAP_MY_CAMP"), 15, UITheme.BONE_HI, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _draw_fires() -> void:

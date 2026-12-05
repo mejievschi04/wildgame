@@ -406,6 +406,9 @@ func load_state(arr: Array) -> void:
 		a.rotation.y = float(d.get("yaw", 0.0))
 		a.killed_by = StringName(str(d.get("killed_by", "")))
 		a.die(a.killed_by)
+		if bool(d.get("skinned", false)):
+			a.skinned = true
+			a._bare_hide()
 
 
 ## Respawn timers: {species: absolute in-game hour}.

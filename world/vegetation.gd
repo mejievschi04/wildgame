@@ -47,6 +47,7 @@ var world: ForestWorld
 var _rng := RandomNumberGenerator.new()
 var _grass_meshes: Array[Mesh] = []
 var _fern_meshes: Array[Mesh] = []
+var _broad_meshes: Array[Mesh] = []
 var _ground_prop_meshes: Array[Mesh] = []
 var _rock_meshes: Array[Mesh] = []
 var _outcrop_meshes: Dictionary = {}  # "big" / "medium" / "small" -> Array[Mesh]
@@ -78,6 +79,9 @@ func build(w: ForestWorld, forest_mask: Image) -> void:
 		_grass_meshes.append(AssetLib.mesh(path))
 	for path: String in AssetLib.PLANTS[&"fern"]:
 		_fern_meshes.append(AssetLib.mesh(path))
+	for path: String in AssetLib.PLANTS[&"broadleaf"]:
+		if ResourceLoader.exists(path):
+			_broad_meshes.append(AssetLib.mesh(path))
 	for path: String in AssetLib.PLANTS[&"shrub"]:
 		_ground_prop_meshes.append(AssetLib.mesh(path))
 	_stream_near(ForestWorld.SPAWN)
@@ -311,7 +315,10 @@ func _place_ground_cover(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 	if region == &"meyra":
 		n_fern = int(CHUNK * CHUNK * 0.08)
 	if chunk_j > 0.45:
-		n_fern = int(CHUNK * CHUNK * 0.14)
+		n_fern = int(CHUNK * CHUNK * 0.05)
+	var b_xf: Array = []
+	for i in _broad_meshes.size():
+		b_xf.append([])
 	for i in n_fern:
 		var x := origin.x + _rng.randf() * CHUNK
 		var z := origin.y + _rng.randf() * CHUNK
@@ -324,13 +331,18 @@ func _place_ground_cover(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 			continue
 		var xf := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(1.3, 2.4) * lerpf(1.0, 1.5, jg)),
 			world.ground_point(x, z) + Vector3(0, -0.05, 0))
-		f_xf[_rng.randi() % ferns.size()].append(xf)
+		if jg > 0.45 and not _broad_meshes.is_empty():
+			b_xf[_rng.randi() % _broad_meshes.size()].append(xf)
+		else:
+			f_xf[_rng.randi() % ferns.size()].append(xf)
 	var center := Vector3(origin.x + CHUNK * 0.5, 0, origin.y + CHUNK * 0.5)
 	# These resource placements precede grove generation and share its clearance data.
 	_build_steps.push_front(_place_wild_grass.bind(key, origin, mask, root, pile_positions))
 	_build_steps.push_front(_place_rocks.bind(key, origin, root, pile_positions))
 	for i in ferns.size():
 		_multimesh(ferns[i], f_xf[i], center, FERN_RANGE, root)
+	for i in _broad_meshes.size():
+		_multimesh(_broad_meshes[i], b_xf[i], center, FERN_RANGE, root)
 
 
 ## Rock on the slopes (as the Carpathian hills of Far Cry Primal, where no hillside is bare earth): mossy outcrops
@@ -942,6 +954,7 @@ func _place_forest_floor(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 		var ferns: Array[Mesh] = []
 		ferns.assign(_fern_meshes)
 		_floor_meshes[&"fern"] = ferns
+		_floor_meshes[&"broadleaf"] = _broad_meshes
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(hash(Vector3i(key.x, key.y, ForestWorld.SEED + 7717)))
 	var xfs: Dictionary = {}   # Mesh -> Array[Transform3D]
@@ -960,13 +973,11 @@ func _place_forest_floor(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 		var sc: float
 		var jg := ForestWorld.jungle_at(x, z)
 		if jg > 0.45:
-			# Broad leaves and ferns. The temperate floor (nettles, pine saplings, meadow flowers) does not belong here.
-			if roll < 0.62:
-				kind = &"fern"; sc = rng.randf_range(1.8, 2.9)
-			elif roll < 0.88:
-				kind = &"bush"; sc = rng.randf_range(1.5, 2.6)
+			# Scanned tropical herbs. The temperate floor (bushes, nettles, meadow flowers) does not belong here.
+			if roll < 0.82 and not _broad_meshes.is_empty():
+				kind = &"broadleaf"; sc = rng.randf_range(1.35, 2.5)
 			else:
-				kind = &"weed"; sc = rng.randf_range(5.0, 8.0)
+				kind = &"fern"; sc = rng.randf_range(1.4, 2.2)
 		elif roll < 0.38:
 			kind = &"bush"; sc = rng.randf_range(1.2, 2.2)          # waist- to head-high thickets
 		elif roll < 0.58:
@@ -981,7 +992,13 @@ func _place_forest_floor(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 		if list.is_empty():
 			continue
 		# a clump: flowers and weeds grow in patches, bushes and saplings alone
-		var count := rng.randi_range(4, 9) if kind in [&"flowers", &"weed", &"nettle"] else (rng.randi_range(2, 4) if kind in [&"bush", &"fern"] else 1)
+		var count := 1
+		if kind in [&"flowers", &"weed", &"nettle"]:
+			count = rng.randi_range(4, 9)
+		elif kind == &"broadleaf":
+			count = rng.randi_range(1, 2)
+		elif kind in [&"bush", &"fern"]:
+			count = rng.randi_range(2, 4)
 		var mesh: Mesh = list[rng.randi() % list.size()]
 		for c in count:
 			var spread := 2.2 if kind == &"bush" else 1.6

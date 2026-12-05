@@ -19,6 +19,8 @@
 	"palisade":    {"cost": {"wood": 4, "fiber": 2}, "snap": "ground", "health": 350, "class": "fence", "footprint": [2.0, 2.6, 0.32], "icon": "#5a3f26"},
 	"storage":     {"cost": {"stick": 6, "fiber": 6}, "snap": "ground_or_floor", "health": 80, "class": "furniture", "slots": 12, "footprint": [1.0, 0.7, 0.7], "icon": "#a58658"},
 	"drying_rack": {"cost": {"stick": 6, "fiber": 3}, "snap": "ground_or_floor", "health": 80, "class": "furniture", "footprint": [1.6, 1.6, 0.7], "icon": "#8b7350"},
+	"smoker":      {"cost": {"stone": 6, "stick": 4, "wood": 2}, "snap": "ground_or_floor", "health": 90, "class": "furniture", "footprint": [1.6, 1.4, 1.2], "icon": "#6a4030"},
+	"lookout":     {"cost": {"wood": 14, "stick": 8, "fiber": 6}, "snap": "ground", "health": 260, "class": "shelter", "shelter": 2.0, "footprint": [3.2, 7.0, 3.2], "icon": "#5c4030"},
 	"garden_bed":  {"cost": {"stick": 4, "stone": 2}, "tool": "tool_hoe", "snap": "ground", "health": 60, "class": "farm", "footprint": [2.0, 0.35, 1.2], "icon": "#5a4a30"},
 	"hut":         {"cost": {"wood": 8, "stick": 12, "fiber": 10}, "snap": "ground", "health": 220, "class": "shelter", "shelter": 8.0, "footprint": [5.4, 3.4, 5.4], "icon": "#6e5030"},
 	"house":       {"cost": {"wood": 16, "stick": 10, "fiber": 12, "stone": 4}, "snap": "ground", "health": 320, "class": "shelter", "shelter": 11.0, "footprint": [5.0, 5.2, 6.4], "icon": "#7a5a38"},

@@ -59,6 +59,12 @@ var _caption: Label
 var _build_title: Label
 var _build_info: Label
 var _build_keys: Label
+var _days_plate: PanelContainer
+var _day_title: Label
+var _day_rows: Array[Label] = []
+var _days_t := 0.0
+const _DAY_STEPS := ["gather", "knife", "fire", "skin", "shelter"]
+const _WEEK_STEPS := ["cure", "fish", "plant", "sleep", "return"]
 
 
 func _ready() -> void:
@@ -73,6 +79,7 @@ func _ready() -> void:
 	_build_hotbar()
 	_build_toasts()
 	_build_build_hint()
+	_build_days()
 	_caption = UITheme.label("", "SmallLabel")
 	_caption.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_caption.offset_top = -250
@@ -538,6 +545,75 @@ func _process(delta: float) -> void:
 	PerfMonitor.add_usec(&"hud", int(Time.get_ticks_usec() - t0))
 
 
+func _build_days() -> void:
+	_days_plate = PanelContainer.new()
+	_days_plate.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_days_plate.position = Vector2(22, 16)
+	_days_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_days_plate.add_theme_stylebox_override("panel", UITheme.flat(Color(UITheme.INK, 0.72), UITheme.GOLD, 1, 3, 12))
+	add_child(_days_plate)
+	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 1)
+	_days_plate.add_child(box)
+	_day_title = UITheme.caption(Loc.t("DAY_HEADER"), 15, UITheme.GOLD, 600)
+	_day_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(_day_title)
+	for i in _DAY_STEPS.size():
+		var row := UITheme.caption("", 14, UITheme.BONE)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(row)
+		_day_rows.append(row)
+
+
+func _player_built(id: String) -> bool:
+	return id.begins_with("s_")
+
+
+func _update_days() -> void:
+	if _days_plate == null or player == null or player.world == null:
+		return
+	var w := player.world
+	var inv: Inventory = player.inventory
+	if not w.days_done.has("gather") and inv.count_of(&"stick") >= 6 and inv.count_of(&"fiber") >= 4 and inv.count_of(&"stone") >= 2:
+		w.mark_day("gather")
+	if not w.days_done.has("knife") and inv.has_tag(&"tool_knife"):
+		w.mark_day("knife")
+	# Clan fires burn on their own. Only a fire the player laid counts.
+	if not w.days_done.has("fire"):
+		for f: Campfire in get_tree().get_nodes_in_group("campfire"):
+			if f.is_lit() and not f.eternal and _player_built(f.structure_id):
+				w.mark_day("fire")
+				break
+	if not w.days_done.has("shelter"):
+		for n: Node in get_tree().get_nodes_in_group("structure"):
+			if str(n.get("structure_type")) == "bed" and _player_built(str(n.get("structure_id"))):
+				w.mark_day("shelter")
+				break
+		if not w.days_done.has("shelter"):
+			for p: BuildingPiece in get_tree().get_nodes_in_group("building"):
+				if p.built and _player_built(p.structure_id) and p.piece_id in [&"hut", &"house", &"longhouse", &"canopy", &"lookout"]:
+					w.mark_day("shelter")
+					break
+	var opening := not w.first_days_done()
+	if not opening:
+		w.note_return(player.global_position)
+	var steps: Array = _DAY_STEPS if opening else _WEEK_STEPS
+	var prefix := "DAY_" if opening else "WEEK_"
+	_day_title.text = Loc.t("DAY_HEADER" if opening else "WEEK_HEADER")
+	var left: PackedStringArray = []
+	for id: String in steps:
+		if not w.days_done.has(id):
+			left.append(id)
+	_days_plate.visible = not left.is_empty() and not suppressed
+	for i in _day_rows.size():
+		if i < left.size():
+			_day_rows[i].text = "·  " + Loc.t("%s%s" % [prefix, left[i].to_upper()])
+			_day_rows[i].visible = true
+		else:
+			_day_rows[i].visible = false
+
+
 func _process_work(_delta: float) -> void:
 	if player == null:
 		return
@@ -550,6 +626,10 @@ func _process_work(_delta: float) -> void:
 	_update_prompt()
 	_update_build_hint()
 	_update_equipped()
+	_days_t -= _delta
+	if _days_t <= 0.0:
+		_days_t = 0.45
+		_update_days()
 	var aw := {}
 	if player.world and player.world.wildlife:
 		aw = player.world.wildlife.max_awareness()

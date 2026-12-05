@@ -47,9 +47,10 @@ static func build(id: StringName, tier: int = 0, seed: int = 0) -> Node3D:
 		&"garden_bed": stages = _garden_bed(m, rng)
 		&"snare": stages = _snare(m)
 		&"spike_trap": stages = _spike_trap(m, rng)
-		&"hut", &"house", &"longhouse", &"canopy":
+		&"hut", &"house", &"longhouse", &"canopy", &"lookout":
 			_dwelling_model(root, id)
 			return root
+		&"smoker": stages = _smoker(m, rng)
 		&"drying_rack":
 			stages = _drying_rack(m, rng)
 			var dry := Node3D.new()
@@ -408,11 +409,12 @@ static func _dwelling_model(root: Node3D, id: StringName) -> void:
 		"house": kind = "House"
 		"longhouse": kind = "Hall"
 		"canopy": kind = "Canopy"
+		"lookout": kind = "Tower"
 	var stage := Node3D.new()
 	stage.name = "Stage0"
 	root.add_child(stage)
 	stage.add_child(AssetLib.instance("res://assets/models/buildings/SM_Bld_Player_%s.gltf" % kind))
-	if kind != "Canopy":
+	if kind != "Canopy" and kind != "Tower":
 		BuildingInterior.add(stage, "Player_" + kind)
 	root.set_meta("stages", 1)
 
@@ -485,6 +487,17 @@ static func _garden_bed(m: Acc, rng: RandomNumberGenerator) -> int:
 	m.box(1, soil, Transform3D(Basis(), Vector3(0, 0.1, 0)), Vector3(hw * 2 - 0.04, 0.2, hd * 2 - 0.04))
 	for z in [-0.3, 0.3]:
 		m.pole(1, soil, Vector3(-hw + 0.06, 0.19, z + rng.randf_range(-0.01, 0.01)), Vector3(hw - 0.06, 0.19, z), 0.09, 0.09, 8)
+	return 2
+
+
+static func _smoker(m: Acc, rng: RandomNumberGenerator) -> int:
+	for i in 8:
+		var a := TAU * i / 8.0
+		m.box(0, m_stone(), Transform3D(Basis(Vector3.UP, a), Vector3(cos(a) * 0.55, 0.16, sin(a) * 0.55)),
+			Vector3(0.28, 0.32, 0.22))
+	m.pole(1, m_stake(), Vector3(-0.42, 0.28, 0), Vector3(-0.42, 1.15, 0), 0.035, 0.028, 5)
+	m.pole(1, m_stake(), Vector3(0.42, 0.28, 0), Vector3(0.42, 1.15, 0), 0.035, 0.028, 5)
+	m.pole(1, m_log(), Vector3(-0.55, 1.08, 0), Vector3(0.55, 1.08 + rng.randf_range(-0.02, 0.02), 0), 0.04, 0.032, 6)
 	return 2
 
 
