@@ -125,6 +125,16 @@ var tally := {"strikes": 0, "landed": 0, "dodged": 0, "grips": 0}
 var fight: Dictionary = {}
 var _faceoff_t := 0.0  # >0: squaring up to a rival before the rush
 var _limp_t := 0.0     # >0: bitten in the legs, it limps
+## Hunting wounds (blows and missiles from people): every wound bleeds, a spear left in the body keeps it open
+## and drags at the stride, so a speared deer slows, stumbles and goes down at the end of its blood trail.
+var _bleed_rate := 0.0  # health lost per second
+var _bled_by: Node3D    # who opened the wounds (credited with a kill by bleeding)
+var stuck := 0          # spears and arrows lodged in the body (ThrownSpear._stick)
+var spears_in := 0      # of them, spears
+const PREY_SPEARS_TO_KILL := 2   # one spear in a deer slows it right down, the second brings it down
+const BLEED_PER_DAMAGE := 0.012  # a 30-point wound bleeds ~0.36/s
+const BLEED_CLOT := 150.0        # seconds for an open wound (nothing in it) to fall to a third
+const WOUND_STAGGER := 0.22      # a blow taking this share of its health knocks it off its stride
 var _pinned_t := 0.0   # >0: borne to the ground by a pounce or a slam
 var _air := 0.0        # metres off the ground (tossed by horns or a trunk)
 var _air_v := 0.0
@@ -386,6 +396,10 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 		return
 	var skels := _model.find_children("*", "Skeleton3D", true, false) if _model else []
 	var bone := BodyRegions.bone_at(skels[0], hit_pos) if hit_pos != Vector3.INF and not skels.is_empty() else ""
+	if source and source.is_in_group("player"):
+		var book := SkillBook.of(source)
+		if book:
+			amount = book.animal_damage(amount)
 	var region: StringName = BodyRegions.region_of_bone(bone) if bone != "" else &"torso"
 	var mult := 2.2 if region == &"head" else (0.75 if region != &"torso" else 1.0)
 	# beast on beast: worn down blow by blow (the cap holds even on the head), no one-bite kill through the skull
@@ -404,7 +418,20 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 		_cur_anim = ""
 	if not duel and BodyRegions.is_skull(bone) and amount >= float(def.get("skull", 30.0)):
 		health = 0.0  # through the skull: a deer drops to an arrow, a mammoth's skull turns it
+	elif is_prey() and spears_in == 0 and _weapon != null and _weapon.has_tag(&"spear"):
+		health = maxf(health, max_health * 0.25)  # the first spear in the body slows it; the second brings it down
 	mind.hurt(global_position, source != null and source.is_in_group("player"), _uptime)
+	if not duel and health > 0.0 and source and (source.is_in_group("player") or source is HumanNPC):
+		_bleed_rate += amount * mult * BLEED_PER_DAMAGE
+		_bled_by = source
+		if region in [&"leg_l", &"leg_r", &"arm_l", &"arm_r"]:
+			_limp_t = maxf(_limp_t, 45.0)  # a spear in the leg: it can't use it properly for a long while
+		if amount * mult >= max_health * WOUND_STAGGER and grip.on == null:
+			# the blow lands: it buckles and is carried a step by it before it can run on
+			var shove := (global_position - source.global_position)
+			shove.y = 0.0
+			_push_v = (_push_v + shove.normalized() * 2.5).limit_length(HitPhysics.MAX_PUSH)
+			_stagger_t = maxf(_stagger_t, 0.55)
 	var at := hit_pos if hit_pos != Vector3.INF else global_position + Vector3.UP * float(def.get("height", 1.0)) * 0.6
 	var away := Vector3.UP
 	if source:
@@ -438,6 +465,8 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 		if source is Animal and amount * mult > max_health * 0.15:
 			_regroup_t = rng.randf_range(1.5, 3.0)  # a hard bite: it falls back and circles wide before going in again
 	if health <= 0.0:
+		if source and source.is_in_group("player"):
+			SkillBook.note(source, &"kill_danger" if str(def.get("diet", "prey")) != "prey" else &"kill")
 		die(&"player" if source and source.is_in_group("player") else &"other")
 		return
 	voice(&"hurt", 1.5)
@@ -459,15 +488,17 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 	elif is_defensive():
 		if health < max_health * brain.flee_line():
 			calm_until = _uptime + 120.0
+			_alarm_herd(source, true)
 			_set_state(State.FLEE)
 		elif source and (source.is_in_group("player") or source is HumanNPC or source is Animal):
 			awareness = 1.0
 			calm_until = 0.0
+			_alarm_herd(source, true)  # the struck one turns on you; the rest of the herd stampedes off
 			if state not in [State.CHASE, State.ATTACK]:
 				_set_state(State.CHASE)
 			_faceoff_t = 0.0
 	else:
-		_alarm_herd(source)
+		_alarm_herd(source, true)
 		_set_state(State.FLEE)
 	combat.counter(source)
 
@@ -499,9 +530,45 @@ func hit_impulse(j: float, dir: Vector3) -> void:
 			_attack_cd = maxf(_attack_cd, 0.8)
 
 
-## Its wounds on its running: below half its health it cannot run as it could (down to 70 % near death).
+## Its wounds on its running: every wound costs it pace (down to 45 % near death), and each spear or arrow still in
+## the body drags at it (a deer with two spears in it runs at about half speed).
 func wound_factor() -> float:
-	return lerpf(0.7, 1.0, clampf(health / maxf(max_health * 0.5, 1.0), 0.0, 1.0))
+	var hp := lerpf(0.45, 1.0, clampf(health / maxf(max_health, 1.0), 0.0, 1.0))
+	return hp * pow(0.55, mini(spears_in, 3)) * pow(0.85, mini(stuck - spears_in, 4))
+
+
+## A spear or an arrow has lodged in it (ThrownSpear._stick). Prey takes two spears: the second one kills.
+func lodge(spear: bool, by: Node3D) -> void:
+	if is_dead():
+		return
+	stuck += 1
+	if not spear:
+		return
+	spears_in += 1
+	if is_prey() and spears_in >= PREY_SPEARS_TO_KILL:
+		health = 0.0
+		var by_player := is_instance_valid(by) and by.is_in_group("player")
+		if by_player:
+			SkillBook.note(by, &"kill")
+		die(&"player" if by_player else &"other")
+
+
+## Open wounds drain it; with nothing left in them they slowly close. Bleeding out counts as the hunter's kill.
+func _bleed(delta: float) -> void:
+	if _bleed_rate <= 0.0:
+		return
+	health -= _bleed_rate * delta
+	_bleed_t = maxf(_bleed_t, 30.0)  # the trail goes on while it bleeds
+	if stuck == 0:
+		_bleed_rate *= exp(-delta / BLEED_CLOT)
+		if _bleed_rate < 0.02:
+			_bleed_rate = 0.0
+	if health <= 0.0:
+		health = 0.0
+		var by_player := is_instance_valid(_bled_by) and _bled_by.is_in_group("player")
+		if by_player:
+			SkillBook.note(_bled_by, &"kill_danger" if str(def.get("diet", "prey")) != "prey" else &"kill")
+		die(&"player" if by_player else &"other")
 
 
 ## A bone's live position (world), INF when the rig has no such bone.
@@ -696,6 +763,9 @@ func _drive_posture() -> void:
 	_posture.snarl = 1.0 if squared and state != State.ATTACK and is_predator() else 0.0
 	# winded, or getting its breath back standing: it pants
 	_posture.pant = 1.0 if stamina.winded() or (stamina.fraction() < 0.55 and absf(_speed) < float(def.walk) * 1.2) else 0.0
+	_posture.gait = clampf(absf(_speed) / maxf(float(def.run), 0.1), 0.0, 1.0)
+	# at rest a wolf breathes every ~2 s, a mammoth every ~6 s
+	_posture.breath_period = 2.2 * pow(HitPhysics.species_mass(species) / 40.0, 0.2)
 	# the head stays on its foe while the body goes round it (or backs off)
 	var watching := squared or state in [State.ALERT, State.SUSPICIOUS, State.INVESTIGATE]
 	var seen := threat.global_position if threat and is_instance_valid(threat) else last_known
@@ -746,9 +816,20 @@ func die(cause: StringName) -> void:
 		_posture.watch = Vector3.INF
 		_posture.active = false
 	if _ragdoll == null:
-		falls.end_hold()
-		falls._lock_fall_pose()
-		_play("death", false)   # (killed while limp, the ragdoll carries on: see _physics_work)
+		# The death clip used to play over a locked standing pose, so the body tipped over at hip height and hung there.
+		# A jointed rig goes limp and falls; a rig without joints still plays its clip.
+		var carry := Vector3(_push_v.x, _air_v, _push_v.z)
+		_air = 0.0
+		_air_v = 0.0
+		if _model:
+			_model.position = Vector3.ZERO
+			_model.basis = Basis.from_scale(_model.basis.get_scale())
+		falls._unlock_fall_pose()
+		if falls.ragdoll_fall(carry, 0.9, 0.5):
+			collision_layer = 4
+		else:
+			falls._lock_fall_pose()
+			_play("death", false)
 	voice(&"death", 10.0)
 	if world:
 		Gore.decal(world, global_position, 0.9)
@@ -766,10 +847,9 @@ func get_interactions(player: Node) -> Array:
 	if not is_dead() or butchered:
 		return []
 	var ok: bool = player.inventory.has_tag(&"tool_knife")
-	# The hide comes off first and the body stays. Meat is a second cut, as in a skinning kneel.
-	var key := "ACT_TAKE_MEAT" if skinned else "ACT_SKIN"
-	return [{"action": &"interact", "text": Loc.t(key) if ok else Loc.t("NEED_TOOL_KNIFE"),
-		"hold": 2.4 if skinned else 3.2, "enabled": ok}]
+	# One kneel with the knife: hide, meat, bones and sinew all at once, and the carcass is gone.
+	return [{"action": &"interact", "text": Loc.t("ACT_BUTCHER") if ok else Loc.t("NEED_TOOL_KNIFE"),
+		"hold": 2.0, "enabled": ok}]
 
 
 func perform_interaction(player: Node, _action: StringName) -> void:
@@ -779,23 +859,32 @@ func perform_interaction(player: Node, _action: StringName) -> void:
 	var share := 0.5 if ItemDB.animals.has(killed_by) else 1.0  # a predator already ate part of it
 	if not skinned:
 		var hides := maxi(1, int(round(int(loot.get("hide", 1)) * share)))
+		var book := SkillBook.of(player)
+		if book:
+			hides += book.hide_extra()
 		player.give_item(&"hide", hides)
+		SkillBook.note(player, &"skin")
 		skinned = true
 		_bare_hide()
-		Sfx.play(&"rustle", global_position)
 		if species == &"deer" and world:
 			world.add_journal("JOURNAL_HUNT")
 		if world:
 			world.mark_day("skin")
-		return
 	for id: String in loot.keys():
 		if id == "hide":
 			continue
 		var n := maxi(1, int(round(int(loot[id]) * share)))
+		var book := SkillBook.of(player)
+		if book and id == "meat_raw":
+			n += book.meat_extra()
 		player.give_item(StringName(id), n)
+	# Tendons are recovered during butchering, alongside the animal's bones.
+	if int(loot.get("bone", 0)) > 0:
+		player.give_item(&"sinew", maxi(1, int(round(int(loot["bone"]) * share * 0.5))))
 	butchered = true
+	SkillBook.note(player, &"butcher")
 	Sfx.play(&"rustle", global_position)
-	queue_free()
+	queue_free()  # all taken: nothing is left lying there
 
 
 ## The pelt is gone: the body reads as meat and muscle, and it stays where it fell.
@@ -846,6 +935,10 @@ func _set_state(s: State) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if PerfMonitor.is_off(&"animals"):
+		if visible:
+			set_live(false)
+		return
 	var t0 := Time.get_ticks_usec()
 	_physics_work(delta)
 	PerfMonitor.add_usec(&"animals", int(Time.get_ticks_usec() - t0))
@@ -871,6 +964,8 @@ func _physics_work(delta: float) -> void:
 				_stagger_t = maxf(_stagger_t, 0.35)
 				_pinned_t = maxf(_pinned_t, 0.35)
 	_pinned_t = maxf(_pinned_t - delta, 0.0)
+	if not is_dead():
+		_bleed(delta)
 	if is_dead():
 		if _ragdoll:
 			# killed while limp: the body falls on as it will and, once still, keeps the pose it lies in; the carcass
@@ -889,7 +984,9 @@ func _physics_work(delta: float) -> void:
 		# a carcass keeps the momentum of the killing blow, slides off steep ground and lies along the slope
 		if world:
 			var n := locomotion.sampled_normal()
-			_push_v = HitPhysics.corpse_slide(_push_v, n, delta) if is_on_floor() else _push_v
+			# always on the ground (snap_ground holds it there, so is_on_floor() never reports it): it slides to a stop
+			# or down a steep slope, never on and on with the last shove
+			_push_v = HitPhysics.corpse_slide(_push_v, n, delta)
 			HitPhysics.align_to_ground(_model, self, n, 1.0, delta)
 		velocity.x = _push_v.x
 		velocity.z = _push_v.z
@@ -1165,7 +1262,9 @@ func _scent_point(src: Node3D) -> Vector3:
 
 
 ## The whole herd bolts the same way: away from the threat, as seen from the herd's centre.
-func _alarm_herd(source: Node3D) -> void:
+## `wounded`: one of them was struck (blood, a scream): every mate in earshot runs, not only the ones beside
+## the hunter. A mere sighting still only makes the far ones look up.
+func _alarm_herd(source: Node3D, wounded := false) -> void:
 	var members := _herd_members()
 	if not members.has(self):
 		members.append(self)
@@ -1188,7 +1287,7 @@ func _alarm_herd(source: Node3D) -> void:
 		if not near_herd:
 			continue
 		a.threat = source
-		if panic or (source and a.global_position.distance_to(source.global_position) < 12.0):
+		if panic or wounded or (source and a.global_position.distance_to(source.global_position) < 12.0):
 			a.awareness = 1.0
 			a._set_state(State.FLEE)
 		elif a.state in [State.IDLE, State.GRAZE, State.WANDER, State.REST, State.DRINK]:

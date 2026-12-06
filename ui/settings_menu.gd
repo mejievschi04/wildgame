@@ -139,14 +139,28 @@ func _options(section: String, key: String, labels: Array, values: Array) -> Opt
 
 func _video_tab() -> Control:
 	var p := _page()
-	_row(p, "SET_QUALITY", _options("video", "quality", ["QUALITY_LOW", "QUALITY_MEDIUM", "QUALITY_HIGH"], [0, 1, 2]))
+	_row(p, "SET_QUALITY", _options("video", "quality", ["QUALITY_LOW", "QUALITY_MEDIUM", "QUALITY_HIGH", "QUALITY_ULTRA"], [0, 1, 2, 3]))
+	# each feature on its own; "as preset" follows the preset above
+	var lv := ["QUALITY_PRESET", "QUALITY_LOW", "QUALITY_MEDIUM", "QUALITY_HIGH", "QUALITY_ULTRA"]
+	var lvv := [-1, 0, 1, 2, 3]
+	_row(p, "SET_SHADOW_Q", _options("video", "shadow_q", lv, lvv))
+	_row(p, "SET_VIEW_DIST", _options("video", "view_dist", lv, lvv))
+	_row(p, "SET_VEG_Q", _options("video", "veg_q", lv, lvv))
+	_row(p, "SET_TEX_Q", _options("video", "tex_q", lv, lvv))
+	_row(p, "SET_GI", _options("video", "gi", ["QUALITY_PRESET", "GI_OFF", "GI_SSAO", "GI_SSIL", "GI_SDFGI"], lvv))
+	_row(p, "SET_VOLFOG", _options("video", "volfog", ["QUALITY_PRESET", "OPT_OFF", "OPT_ON"], [-1, 0, 1]))
+	_row(p, "SET_SSR", _options("video", "ssr", ["QUALITY_PRESET", "OPT_OFF", "OPT_ON"], [-1, 0, 1]))
+	_row(p, "SET_PARTICLES", _options("video", "particles", lv, lvv))
+	_row(p, "SET_DOF", _check("video", "dof"))
+	_row(p, "SET_GRAIN", _check("video", "grain"))
 	_row(p, "SET_WATER", _options("video", "water", ["WATER_LOW", "WATER_MEDIUM", "WATER_HIGH", "WATER_ULTRA"], [0, 1, 2, 3]))
 	_row(p, "SET_AA", _options("video", "aa", ["AA_OFF", "AA_FXAA", "AA_SMAA", "AA_TAA", "AA_MSAA"], [0, 1, 2, 3, 4]))
-	_row(p, "SET_UPSCALER", _options("video", "upscaler", ["UPSCALE_BILINEAR", "UPSCALE_FSR2", "UPSCALE_METALFX"], [0, 1, 2]))
+	_row(p, "SET_UPSCALER", _options("video", "upscaler", ["UPSCALE_BILINEAR", "UPSCALE_FSR1", "UPSCALE_FSR2", "UPSCALE_METALFX"], [0, 3, 1, 2]))
 	_row(p, "SET_FULLSCREEN", _check("video", "fullscreen"))
 	_row(p, "SET_VSYNC", _check("video", "vsync"))
 	_row(p, "SET_FOV", _slider("video", "fov", 60, 110, 1, "%.0f°"))
 	_row(p, "SET_RENDER_SCALE", _slider("video", "render_scale", 0.5, 1.0, 0.05, "%.2f"))
+	_row(p, "SET_DYN_RES", _check("video", "dyn_res"))
 	_row(p, "SET_SHADOWS", _check("video", "shadows"))
 	_row(p, "SET_MAX_FPS", _options("video", "max_fps", ["FPS_UNLIMITED", "FPS_30", "FPS_60", "FPS_120"], [0, 30, 60, 120]))
 	return p

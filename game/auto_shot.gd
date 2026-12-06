@@ -26,6 +26,23 @@ static func _env(key: String) -> String:
 	return OS.get_environment("SHOT" + "_" + key.to_upper())
 
 
+## True when this run was started for screenshots or a benchmark tour (it must leave the player's saves alone).
+static func active() -> bool:
+	for a: String in OS.get_cmdline_user_args():
+		if a.begins_with("--autoshot="):
+			return true
+	return false
+
+
+## DEV: --shot-save=/abs/copy.json starts the session from that save (a copy: AutoShot never writes it).
+static func requested_save() -> Dictionary:
+	for a: String in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-save="):
+			var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(a.substr(12)))
+			return parsed if parsed is Dictionary else {}
+	return {}
+
+
 static func attach_if_requested(parent: Node) -> void:
 	var args := {}
 	for a: String in OS.get_cmdline_user_args():
@@ -865,8 +882,303 @@ func _apply_bench() -> void:
 						(n as Node3D).visible = false
 
 
+## SHOT_TOUR="name:x,z,yaw,hour;name2:..." (x="save" keeps the loaded position): one launch, many views. At each stop
+## the region streams in for SETTLE frames, then frame time is sampled; a png and one TOUR line per stop.
+const TOUR_SETTLE := 300
+const TOUR_SAMPLE := 150
+var _tour: Array = []
+var _tour_i := -1
+var _tour_n := 0
+var _tour_dt: Array[float] = []
+var _tour_gpu: Array[float] = []
+var _tour_cpu: Array[float] = []
+var _tour_home := Vector3.ZERO
+var _tour_home_yaw := 0.0
+var _tour_settle := TOUR_SETTLE
+var _tour_weather := ""  # a stop's own weather (|rain, |storm, |cloudy, |fog), else SHOT_WEATHER
+var _tour_restore: Array[Callable] = []
+## "walk,x0,z0,x1,z1[,hour]": after settling at (x0,z0), the player is carried to (x1,z1) at WALK_SPEED (a run),
+## facing the way, while every frame is sampled: what streaming costs when the world loads ahead of you.
+const WALK_SPEED := 7.0
+var _tour_walk: Array = []   # [from: Vector2, to: Vector2] for a walking stop, else empty
+var _tour_walked := 0.0
+
+
+## Hides one kind of thing (or switches one effect off) for a stop, and remembers how to put it back. Measures what
+## each costs at the same view: meadow, veg, rn, trees, far, terrain, water, shadows, ssao, volfog, glow, fog, npcs, animals.
+func _tour_off(what: String) -> void:
+	var session := get_parent() as GameSession
+	var hide := func(nodes: Array) -> void:
+		for n in nodes:
+			if n is Node3D and (n as Node3D).visible:
+				(n as Node3D).visible = false
+				_tour_restore.append(func() -> void:
+					if is_instance_valid(n):
+						(n as Node3D).visible = true)
+	var env: Environment = session.world.day_night.environment
+	match what:
+		"rain", "storm", "cloudy", "fog":
+			_tour_weather = what
+			_tour_restore.append(func() -> void:
+				_tour_weather = ""
+				session.world.weather.ground_wet = 0.0)
+		"meadow": hide.call(session.find_children("MeadowGrass", "", true, false))
+		"veg": hide.call(session.find_children("Vegetation", "", true, false))
+		"rn": hide.call(get_tree().get_nodes_in_group("resource_node").filter(func(n: Node) -> bool: return not n is TreeNode))
+		"trees": hide.call(get_tree().get_nodes_in_group("resource_node").filter(func(n: Node) -> bool: return n is TreeNode))
+		"far": hide.call(session.find_children("FarForest", "", true, false))
+		"tnear", "tlod", "tshadow":  # one layer of every tree: detailed crowns / LOD crowns / shadow casters
+			var field: String = {"tnear": "_tree", "tlod": "_tree_lod", "tshadow": "_tree_shadow"}[what]
+			hide.call(get_tree().get_nodes_in_group("resource_node").filter(func(n: Node) -> bool: return n is TreeNode) 				.map(func(n: Node) -> Variant: return n.get(field)).filter(func(n: Variant) -> bool: return n is Node3D))
+		"terrain": hide.call(session.find_children("*", "", true, false).filter(func(n: Node) -> bool: return n is TerrainLod))
+		"npcs": hide.call(get_tree().get_nodes_in_group("npc"))
+		"structures": hide.call(get_tree().get_nodes_in_group("structure"))
+		"fsr2":  # the temporal upscaler instead of the default (FSR 1.0 + TAA)
+			var vp3 := get_viewport()
+			var olds3 := [vp3.scaling_3d_mode, vp3.use_taa]
+			vp3.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
+			vp3.use_taa = false
+			_tour_restore.append(func() -> void:
+				vp3.scaling_3d_mode = olds3[0]
+				vp3.use_taa = olds3[1])
+		"smaa":  # SMAA instead of TAA (no motion vectors)
+			var vp4 := get_viewport()
+			var olds4 := [vp4.use_taa, vp4.screen_space_aa]
+			vp4.use_taa = false
+			vp4.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
+			_tour_restore.append(func() -> void:
+				vp4.use_taa = olds4[0]
+				vp4.screen_space_aa = olds4[1])
+		"high", "ultra", "low":  # another preset for this stop (not persisted: the player's settings file is untouched)
+			var old_q: Variant = Settings.get_value("video", "quality")
+			Settings.set_value("video", "quality", {"low": 0, "high": 2, "ultra": 3}[what], false)
+			_tour_restore.append(func() -> void: Settings.set_value("video", "quality", old_q, false))
+		"dynres":  # what the player gets: dynamic resolution on
+			var dr := DynamicResolution.new()
+			session.add_child(dr)
+			_tour_restore.append(func() -> void:
+				dr.queue_free())
+		"nofsr":  # plain bilinear upscale instead of FSR2: what the upscaler itself costs
+			var vp2 := get_viewport()
+			var old_m := vp2.scaling_3d_mode
+			vp2.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+			_tour_restore.append(func() -> void: vp2.scaling_3d_mode = old_m)
+		"half":  # half the pixels: shows how much of the frame is fill-rate
+			var vp := get_viewport()
+			var old_s := vp.scaling_3d_scale
+			vp.scaling_3d_scale = old_s * 0.7071
+			_tour_restore.append(func() -> void: vp.scaling_3d_scale = old_s)
+		"sky":  # a flat colour background, ambient from a colour: the sky shader and its radiance out of the frame
+			var old_bg := env.background_mode
+			var old_amb := env.ambient_light_source
+			var old_ref := env.reflected_light_source
+			env.background_mode = Environment.BG_COLOR
+			env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+			env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+			_tour_restore.append(func() -> void:
+				env.background_mode = old_bg
+				env.ambient_light_source = old_amb
+				env.reflected_light_source = old_ref)
+		"post":
+			var olds := [env.glow_enabled, env.fog_enabled, env.ssao_enabled, env.adjustment_enabled]
+			env.glow_enabled = false
+			env.fog_enabled = false
+			env.ssao_enabled = false
+			env.adjustment_enabled = false
+			_tour_restore.append(func() -> void:
+				env.glow_enabled = olds[0]
+				env.fog_enabled = olds[1]
+				env.ssao_enabled = olds[2]
+				env.adjustment_enabled = olds[3])
+		"pickups": hide.call(get_tree().get_nodes_in_group("pickup"))
+		"fires": hide.call(session.find_children("*", "", true, false).filter(func(n: Node) -> bool: return n is FireFX))
+		"lights":
+			for l: Light3D in session.find_children("*", "Light3D", true, false):
+				if l is DirectionalLight3D or not l.visible:
+					continue
+				l.visible = false
+				_tour_restore.append(func() -> void:
+					if is_instance_valid(l):
+						l.visible = true)
+		"animals": hide.call(get_tree().get_nodes_in_group("animal"))
+		"shadows":
+			var sun := session.world.day_night.sun
+			sun.shadow_enabled = false
+			_tour_restore.append(func() -> void: sun.shadow_enabled = true)
+		_:
+			var prop: String = {"ssao": "ssao_enabled", "volfog": "volumetric_fog_enabled", "glow": "glow_enabled",
+				"fog": "fog_enabled", "ssil": "ssil_enabled", "sdfgi": "sdfgi_enabled", "ssr": "ssr_enabled"}.get(what, "")
+			if prop != "":
+				var old: Variant = env.get(prop)
+				env.set(prop, what in ["ssil", "sdfgi", "ssr"])  # these three are measured by switching them on
+				_tour_restore.append(func() -> void: env.set(prop, old))
+
+
+func _tour_step(delta: float) -> void:
+	var session := get_parent() as GameSession
+	if _tour_i < 0:
+		for stop: String in _env("tour").split(";", false):
+			var nv := stop.split(":")
+			var where_off := nv[1].split("|")
+			_tour.append([nv[0], where_off[0].split(","), where_off[1].split("+", false) if where_off.size() > 1 else PackedStringArray()])
+		_tour_home = session.player.global_position
+		_tour_home_yaw = session.player.rotation.y
+		if _env("weather") != "":
+			session.world.weather.set_state(StringName(_env("weather")), true)
+		_tour_i = 0
+		_tour_go(session)
+		return
+	_tour_n += 1
+	# the camera must not die mid-tour (a loaded save may be bleeding, the wildlife may bite)
+	var st := session.player.stats
+	st.health = st.max_health()
+	for c: StringName in [&"bleeding", &"illness", &"poison"]:
+		st.remove_condition(c)
+	var want_w := _tour_weather if _tour_weather != "" else _env("weather")
+	if want_w != "" and session.world.weather.state != StringName(want_w):
+		session.world.weather.set_state(StringName(want_w), true)
+	if _tour_weather in ["rain", "storm"]:
+		session.world.weather.ground_wet = 1.0  # as after an hour of rain
+	var v := get_viewport().get_viewport_rid()
+	if _tour_n == _tour_settle / 2 and (_tour[_tour_i][1] as PackedStringArray)[0] == "tree":
+		var a: PackedStringArray = _tour[_tour_i][1]
+		var best: TreeNode = null
+		for n: Node in get_tree().get_nodes_in_group("resource_node"):
+			if n is TreeNode and String((n as TreeNode).species) == a[1] and (best == null 					or (n as Node3D).global_position.distance_to(session.player.global_position) 					< best.global_position.distance_to(session.player.global_position)):
+				best = n
+		if best:
+			var at := best.global_position + Vector3(0.6, 0.0, 0.8).normalized() * float(a[4])
+			session.player.global_position = session.world.ground_point(at.x, at.z) + Vector3.UP * 0.3
+			var to := best.global_position - session.player.global_position
+			session.player.rotation = Vector3(0.0, atan2(-to.x, -to.z), 0.0)
+			session.player.head.rotation.x = 0.28
+	if _tour_n == _tour_settle + 1:
+		PerfMonitor.run_max.clear()  # only what happens while sampled
+	if _tour_n > _tour_settle:
+		_tour_dt.append(delta)
+		_tour_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(v))
+		_tour_cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(v) + RenderingServer.get_frame_setup_time_cpu())
+	if not _tour_walk.is_empty() and _tour_n > _tour_settle:
+		var from: Vector2 = _tour_walk[0]
+		var to: Vector2 = _tour_walk[1]
+		_tour_walked = minf(_tour_walked + WALK_SPEED * delta, from.distance_to(to))
+		var at := from + (to - from).normalized() * _tour_walked
+		session.player.global_position = session.world.ground_point(at.x, at.y) + Vector3.UP * 0.3
+		session.player.velocity = Vector3.ZERO
+		if _tour_walked < from.distance_to(to):
+			return
+	elif _tour_n < _tour_settle + TOUR_SAMPLE:
+		return
+	var name: String = _tour[_tour_i][0]
+	get_viewport().get_texture().get_image().save_png(out_path.get_basename() + "_" + name + ".png")
+	var sorted := _tour_dt.duplicate()
+	sorted.sort()
+	var mean := 0.0
+	for d: float in _tour_dt:
+		mean += d
+	mean /= float(_tour_dt.size())
+	var p95: float = sorted[int(sorted.size() * 0.95)]
+	print("TOUR %-10s fps=%5.1f frame_ms=%5.1f p95_ms=%5.1f gpu_ms=%5.1f cpu_ms=%5.1f draws=%d prims=%d objects=%d" % [name,
+		1.0 / mean, mean * 1000.0, p95 * 1000.0, _avg(_tour_gpu), _avg(_tour_cpu),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)])
+	# the hitch view: median, P99, 1 % low (mean fps of the slowest 1 % of frames), frames over 33.3 ms, the worst
+	# frame, and the longest single vegetation build step with its name
+	var n := sorted.size()
+	var low_n := maxi(1, int(n * 0.01))
+	var low_sum := 0.0
+	var over := 0
+	for k in n:
+		if k >= n - low_n:
+			low_sum += float(sorted[k])
+		if float(sorted[k]) > 0.0334:
+			over += 1
+	var vs: Array = PerfMonitor.run_max.get(&"veg_step", [0, ""])
+	print("TOURX %-10s frames=%d median_ms=%5.1f p99_ms=%5.1f low1_fps=%5.1f over33=%d max_ms=%5.1f veg_step_max_ms=%5.1f(%s) ram_mb=%.0f vram_mb=%.0f nodes=%d" % [
+		name, n, float(sorted[n / 2]) * 1000.0, float(sorted[mini(int(n * 0.99), n - 1)]) * 1000.0,
+		float(low_n) / maxf(low_sum, 0.0001), over, float(sorted[n - 1]) * 1000.0, float(vs[0]) / 1000.0, vs[1],
+		Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0,
+		Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
+		int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))])
+	_tour_i += 1
+	if _tour_i >= _tour.size():
+		get_tree().quit()
+		return
+	_tour_go(session)
+
+
+static func _avg(a: Array[float]) -> float:
+	var s := 0.0
+	for x in a:
+		s += x
+	return s / maxf(float(a.size()), 1.0)
+
+
+func _tour_go(session: GameSession) -> void:
+	_tour_n = 0
+	_tour_dt.clear()
+	_tour_gpu.clear()
+	_tour_cpu.clear()
+	for r in _tour_restore:
+		r.call()
+	_tour_restore.clear()
+	for what: String in _tour[_tour_i][2]:
+		_tour_off(what)
+	var a: PackedStringArray = _tour[_tour_i][1]
+	var p := session.player
+	_tour_settle = TOUR_SETTLE
+	_tour_walk = []
+	_tour_walked = 0.0
+	PerfMonitor.run_max.clear()
+	if a[0] == "walk":
+		var from := Vector2(float(a[1]), float(a[2]))
+		var to := Vector2(float(a[3]), float(a[4]))
+		_tour_walk = [from, to]
+		p.global_position = session.world.ground_point(from.x, from.y) + Vector3.UP * 0.3
+		var dir := (to - from).normalized()
+		p.rotation = Vector3(0.0, atan2(-dir.x, -dir.y), 0.0)
+		p.head.rotation.x = -0.05
+		if a.size() > 5:
+			session.world.day_night.time_hours = float(a[5])
+		return
+	if a[0] == "same":
+		_tour_settle = 240 if "dynres" in _tour[_tour_i][2] else 45  # let the resolution settle
+		return
+	if a[0] == "tree":  # "tree,species,x,z,dist[,hour]": near (x,z), then (halfway through settling) dist m from the
+		# nearest standing tree of that species, looking at its crown
+		p.global_position = session.world.ground_point(float(a[2]), float(a[3])) + Vector3.UP * 0.3
+		if a.size() > 5:
+			session.world.day_night.time_hours = float(a[5])
+		return
+	if a[0] == "river":  # the west bank of the main river, looking upstream (as the river scenario)
+		var w := session.world
+		var z := float(a[1])
+		p.global_position = w.ground_point(w.river_x(z) - 30.0, z) + Vector3.UP * 0.3
+		var ahead := Vector2(w.river_x(z - 120.0) - 4.0, z - 120.0)
+		p.look_at(Vector3(ahead.x, p.global_position.y, ahead.y))
+		p.rotation = Vector3(0, p.rotation.y, 0)
+	elif a[0] == "save":
+		p.global_position = _tour_home
+		p.rotation.y = _tour_home_yaw
+	else:
+		p.global_position = session.world.ground_point(float(a[0]), float(a[1])) + Vector3.UP * 0.3
+		p.rotation.y = deg_to_rad(float(a[2]))
+	if a.size() > 4:
+		p.head.rotation.x = float(a[4])
+	else:
+		p.head.rotation.x = -0.05
+	if a.size() > 3:
+		session.world.day_night.time_hours = float(a[3])
+
+
 func _process(delta: float) -> void:
 	_n += 1
+	if _env("tour") != "" and _n > 3:
+		if _n == 4:
+			RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+		_tour_step(delta)
+		return
 	if _n == 5 and _env("hide") != "":
 		var w: Node = get_parent().get("world")
 		for nm in _env("hide").split(","):

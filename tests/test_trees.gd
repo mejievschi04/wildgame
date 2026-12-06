@@ -70,7 +70,7 @@ func test_fall_is_physical_and_lands() -> void:
 		t.on_hit(p, axe)
 	check(t.limbed(), "limbing takes %d blows" % TreeNode.LIMB_HITS)
 	check(tree.get_nodes_in_group("pickup").size() >= before + 2, "the branches drop as sticks")
-	check(t._bark_mi.mesh.get_surface_count() == 1, "leaving a bare trunk")
+	check(not t._bark_mi.visible and t._cut_end.mesh != null, "leaving a bare trunk")
 	var ghost := t.find_child("LoppedCrown", true, false) as MeshInstance3D
 	check(ghost != null, "the lopped crown fades where it lies")
 	if ghost:
@@ -126,10 +126,12 @@ func test_buck_clear_regrow_and_save() -> void:
 	t.complete_fall()
 	for i in TreeNode.LIMB_HITS:
 		t.on_hit(p, axe)
-	var full := t._bark_mi.mesh.get_aabb().size.y
-	check(t._bark_mi.mesh.get_surface_count() == 1, "limbed: the crown is gone, a bare trunk lies there")
+	check(not t._bark_mi.visible, "limbed: the crown is gone, a bare trunk lies there")
+	eq(t.capacity, TreeNode.logs_for_height(t.height), "log count follows the tree's height")
+	var full := t._cut_end.mesh.get_aabb().size.y
+	near(full, t.capacity * TreeNode.LOG_LEN, 0.05, "the bare trunk is exactly its logs laid end to end")
 	t.on_hit(p, axe)
-	check(t._bark_mi.mesh.get_aabb().size.y < full, "bucking shortens the trunk")
+	near(t._cut_end.mesh.get_aabb().size.y, full - TreeNode.LOG_LEN, 0.05, "bucking takes exactly one log off")
 	var data: Dictionary = JSON.parse_string(JSON.stringify(s.build_save()))
 	var left := t.remaining
 	for i in left:
@@ -138,6 +140,9 @@ func test_buck_clear_regrow_and_save() -> void:
 	var logs := tree.get_nodes_in_group("pickup").filter(func(n: Node) -> bool: return n is LogPiece)
 	eq(logs.size(), t.capacity, "one physical log per bucking hit")
 	await _run_frames(90)
+	for l: LogPiece in logs:
+		near(l._log_length, TreeNode.LOG_LEN, 0.001, "every log is the same length")
+		near(l._log_radius, TreeNode.LOG_R, 0.001, "and the same girth")
 	for l: LogPiece in logs:
 		var g := s.world.height_at(l.global_position.x, l.global_position.z)
 		check(l.global_position.y - g < 1.2, "the log rests on the ground, not thrown up (%.1f m)" % (l.global_position.y - g))

@@ -35,6 +35,7 @@ Raw downloads live in `art_source/` (git-ignored); processed game-ready versions
 | Namaqualand Cliff 02 (`namaqualand_cliff_02`) | model 2k | Dario Barresi, Rico Cilliers | https://polyhaven.com/a/namaqualand_cliff_02 |
 | Nettle Plant (`nettle_plant`) | model 1k | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/nettle_plant |
 | Periwinkle Plant (`periwinkle_plant`) | model 1k | Amal Kumar | https://polyhaven.com/a/periwinkle_plant |
+| Pine Tree 01 (`pine_tree_01`) | model 2k (trees a, b: trunk + boughs decimated, needles baked to cards by tools/blender/scan_tree.py) | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/pine_tree_01 |
 | Pine Sapling Medium (`pine_sapling_medium`) | model 1k | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/pine_sapling_medium |
 | Pine Sapling Small (`pine_sapling_small`) | model 1k | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/pine_sapling_small |
 | Rock 07 (`rock_07`) | model 1k | Jenelle van Heerden | https://polyhaven.com/a/rock_07 |
@@ -71,3 +72,9 @@ The raw and cooked fish meshes (`SM_Item_fish_raw`, `SM_Item_fish_cooked`) are t
 ### Freshwater fish
 
 Rainbow Trout, Northern Pike and Largemouth Bass by vinish.dev. The game uses the original GLB meshes, materials and swimming animations. [Freshwater Fish Collection](https://vinish.dev/free-3d-models/freshwater-fish) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+## Original work (no third-party source)
+
+| Asset | Files | Made by | Notes |
+|---|---|---|---|
+| Alder leaf atlas (Alnus glutinosa) | `assets/models/trees/textures/T_AlderLeaves_D.png` (albedo + alpha), `T_AlderLeaves_N.png` (normal, OpenGL), `T_AlderLeaves_ORM.png` (AO, roughness, metal) | the project, drawn procedurally by `tools/alder/gen_alder_atlas.js` | 4096×1024 (the pixel count of 2048²), the old card layout so the alder models keep their UVs. Replaces `T_LeavesCard_D.png`, whose lanceolate leaves were not an alder's. No source images: an ambientCG CC0 leaf set was considered (LeafSet001, https://ambientcg.com/view?id=LeafSet001) but its page does not name the species, and the species must not be swapped without reason. |

@@ -95,6 +95,7 @@ func _settle_body() -> void:
 ## The dead body has come to rest: it stays as it lies (the clips no longer move it).
 func lay_corpse() -> void:
 	_settle_body()
+	a.collision_layer = 4  # soft again: the settled carcass can be butchered
 	a._tumble = Animal.Tumble.NONE
 	if a._anim:
 		a._anim.stop(true)

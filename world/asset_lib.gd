@@ -8,7 +8,8 @@ const JUNGLE_TREE := "res://assets/models/trees/SM_Jungle_Tripo.gltf"
 const TREE_MODEL_SCALE := 1.3
 const TREES := {
 	&"spruce": ["res://assets/models/trees/SM_Spruce_01.gltf", "res://assets/models/trees/SM_Spruce_02.gltf", "res://assets/models/trees/SM_Spruce_03.gltf", "res://assets/models/trees/SM_Spruce_04.gltf", "res://assets/models/trees/SM_Spruce_05.gltf", "res://assets/models/trees/SM_Spruce_06.gltf"],
-	&"pine": ["res://assets/models/trees/SM_Pine_01.gltf", "res://assets/models/trees/SM_Pine_02.gltf", "res://assets/models/trees/SM_Pine_03.gltf", "res://assets/models/trees/SM_Pine_04.gltf"],
+	# Scots pine: the Poly Haven scan pine_tree_01 (tools/blender/scan_tree.py). The procedural SM_Pine_0N stay on disk.
+	&"pine": ["res://assets/models/trees/SM_ScanPine_01.gltf", "res://assets/models/trees/SM_ScanPine_02.gltf"],
 	&"alder": ["res://assets/models/trees/SM_Alder_01.gltf", "res://assets/models/trees/SM_Alder_02.gltf", "res://assets/models/trees/SM_Alder_03.gltf", "res://assets/models/trees/SM_Alder_04.gltf"],
 	&"jungle": ["res://assets/models/trees/SM_Jungle_01.gltf", "res://assets/models/trees/SM_Jungle_02.gltf"],
 	&"palm": ["res://assets/models/trees/SM_Palm_01.gltf", "res://assets/models/trees/SM_Palm_02.gltf"],
@@ -103,6 +104,40 @@ static func mesh(path: String) -> Mesh:
 	return m
 
 
+static var _coarse: Dictionary = {}  # "path|tris" -> Mesh
+
+
+## The same model reduced to one of the LOD levels the importer generated, the first at or under max_tris per
+## surface. For small props seen many times (berries: a 1200-triangle sphere, six on every fruiting bush, were
+## ~2 M triangles in a forest view). Falls back to the full mesh when the import has no LODs.
+static func coarse_mesh(path: String, max_tris: int) -> Mesh:
+	var key := "%s|%d" % [path, max_tris]
+	if _coarse.has(key):
+		return _coarse[key]
+	var src := mesh(path)
+	var out := ArrayMesh.new()
+	for si in src.get_surface_count():
+		var arrays := src.surface_get_arrays(si)
+		var sd := RenderingServer.mesh_get_surface(src.get_rid(), si)
+		var vcount := int(sd.get("vertex_count", 0))
+		for lod: Dictionary in sd.get("lods", []):
+			var data: PackedByteArray = lod.get("index_data", PackedByteArray())
+			var idx := PackedInt32Array()
+			if vcount <= 65535:  # the renderer keeps 16-bit indices for meshes this small
+				idx.resize(data.size() / 2)
+				for i in idx.size():
+					idx[i] = data.decode_u16(i * 2)
+			else:
+				idx = data.to_int32_array()
+			if idx.size() >= 3 and idx.size() / 3 <= max_tris:
+				arrays[Mesh.ARRAY_INDEX] = idx
+				break
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		out.surface_set_material(si, src.surface_get_material(si))
+	_coarse[key] = out
+	return out
+
+
 ## Alpha-scissor materials become wind-animated foliage ShaderMaterials.
 ## profile: &"tree" (tall, slow sway) or &"ground" (grass/ferns/shrubs, small flutter).
 static func tuned(m: Material, profile: StringName = &"ground") -> Material:
@@ -122,6 +157,9 @@ static func tuned(m: Material, profile: StringName = &"ground") -> Material:
 		if b.normal_enabled and b.normal_texture:
 			f.set_shader_parameter("normal_tex", b.normal_texture)
 			f.set_shader_parameter("use_normal", true)
+		if b.roughness_texture:   # an ORM map (glTF metallicRoughness: roughness in G), e.g. the alder atlas
+			f.set_shader_parameter("rough_tex", b.roughness_texture)
+			f.set_shader_parameter("use_rough", true)
 		if profile == &"tree":
 			f.set_shader_parameter("sway", 0.7)
 			f.set_shader_parameter("height_ref", 14.0)
@@ -133,7 +171,8 @@ static func tuned(m: Material, profile: StringName = &"ground") -> Material:
 			# Pachira crowns are leafy from a few metres up; palms carry the crown at the top of a bare trunk.
 			f.set_shader_parameter("crown_center", 7.5 if "Jungle" in mname else (9.0 if "Palm" in mname else (8.0 if conifer else 10.0)))
 			f.set_shader_parameter("crown_radius", 5.0 if "Jungle" in mname else (3.6 if "Palm" in mname else (3.0 if conifer else 4.0)))
-			f.set_shader_parameter("color_mul", Vector3(1.0, 1.05, 0.95) if tropical else (Vector3(0.82, 0.92, 0.7) if not conifer else Vector3(0.95, 1.05, 0.88)))
+			var alder := "Alder" in mname   # the alder atlas is painted in its final greens (tools/alder)
+			f.set_shader_parameter("color_mul", Vector3(1.0, 1.05, 0.95) if tropical else (Vector3(0.97, 1.0, 0.95) if alder else (Vector3(0.82, 0.92, 0.7) if not conifer else Vector3(0.95, 1.05, 0.88))))
 			f.set_shader_parameter("backlight_color", Color(0.32, 0.38, 0.14))
 		else:
 			var broad := "Broadleaf" in String(b.resource_name)

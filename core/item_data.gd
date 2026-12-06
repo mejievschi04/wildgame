@@ -3,7 +3,7 @@ extends Resource
 ## Static definition of an item type. Built from data/items.json rows by ItemDB.
 
 @export var id: StringName
-@export var category: StringName = &"resource"  # resource, tool, weapon, food, drink, medical, placeable
+@export var category: StringName = &"resource"  # resource, tool, weapon, food, drink, medical, placeable, clothing
 @export var weight: float = 0.1
 @export var max_stack: int = 20
 @export var max_durability: int = 0  # 0 = indestructible / no durability
@@ -19,6 +19,10 @@ extends Resource
 @export var cook_time: float = 0.0
 @export var use_result: StringName = &""
 @export var place: StringName = &""  # structure type spawned when placed
+@export var spoil_days: float = 0.0  # perishable food: in-game days before a carried piece goes off (0 = keeps)
+@export var spoils_to: StringName = &"meat_spoiled"
+@export var armor: float = 0.0  # clothing: fraction of a blow it takes (0..0.8)
+@export var insulation: float = 0.0  # clothing: extra °C of warmth when worn
 @export var icon_color: Color = Color("#8a8a82")
 @export var placeholder: bool = true  # art is a graybox placeholder
 
@@ -55,6 +59,10 @@ func is_consumable() -> bool:
 	return category in [&"food", &"drink", &"medical"]
 
 
+func is_wearable() -> bool:
+	return category == &"clothing"
+
+
 func is_equippable() -> bool:
 	return has_tag(&"equippable")
 
@@ -86,6 +94,10 @@ static func from_dict(d: Dictionary) -> ItemData:
 	it.cook_time = float(d.get("cook_time", 0.0))
 	it.use_result = StringName(str(d.get("use_result", "")))
 	it.place = StringName(str(d.get("place", "")))
+	it.spoil_days = float(d.get("spoil_days", 0.0))
+	it.spoils_to = StringName(str(d.get("spoils_to", "meat_spoiled")))
+	it.armor = clampf(float(d.get("armor", 0.0)), 0.0, 0.8)
+	it.insulation = float(d.get("insulation", 0.0))
 	it.icon_color = Color(str(d.get("icon", "#8a8a82")))
 	it.placeholder = bool(d.get("placeholder", true))
 	return it

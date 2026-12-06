@@ -80,6 +80,17 @@ func _process_work(_delta: float) -> void:
 		_finish_window()
 
 
+## The bake under a new pad changed: rebuild the full-resolution chunks that show it.
+func rebuild_around(at: Vector3) -> void:
+	var k := _chunk_of(at)
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var key := k + Vector2i(dx, dz)
+			if not _chunks.has(key):
+				continue
+			(_chunks[key] as MeshInstance3D).mesh = _chunk_mesh(key)
+
+
 func _chunk_of(p: Vector3) -> Vector2i:
 	var n := chunks_per_side()
 	var size := CHUNK * ForestWorld.BAKE_CELL

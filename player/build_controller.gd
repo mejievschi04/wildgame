@@ -9,7 +9,9 @@ const SOCKET_RADIUS := 2.2
 const GHOST_OK := Color(0.45, 0.85, 0.5, 0.42)
 const GHOST_BAD := Color(0.92, 0.36, 0.3, 0.42)
 ## Pieces that compete for the same socket.
-const OCCUPANCY := {"wall": "wall", "fence": "wall", "pillar": "pillar", "roof": "roof", "door": "door", "floor": "floor", "gable": "gable"}
+## Roof, upper floor and stairs share one bay: one cover per cell.
+const OCCUPANCY := {"wall": "wall", "fence": "wall", "pillar": "pillar", "roof": "cover", "story": "cover",
+	"stair": "cover", "door": "door", "floor": "floor", "gable": "gable", "ladder": "ladder"}
 
 var player: Player
 var active := false
@@ -81,6 +83,7 @@ func confirm() -> BuildingPiece:
 	if not valid:
 		Events.toast(reason, &"warn")
 		return null
+	_clear_foliage(_xform, _footprint())
 	var p: BuildingPiece = world().spawn_structure(&"piece", _xform, {"piece": String(piece_id), "on": _supports.duplicate()})
 	Events.building_placed.emit(p)
 	return p
@@ -90,9 +93,21 @@ func _aim() -> Dictionary:
 	var cam := player.camera
 	var from := cam.global_position
 	var fwd := -cam.global_transform.basis.z
-	var q := PhysicsRayQueryParameters3D.create(from, from + fwd * RANGE, 1 | 4)
-	q.exclude = [player.get_rid()]
-	var hit := player.get_world_3d().direct_space_state.intersect_ray(q)
+	var exclude: Array[RID] = [player.get_rid()]
+	var space := player.get_world_3d().direct_space_state
+	var hit: Dictionary = {}
+	for _pass in 8:
+		var q := PhysicsRayQueryParameters3D.create(from, from + fwd * RANGE, 1 | 4)
+		q.exclude = exclude
+		hit = space.intersect_ray(q)
+		if hit.is_empty():
+			break
+		var foliage: Object = hit.collider
+		if foliage is ResourceNode and (foliage as ResourceNode).is_foliage():
+			exclude.append((foliage as CollisionObject3D).get_rid())
+			hit = {}
+			continue
+		break
 	if hit.is_empty():
 		var p := from + fwd * 4.0
 		return {"pos": Vector3(p.x, world().height_at(p.x, p.z), p.z), "normal": Vector3.UP, "collider": null}
@@ -111,10 +126,10 @@ func evaluate(aim: Vector3, normal: Vector3, collider: Object, yaw: float) -> Di
 	match mode:
 		"ground_grid":
 			res = _eval_foundation(aim, yaw)
-		"edge", "corner", "top", "doorway", "gable":
-			res = _eval_socket(mode, aim)
-		"ground_or_floor":
-			if collider is BuildingPiece and (collider as BuildingPiece).piece_id == &"foundation" and normal.y > 0.9:
+		"edge", "corner", "top", "doorway", "gable", "face":
+			res = _eval_socket(mode, aim, yaw)
+		"ground", "ground_or_floor":
+			if _is_deck(collider) and normal.y > 0.9:
 				res = _eval_on_floor(aim, collider as BuildingPiece, yaw)
 			else:
 				res = _eval_ground(aim, normal, collider, yaw)
@@ -183,20 +198,32 @@ func find_sockets(mode: String, aim: Vector3) -> Array:
 				out.append({"xform": d.global_transform, "supports": [d.structure_id]})
 		return out
 	if mode == "gable":
-		# Gable ends close the triangle under a pitched roof, at both ends of its ridge (local +-X).
-		for r in w.pieces_near(aim, 5.0):
-			if r.piece_id != &"roof":
+		# Fascia boards close the two ends of a flat roof (local +-X, out at the eave).
+		for r in w.pieces_near(aim, 6.0):
+			if r.piece_class() != "roof":
 				continue
 			var rb := r.global_transform.basis
-			for sx: float in [-1.0, 1.0]:
+			for sx: float in [-BuildingVisuals.ROOF_HALF, BuildingVisuals.ROOF_HALF]:
 				out.append({"xform": Transform3D(Basis(Vector3.UP, r.global_rotation.y + PI * 0.5), r.global_position + rb * Vector3(sx, 0, 0)),
 					"supports": [r.structure_id]})
 		return out
+	if mode == "face":
+		# A ladder on either face of a full-height wall, at the floor.
+		for wall in w.pieces_near(aim, 5.0):
+			if wall.piece_class() != "wall" or not bool(wall.def.get("shelter_wall", true)):
+				continue
+			var wb := wall.global_transform.basis
+			for side: float in [-1.0, 1.0]:
+				var basis := Basis(Vector3.UP, wall.global_rotation.y + (PI if side < 0.0 else 0.0))
+				out.append({"xform": Transform3D(basis, wall.global_position + wb * Vector3(0, 0, side * 0.22)),
+					"supports": [wall.structure_id]})
+		return out
 	for f in w.pieces_near(aim, 5.0):
-		if f.piece_id != &"foundation":
+		if f.piece_id not in [&"foundation", &"platform"]:
 			continue
 		var b := f.global_transform.basis
-		var top := f.global_position + b.y.normalized() * BuildingPiece.FOUNDATION_H
+		var deck := BuildingPiece.FOUNDATION_H if f.piece_id == &"foundation" else BuildingVisuals.STORY_DECK
+		var top := f.global_position + b.y.normalized() * deck
 		var yaw := f.global_rotation.y
 		match mode:
 			"edge":
@@ -216,7 +243,7 @@ func find_sockets(mode: String, aim: Vector3) -> Array:
 	return out
 
 
-func _eval_socket(mode: String, aim: Vector3) -> Dictionary:
+func _eval_socket(mode: String, aim: Vector3, yaw: float) -> Dictionary:
 	var best: Dictionary = {}
 	var best_d := INF
 	for s: Dictionary in find_sockets(mode, aim):
@@ -231,6 +258,10 @@ func _eval_socket(mode: String, aim: Vector3) -> Dictionary:
 		var why := "BUILD_INVALID_NO_DOORWAY" if mode == "doorway" else ("BUILD_INVALID_NO_ROOF" if mode == "gable" else "BUILD_INVALID_NO_SOCKET")
 		return _result(fallback, false, Loc.t(why))
 	var xf: Transform3D = best.xform
+	if piece_id == &"stairs":
+		# The flight runs toward local +Z. Snap the facing to the bay so the steps meet the grid.
+		var face := roundf(yaw / (PI * 0.5)) * PI * 0.5
+		xf = Transform3D(Basis(Vector3.UP, face), xf.origin)
 	if not best.get("ok", true):
 		return _result(xf, false, Loc.t("BUILD_INVALID_NO_SUPPORT"), best.supports)
 	if _socket_occupied(xf.origin):
@@ -245,6 +276,24 @@ func _socket_occupied(pos: Vector3) -> bool:
 		if theirs == mine and p.global_position.distance_to(pos) < 0.3:
 			return true
 	return false
+
+
+## A placed piece cuts the shrubs and bushes standing in its footprint.
+func _clear_foliage(xf: Transform3D, size: Vector3) -> void:
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(size.x, maxf(size.y, 2.4), size.z)
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = shape
+	q.transform = Transform3D(xf.basis, xf.origin + Vector3.UP * shape.size.y * 0.5)
+	q.collision_mask = 4
+	var seen: Array[ResourceNode] = []
+	for h: Dictionary in player.get_world_3d().direct_space_state.intersect_shape(q, 32):
+		var plant := h.collider as ResourceNode
+		if plant == null or not plant.is_foliage() or plant in seen:
+			continue
+		seen.append(plant)
+		plant.cut_down()
+		Sfx.play(&"rustle", plant.global_position, -6.0)
 
 
 func _footprint() -> Vector3:
@@ -265,14 +314,26 @@ func _eval_ground(aim: Vector3, normal: Vector3, collider: Object, yaw: float) -
 	return _result(xf, true)
 
 
+func _is_deck(collider: Object) -> bool:
+	return collider is BuildingPiece and (collider as BuildingPiece).built \
+		and (collider as BuildingPiece).piece_id in [&"foundation", &"platform"]
+
+
 func _eval_on_floor(aim: Vector3, floor_piece: BuildingPiece, yaw: float) -> Dictionary:
 	var xf := Transform3D(Basis(Vector3.UP, yaw), aim)
 	var local := floor_piece.global_transform.affine_inverse() * aim
 	var fp := _footprint()
-	var half := maxf(fp.x, fp.z) * 0.5
-	if absf(local.x) > 1.0 - half * 0.5 or absf(local.z) > 1.0 - half * 0.5:
+	# The center has to land on this plank. A bed is longer than one plank, so it may lie
+	# against the wall and over the next board.
+	if absf(local.x) > 0.85 or absf(local.z) > 0.85:
 		return _result(xf, false, Loc.t("BUILD_INVALID_BLOCKED"))
-	if _blocked(xf, fp, [floor_piece.get_rid()], false):
+	# Walls, the deck and the roof are the room. Another piece of furniture still blocks.
+	var ignore: Array[RID] = []
+	for p in world().pieces_near(aim, 3.0):
+		if p.piece_class() in ["furniture", "farm", "trap", "fence", "shelter"]:
+			continue
+		ignore.append(p.get_rid())
+	if _blocked(xf, fp, ignore, false):
 		return _result(xf, false, Loc.t("BUILD_INVALID_BLOCKED"))
 	return _result(xf, true, "", [floor_piece.structure_id])
 
@@ -292,12 +353,14 @@ func _blocked(xf: Transform3D, size: Vector3, exclude: Array, ignore_building: b
 			continue
 		if ignore_building and c is BuildingPiece:
 			continue
+		if c is ResourceNode and (c as ResourceNode).is_foliage():
+			continue
 		return true
 	return false
 
 
 func _overlaps_player(xf: Transform3D) -> bool:
-	if str(def.get("snap", "")) in ["top", "gable"]:
+	if str(def.get("snap", "")) in ["top", "gable", "face"]:
 		return false
 	var size := _footprint()
 	if piece_id == &"foundation":

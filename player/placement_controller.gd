@@ -5,7 +5,7 @@ extends Node
 
 const RANGE := 5.0
 const MAX_SLOPE_DOT := 0.82  # min normal.y
-const FOOTPRINTS := {&"campfire": Vector3(1.4, 0.6, 1.4), &"bed": Vector3(1.0, 0.5, 2.1)}
+const FOOTPRINTS := {&"campfire": Vector3(1.4, 0.6, 1.4), &"bonfire": Vector3(2.4, 1.0, 2.4), &"bed": Vector3(1.0, 0.5, 2.1)}
 
 var player: Player
 var active := false
@@ -80,13 +80,20 @@ func _physics_process(_delta: float) -> void:
 	var yaw := player.rotation.y + yaw_offset
 	_xform = Transform3D(Basis(Vector3.UP, yaw), pos)
 	_ghost.global_transform = _xform
+	var on_ground := hit.collider is Node and (hit.collider as Node).is_in_group("terrain")
+	var deck := hit.collider as BuildingPiece if _is_deck(hit.collider) else null
 	valid = normal.y >= MAX_SLOPE_DOT and pos.y > ForestWorld.WATER_LEVEL + 0.15 \
-		and hit.collider is Node and (hit.collider as Node).is_in_group("terrain") \
-		and _footprint_clear(pos, yaw) and pos.distance_to(player.global_position) > 0.9
+		and (on_ground or deck != null) \
+		and _footprint_clear(pos, yaw, deck) and pos.distance_to(player.global_position) > 0.9
 	_ghost_mat.albedo_color = Color(0.4, 0.85, 0.45, 0.4) if valid else Color(0.9, 0.3, 0.25, 0.4)
 
 
-func _footprint_clear(pos: Vector3, yaw: float) -> bool:
+func _is_deck(collider: Object) -> bool:
+	return collider is BuildingPiece and (collider as BuildingPiece).built \
+		and (collider as BuildingPiece).piece_id in [&"foundation", &"platform"]
+
+
+func _footprint_clear(pos: Vector3, yaw: float, deck: BuildingPiece = null) -> bool:
 	var size: Vector3 = FOOTPRINTS.get(structure, Vector3.ONE)
 	var shape := BoxShape3D.new()
 	shape.size = size * Vector3(0.95, 0.8, 0.95)
@@ -94,10 +101,14 @@ func _footprint_clear(pos: Vector3, yaw: float) -> bool:
 	q.shape = shape
 	q.transform = Transform3D(Basis(Vector3.UP, yaw), pos + Vector3(0, size.y * 0.5 + 0.25, 0))
 	q.collision_mask = 1 | 2 | 4
+	if deck:
+		q.exclude = [deck.get_rid()]
 	var hits := player.get_world_3d().direct_space_state.intersect_shape(q, 8)
 	for h: Dictionary in hits:
 		var c: Node = h.collider
-		if c == null or c.is_in_group("terrain"):
+		if c == null or c.is_in_group("terrain") or c == deck:
+			continue
+		if deck and c is BuildingPiece and (c as BuildingPiece).piece_class() not in ["furniture", "farm", "trap", "fence", "shelter"]:
 			continue
 		return false
 	return true

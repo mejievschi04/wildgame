@@ -47,7 +47,7 @@ const THROW_RELEASE := 0.68  # THROW_FRAME 17 / 25 fps
 const CLIP_TIMES := {"SapiensM": [0.43, 0.28, 0.28]}
 ## Clips of the "combat" / "life" libraries that loop, when a body carries them as combat_* / life_*.
 const LOOPED := ["guard", "strafe_l", "strafe_r", "sleep", "work", "step"]
-const THROW_SPEED := 20.0
+const THROW_SPEED := 16.0
 const ARROW_QUIVER := 8
 const SPEAR_TIP := 1.31  # model origin is the grip, with the tip along +Y
 const SPEAR_BUTT := 0.6  # the shaft's butt end behind the grip (SM_Item_spear spans -0.6 … 1.31 on Y)
@@ -69,6 +69,15 @@ const BODY_STYLES := {
 	"NM3": ["NeanderthalM", Vector3(0.97, 1.02, 0.98), Color("a88a68"), Color("9d8a74"), ["Talisman"]],
 	"NF1": ["NeanderthalF", Vector3(1.0, 1.0, 1.0), Color.WHITE, Color.WHITE, []],
 	"NF2": ["NeanderthalF", Vector3(1.04, 0.98, 1.03), Color("8f795c"), Color("b9aa95"), ["Feather"]],
+}
+## What each tribe wears, over the body style's own hides: [hide tint, fur tint, strap dye]. The two Neanderthal
+## clans share a body, so this is what tells them apart at a glance: Kharum (the stone people of the ranges) in
+## grey-brown hides with ochre-red straps; the Varkai raiders in smoke-darkened hides with charcoal-black straps;
+## the north in pale, sun- and frost-bleached hides and furs, straps left undyed.
+const FACTION_LOOK := {
+	&"kharum": [Color(0.86, 0.84, 0.82), Color(0.9, 0.88, 0.85), Color("a5482f")],
+	&"varkai": [Color(0.62, 0.56, 0.5), Color(0.7, 0.64, 0.58), Color("2a2521")],
+	&"north": [Color(1.12, 1.08, 1.02), Color(1.18, 1.16, 1.12), Color("b09a7c")],
 }
 ## Day activities by temper: [state, weight].
 const DAY_PLAN := {
@@ -105,6 +114,15 @@ var being_tended := false
 var carrying: StringName = &""
 ## Night war party member (Raids): orders come from the party, not from the camp day.
 var raider := false
+var looted := false  # a body is searched once
+var rot := 0.0  # in-game seconds dead (Corpses)
+## Siege: a raider who keeps running into the player's wall in the fight hacks at it until it falls.
+const SIEGE_EVERY := 2.0
+const SIEGE_DAMAGE := 9.0
+const SIEGE_FORGET := 3.0
+var _siege_wall: BuildingPiece = null
+var _siege_seen := 0.0  # seconds since he last ran into it
+var _siege_t := 0.0
 var raid_mode := &""  # approach, stalk, feint, attack, withdraw
 var _raid_goal := Vector3.ZERO
 var _torch_light: OmniLight3D
@@ -257,7 +275,7 @@ func _ready() -> void:
 	# The exported mesh already faces +Z, the same direction as the NPC body.
 	add_child(_model)
 	_tune_skin(_model)
-	if not style.is_empty():
+	if not style.is_empty() or FACTION_LOOK.has(faction):
 		_style_outfit(style)
 	for mi: MeshInstance3D in _model.find_children("*", "MeshInstance3D", true, false):
 		if mi.mesh and mi.mesh.get_blend_shape_count() > 0:
@@ -338,11 +356,23 @@ func _add_forearm_twist() -> void:
 		tw.set_end_bone_name(i, "hand" + side)
 
 
+## Tinted materials shared by every NPC dressed alike ([source material, tint] -> material): a camp of twenty is a
+## handful of materials, not a hundred.
+static var _dressed: Dictionary = {}
+
+
 func _style_outfit(style: Array) -> void:
-	_model.scale = style[1]
-	var hide_tint: Color = style[2]
-	var fur_tint: Color = style[3]
-	var removed: Array = style[4]
+	if not style.is_empty():
+		_model.scale = style[1]
+	var hide_tint: Color = style[2] if not style.is_empty() else Color.WHITE
+	var fur_tint: Color = style[3] if not style.is_empty() else Color.WHITE
+	var removed: Array = style[4] if not style.is_empty() else []
+	var strap_dye := Color.WHITE
+	if FACTION_LOOK.has(faction):
+		var look: Array = FACTION_LOOK[faction]
+		hide_tint *= look[0]
+		fur_tint *= look[1]
+		strap_dye = look[2]
 	for mesh: MeshInstance3D in _model.find_children("*", "MeshInstance3D", true, false):
 		var mesh_name := String(mesh.name)
 		var gone := mesh_name.get_slice(".", 0).get_slice("_", 0) in removed or mesh_name in removed
@@ -357,14 +387,19 @@ func _style_outfit(style: Array) -> void:
 				continue
 			var material_name := String(source.resource_name)
 			var tint := Color.WHITE
-			if material_name in ["M_Hide", "M_Strap", "M_StrapAcc", "M_Pouch"]:
+			if material_name in ["M_Strap", "M_StrapAcc"] and strap_dye != Color.WHITE:
+				tint = Color(strap_dye.r * 1.6, strap_dye.g * 1.6, strap_dye.b * 1.6)   # a dye over the leather's own brown
+			elif material_name in ["M_Hide", "M_Strap", "M_StrapAcc", "M_Pouch"]:
 				tint = hide_tint
 			elif material_name == "M_FurBase" or "MantleFur" in material_name or "BootsFur" in material_name:
 				tint = fur_tint
 			if tint != Color.WHITE:
-				var material := source.duplicate() as BaseMaterial3D
-				material.albedo_color *= tint
-				mesh.set_surface_override_material(i, material)
+				var key := [source, tint.to_html()]
+				if not _dressed.has(key):
+					var material := source.duplicate() as BaseMaterial3D
+					material.albedo_color *= tint
+					_dressed[key] = material
+				mesh.set_surface_override_material(i, _dressed[key])
 
 
 func _center_mocap() -> void:
@@ -760,6 +795,40 @@ func _best_offering(inv: Inventory) -> StringName:
 	return best
 
 
+## What a fallen man carried: a little of his clan's goods, cord, bone, now and then a dressing or a ration.
+## Raiders went out for a fight and carry more for it.
+func _search_body(player: Node) -> void:
+	if looted:
+		return
+	looted = true
+	var found := {}
+	var gives: Dictionary = factions.def_of(faction).get("gives", {})
+	for k: String in gives.keys():
+		var id := StringName(k)
+		var d := ItemDB.get_item(id)
+		if d and not d.has_durability() and rng.randf() < 0.5:
+			found[id] = int(found.get(id, 0)) + maxi(1, int(gives[k]))
+	found[&"fiber"] = int(found.get(&"fiber", 0)) + rng.randi_range(1, 3)
+	if rng.randf() < 0.55:
+		found[&"sinew"] = rng.randi_range(1, 2)
+	if rng.randf() < 0.4:
+		found[&"flint"] = rng.randi_range(1, 2)
+	if rng.randf() < (0.45 if raider else 0.2):
+		found[&"bandage"] = 1
+	if rng.randf() < (0.4 if raider else 0.25):
+		found[&"meat_dried"] = 1
+	if rng.randf() < (0.35 if raider else 0.15):
+		found[&"rope"] = 1
+	if rng.randf() < 0.15:
+		found[&"hide"] = 1
+	var names: PackedStringArray = []
+	for id: StringName in found.keys():
+		player.give_item(id, int(found[id]))
+		names.append("%s ×%d" % [ItemDB.get_item(id).display_name(), int(found[id])])
+	Sfx.play(&"rustle", global_position + Vector3.UP * 0.4, -4.0)
+	Events.toast(Loc.t("MSG_SEARCHED", {"items": ", ".join(names)}), &"good")
+
+
 func _gift() -> StringName:
 	var gives: Dictionary = factions.def_of(faction).get("gives", {})
 	var keys := gives.keys()
@@ -767,7 +836,14 @@ func _gift() -> StringName:
 
 
 func get_interactions(player: Node) -> Array:
-	if is_dead() or state in [State.COMBAT, State.FLEE, State.SLEEP, State.HUNT] or factions.stance(faction) == &"hostile":
+	if is_dead():
+		var opts: Array = []
+		if not looted:
+			opts.append({"action": &"interact", "text": Loc.t("ACT_SEARCH_BODY"), "hold": 1.4, "enabled": true})
+		if player.get("carried_body") is Dictionary and (player.carried_body as Dictionary).is_empty():
+			opts.append({"action": &"alt_interact", "text": Loc.t("ACT_CARRY_BODY"), "hold": 0.8, "enabled": true})
+		return opts
+	if state in [State.COMBAT, State.FLEE, State.SLEEP, State.HUNT] or factions.stance(faction) == &"hostile":
 		return []
 	var inv: Inventory = player.inventory
 	var offer := _best_offering(inv)
@@ -783,6 +859,16 @@ func get_interactions(player: Node) -> Array:
 
 
 func perform_interaction(player: Node, action: StringName) -> void:
+	if is_dead():
+		if action == &"alt_interact":
+			if player.has_method("pick_up_body") and not is_queued_for_deletion():
+				player.pick_up_body({"rot": rot, "faction": String(faction)})
+				if not looted:
+					_search_body(player)  # what he carried comes along with him
+				queue_free()
+		else:
+			_search_body(player)
+		return
 	var inv: Inventory = player.inventory
 	var offer := _best_offering(inv)
 	if offer == &"" or not inv.remove_item(offer, 1):
@@ -858,6 +944,8 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 		_flinch.hit(at - source.global_position, clampf(dmg / 18.0, 0.3, 1.0) * (0.35 if blocked else 1.0), region, fold)
 	_wary = minf(_wary + 0.5, 1.5)
 	Gore.burst(world, at, (at - (source.global_position if source else at + Vector3.FORWARD)).normalized(), 24 if heavy else 16)
+	if not blocked and health > 0.0:
+		Sfx.play(&"hurt", at, -4.0)
 	if health > 0.0 and not blocked and weapon != null and weapon.has_tag(&"blunt") and heavy:
 		knock_down(1.15, source)  # a club puts a man on the ground; the next clean blow ends him
 	elif health > 0.0 and heavy:
@@ -1082,10 +1170,10 @@ func die(by_player: bool, limp := true) -> void:
 		group.end_hunt(self)
 	state = State.DEAD
 	health = 0.0
+	Sfx.play_voice(&"raid_scream", global_position + Vector3.UP * 1.5, 80.0, 0.0, get_instance_id() % 4)
 	velocity = Vector3.ZERO
 	_stride = Vector3.ZERO
-	remove_from_group("interactable")
-	add_to_group("corpse")
+	add_to_group("corpse")  # stays interactable: the body can be searched
 	# Corpse stays hittable (dismemberment) but no longer blocks movement.
 	collision_layer = 4
 	for c in get_children():
@@ -1281,6 +1369,10 @@ func _flee(threat: Node3D) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if PerfMonitor.is_off(&"npcs"):
+		if visible:
+			set_live(false)
+		return
 	var t0 := Time.get_ticks_usec()
 	_physics_work(delta)
 	PerfMonitor.add_usec(&"npcs", int(Time.get_ticks_usec() - t0))
@@ -1324,6 +1416,7 @@ func _physics_work(delta: float) -> void:
 	_guard_t = maxf(_guard_t - delta, 0.0)
 	_wary = maxf(_wary - delta * 0.08, 0.0)
 	_react_t = maxf(_react_t - delta, 0.0)
+	_tick_siege(delta)
 	if bleeding > 0.0:
 		health -= bleeding * delta
 		var stride := Vector2(velocity.x, velocity.z).length()
@@ -2032,6 +2125,7 @@ func _begin(kind: StringName, target: Node3D) -> void:
 	_cur_anim = ""
 	_play("combat/" + String(kind), false, 0.0)
 	_anim.advance(0.0)
+	Sfx.play(&"shout", global_position + Vector3.UP * 1.6, -1.0, 0.05, randf_range(1.18, 1.42))
 
 
 func _cancel_attack() -> void:
@@ -2385,10 +2479,40 @@ func _step_around_wall(direction: Vector3) -> void:
 		_detour = tangent * side + normal * 0.18
 		var col := get_slide_collision(i).get_collider()
 		var player_wall := col is BuildingPiece and ForestWorld.is_player_structure((col as BuildingPiece).structure_id) \
-			and (col as BuildingPiece).piece_id in [&"fence", &"palisade", &"wall", &"door", &"doorway"]
+			and (col as BuildingPiece).piece_class() in ["wall", "door", "fence"]
 		_detour_t = 2.4 if player_wall else 1.15
+		if player_wall and raider and raid_mode == &"attack":
+			_siege_wall = col as BuildingPiece
+			_siege_seen = 0.0
+			_detour_t = 0.6  # a war party goes through a wall, not round it
 		_path_t = 0.0  # replan after getting around it
 		return
+
+
+## Hacks at the wall in the way while the fight is on the other side of it. A wall gives the player time,
+## not safety: it has to be mended in the morning (or in the fight).
+func _tick_siege(delta: float) -> void:
+	if _siege_wall == null:
+		return
+	_siege_seen += delta
+	if not is_instance_valid(_siege_wall) or not _siege_wall.built or _siege_wall.health <= 0.0 			or _siege_seen > SIEGE_FORGET or raid_mode != &"attack" or is_dead() or _stagger_t > 0.0:
+		_siege_wall = null
+		return
+	_siege_t -= delta
+	if _siege_t > 0.0 or _attack_time >= 0.0:
+		return
+	_siege_t = SIEGE_EVERY * rng.randf_range(0.85, 1.2)
+	var to_wall := _siege_wall.global_position - global_position
+	to_wall.y = 0.0
+	if to_wall.length() > 0.05:
+		look_at(global_position + to_wall, Vector3.UP, true)
+	if _anim and _anim.has_animation(&"combat/thrust"):
+		_react_clip = "combat/thrust"
+		_react_t = 0.7
+		_cur_anim = ""
+	var at := global_position + Vector3.UP * 1.1 + global_transform.basis.z * 0.8
+	Sfx.play(&"axe_chop", at, -2.0)
+	_siege_wall.damage(SIEGE_DAMAGE)
 
 
 func _animate() -> void:

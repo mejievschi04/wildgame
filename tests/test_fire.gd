@@ -28,6 +28,38 @@ func _fire(s: GameSession, offset: Vector3) -> Campfire:
 	return s.world.spawn_structure(&"campfire", Transform3D(Basis(), s.world.ground_point(p.x, p.z)))
 
 
+func test_bonfire_capacity_warmth_and_restore() -> void:
+	var s: GameSession = await _boot()
+	var f: Campfire = s.world.spawn_structure(&"bonfire", Transform3D(Basis(), s.player.global_position + Vector3(10, 0, 0)))
+	f.add_fuel(Campfire.MAX_FUEL * 3.0)
+	eq(f.fuel, Campfire.MAX_FUEL * 2.0, "bonfire holds twice the fuel")
+	f.ignite()
+	f.simulate(Campfire.IGNITE_TIME + 1.0)
+	check(f.warmth_at(f.global_position + Vector3(10, 0, 0)) > 0.0, "bonfire warms farther away")
+	var restored: Campfire = s.world.spawn_structure(&"bonfire", Transform3D(Basis(), f.global_position + Vector3(5, 0, 0)), f.save_state())
+	eq(restored.structure_type, &"bonfire", "restored as a bonfire")
+	check(restored.fuel > Campfire.MAX_FUEL, "restored fuel preserved")
+	await _teardown(s)
+
+
+func test_choose_fuel_and_fallback() -> void:
+	var s: GameSession = await _boot()
+	var f := _fire(s, Vector3(6, 0, 0))
+	var p := s.player
+	p.inventory = Inventory.new(8)
+	p.inventory.add_item(&"stick", 2)
+	p.inventory.add_item(&"wood", 1)
+	eq(f.current_fuel(p.inventory), &"stick", "first available fuel initially selected")
+	f.perform_interaction(p, &"cycle_fuel")
+	eq(f.current_fuel(p.inventory), &"wood", "fuel choice switches to wood")
+	f.perform_interaction(p, &"interact")
+	eq(p.inventory.count_of(&"wood"), 0, "selected wood consumed")
+	eq(p.inventory.count_of(&"stick"), 2, "sticks remain")
+	eq(f.fuel, ItemDB.get_item(&"wood").fuel_seconds, "wood fuel value applied")
+	eq(f.current_fuel(p.inventory), &"stick", "falls back when selected fuel runs out")
+	await _teardown(s)
+
+
 func test_states_from_lighting_to_cold() -> void:
 	var s: GameSession = await _boot()
 	var f := _fire(s, Vector3(6, 0, 0))

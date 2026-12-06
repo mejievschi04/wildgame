@@ -177,7 +177,12 @@ func test_terrain_and_tree_textures() -> void:
 				if mat is BaseMaterial3D:
 					bark = bark or mat.albedo_texture != null
 				elif mat is ShaderMaterial:
-					foliage = foliage or mat.get_shader_parameter("albedo_tex") is Texture2D
+					# trees are tuned: bark gets the bark shader, leaves the foliage shader, both textured
+					var textured: bool = mat.get_shader_parameter("albedo_tex") is Texture2D
+					if (mat as ShaderMaterial).shader == AssetLib.BARK_SHADER:
+						bark = bark or textured
+					else:
+						foliage = foliage or textured
 			check(bark and foliage, "textured bark and foliage in %s" % path.get_file())
 
 
@@ -226,13 +231,13 @@ func test_core_loop_gather_craft_fire_cook() -> void:
 			l.perform_interaction(p, &"interact")  # the log rolls off the trunk; pick it up
 	eq(p.inventory.count_of(&"wood"), 1, "got wood")
 	# Campfire: place, fuel, ignite, warmth, cook.
-	check(Crafting.craft(ItemDB.get_recipe(&"campfire_kit"), p.inventory, []).ok, "crafted campfire kit")
 	var fire: Campfire = w.spawn_structure(&"campfire", Transform3D(Basis(), p.global_position + Vector3(1.5, 0, 0)))
 	fire.perform_interaction(p, &"interact")  # add fuel (stick)
 	check(fire.fuel > 0.0 and not fire.lit, "fuel added, not lit yet")
 	fire.perform_interaction(p, &"interact")  # ignite
 	check(fire.lit, "fire lit")
 	check("JOURNAL_FIRE" in w.journal, "fire journal entry")
+	fire.simulate(Campfire.IGNITE_TIME + 1.0)  # a fresh fire catches before it gives its full heat
 	check(w.get_warmth_at(p.global_position) > 10.0, "fire warms the player")
 	check(&"campfire" in w.get_stations_near(p.global_position), "lit fire is a crafting station")
 	p.inventory.add_item(&"meat_raw", 1)
@@ -296,14 +301,37 @@ func test_save_and_restore_world_state() -> void:
 	var w := s.world
 	var bush: ResourceNode = w.get_node_by_save_id("bush_000")
 	var berries := p.inventory.count_of(&"berries")
+	var fiber := p.inventory.count_of(&"fiber")
 	var fruit := bush.bears_fruit()
 	bush.perform_interaction(p, &"interact")
-	eq(bush.remaining, bush.capacity, "a bush is not picked by hand")
-	check(bush.on_hit(p, ItemDB.get_item(&"stone_axe")), "a bush is cut with a blade")
-	eq(bush.remaining, 0, "the cut takes the whole bush")
-	eq(p.inventory.count_of(&"berries"), berries + (bush.capacity * 2 if fruit else 0),
+	var picked := bush.remaining
+	eq(picked, bush.capacity - 1, "a bush is picked by hand")
+	check(bush._visual.visible, "picking leaves the bush standing")
+	eq(p.inventory.count_of(&"fiber"), fiber + 1, "fiber from the bush")
+	eq(p.inventory.count_of(&"berries"), berries + (1 if fruit else 0),
 		"berries only from a bush that is carrying them")
-	check(bush.get_interactions(p).is_empty(), "a cut bush is not gathered")
+	var shrub := ResourceNode.new()
+	shrub.setup("test_shrub", &"shrub")
+	check(not shrub.bears_fruit(), "a shrub carries no fruit")
+	shrub.perform_interaction(p, &"interact")
+	eq(shrub.remaining, shrub.capacity, "a shrub is not picked by hand")
+	var berries_after := p.inventory.count_of(&"berries")
+	check(shrub.on_hit(p, ItemDB.get_item(&"stone_axe")), "a shrub is cut with a blade")
+	eq(shrub.remaining, 0, "the cut takes the whole shrub")
+	eq(p.inventory.count_of(&"berries"), berries_after, "cutting a shrub gives no berries")
+	check(shrub.get_interactions(p).is_empty(), "a cut shrub is not gathered")
+	shrub.free()
+	var wild := ResourceNode.new()
+	wild.setup("test_bush_cut", &"bush")
+	var sticks := p.inventory.count_of(&"stick")
+	check(not wild.on_hit(p, null), "a bush is not cut bare-handed")
+	check(wild.on_hit(p, ItemDB.get_item(&"stone_axe")), "a bush is cut down with a blade")
+	check(wild._cut and wild.remaining == 0, "the cut bush is gone")
+	eq(p.inventory.count_of(&"stick"), sticks + 1, "its stems give a stick")
+	check(not wild.on_hit(p, ItemDB.get_item(&"stone_axe")), "a cut bush cannot be cut again")
+	wild.simulate(wild.regrow_seconds + 1.0)
+	check(not wild._cut and wild.remaining == wild.capacity, "a cut bush grows back")
+	wild.free()
 	w.spawn_structure(&"campfire", Transform3D(Basis(), p.global_position + Vector3(2, 0, 0)), {"fuel": 120.0, "lit": true})
 	w.spawn_pickup(ItemStack.new(&"flint", 3), p.global_position + Vector3(0, 1, 2))
 	w.day_night.time_hours = 18.25
@@ -318,7 +346,7 @@ func test_save_and_restore_world_state() -> void:
 	for i in 3:
 		await tree.physics_frame
 	var bush2: ResourceNode = s2.world.get_node_by_save_id("bush_000")
-	eq(bush2.remaining, 0, "a cut bush stays cut")
+	eq(bush2.remaining, picked, "a picked bush stays picked")
 	near(s2.world.day_night.time_hours, 18.25, 0.05, "time restored")
 	near(s2.player.stats.hunger, 42.0, 0.5, "stats restored")
 	eq(s2.player.inventory.count_of(&"flint_knife"), 1, "inventory restored")
@@ -466,6 +494,76 @@ func test_waterfalls_feed_the_rivers() -> void:
 	await _teardown(s)
 
 
+## Every river runs in its own bed from the waterfall that feeds it: the bed under the river's line stays below the
+## water from the plunge pool on, for hundreds of metres and across terrain chunks (TerrainLod draws ~66 m chunks),
+## with no buried stretch. One river per waterfall; each one is checked, not just the first.
+func test_rivers_run_on_from_every_waterfall() -> void:
+	var s := await _boot()
+	var w := s.world
+	var rivers: Array = ForestWorld.Layout.data.rivers
+	check(rivers.size() >= 2, "more than one river (and waterfall) to check")
+	for river: Dictionary in rivers:
+		var z0 := float(river.points[0][0])
+		var worst := -INF
+		var worst_at := 0.0
+		var along := 4.0
+		while along <= 600.0:
+			var z := z0 + along
+			var y := w.height_at(ForestWorld.Layout.river_x(river, z), z)
+			if y > worst:
+				worst = y
+				worst_at = along
+			along += 2.0
+		check(worst < ForestWorld.WATER_LEVEL - 0.5,
+				"%s: bed under the water for 600 m below its fall (highest %.2f m at +%.0f m)" % [river.name, worst, worst_at])
+	# the plunge pool sits in that same bed: the fall's foot is on the river, in water
+	for wf in w.waterfalls:
+		var ground := w.height_at(wf.foot.x, wf.foot.z)
+		check(ground < ForestWorld.WATER_LEVEL - 0.5, "%s: plunge pool is open water (ground %.2f m)" % [wf.name, ground])
+	await _teardown(s)
+
+
+## Building the world twice gives the same ground and the same falls: the river-head cut is deterministic and
+## running it again changes nothing (the bake is shared between the menu backdrop and every session of a run).
+func test_river_heads_are_deterministic() -> void:
+	var s := await _boot()
+	var w := s.world
+	var probe := PackedFloat32Array()
+	for river: Dictionary in ForestWorld.Layout.data.rivers:
+		var z0 := float(river.points[0][0])
+		for k in 40:
+			var z := z0 - 30.0 + k * 5.0
+			var cx := ForestWorld.Layout.river_x(river, maxf(z, z0))
+			for off: float in [-30.0, -12.0, 0.0, 12.0, 30.0]:
+				probe.append(w.height_at(cx + off, z))
+	var feet: Array[Vector3] = []
+	for wf in w.waterfalls:
+		feet.append(wf.foot)
+	ForestWorld._cut_river_heads()
+	var i := 0
+	var moved := 0
+	for river: Dictionary in ForestWorld.Layout.data.rivers:
+		var z0 := float(river.points[0][0])
+		for k in 40:
+			var z := z0 - 30.0 + k * 5.0
+			var cx := ForestWorld.Layout.river_x(river, maxf(z, z0))
+			for off: float in [-30.0, -12.0, 0.0, 12.0, 30.0]:
+				if absf(w.height_at(cx + off, z) - probe[i]) > 0.0001:
+					moved += 1
+				i += 1
+	eq(moved, 0, "cutting the heads a second time changes no ground")
+	var again := Waterfall.new()
+	w.add_child(again)
+	var river0: Dictionary = ForestWorld.Layout.data.rivers[0]
+	var src := Vector2(float(river0.points[0][1]), float(river0.points[0][0]))
+	var down := Vector2(ForestWorld.Layout.river_x(river0, src.y + 1.0) - src.x, 1.0).normalized()
+	again.build(w, src, down)
+	check(again.foot.distance_to(feet[0]) < 0.001 and again.lip.distance_to(w.waterfalls[0].lip) < 0.001,
+			"a waterfall rebuilt from the same river lands on the same lip and foot")
+	again.queue_free()
+	await _teardown(s)
+
+
 ## The terrain is drawn from the bake: full-resolution chunks around the camera over a coarse far mesh, and its
 ## collision (one heightmap) agrees with height_at() everywhere, near or far from the player.
 func test_terrain_lod_and_collision() -> void:
@@ -553,6 +651,10 @@ func test_player_body() -> void:
 	check(body != null and body.visible_model != null and body.shadow_model != null, "the player has a body")
 	for i in 10:
 		await tree.process_frame
+	for i in 180:  # the session drops him from just above the ground: let him land before the clips are read
+		if p.is_on_floor():
+			break
+		await tree.physics_frame
 	var sk := body.visible_model.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
 	var trim := sk.get_node("BodyTrim") as PlayerBody.BodyTrim
 	check(sk.find_bone("head") in trim.hidden, "no head in front of the camera")

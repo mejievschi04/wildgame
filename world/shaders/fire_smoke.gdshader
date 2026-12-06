@@ -50,7 +50,16 @@ void fragment() {
 	ALBEDO = col * (0.85 + 0.3 * n);
 	ALPHA = clamp(a, 0.0, 1.0) * 0.55;
 	ROUGHNESS = 1.0;
-	BACKLIGHT = col * 0.6;
+	// (translucency is in light())
 	// a rounded billow, lit on the side facing the light rather than flat like a card
 	NORMAL = normalize(vec3(p.x * 1.3, -p.y * 1.3, 0.6));
+}
+
+// The fire lights only the foot of its plume: a puff that has risen (older) leaves the glow, and by day the column
+// is sun- and sky-lit grey, not the salmon pink the orange omni light painted it from top to bottom.
+void light() {
+	float from_fire = LIGHT_IS_DIRECTIONAL ? 1.0 : 1.0 - smoothstep(0.04, 0.3, v_age);
+	float wrap = clamp(dot(NORMAL, LIGHT) * 0.5 + 0.5, 0.0, 1.0);
+	float through = clamp(dot(-NORMAL, LIGHT), 0.0, 1.0) * 0.45;  // light shining through the thin edge
+	DIFFUSE_LIGHT += (wrap + through) * ATTENUATION * LIGHT_COLOR * from_fire / PI;
 }

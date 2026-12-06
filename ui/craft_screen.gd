@@ -447,6 +447,12 @@ func _craft_now() -> void:
 	Sfx.play(&"craft", null, -3.0)
 	Events.crafted.emit(r.id)
 	Events.item_gained.emit(r.result, r.result_count - int(res.leftover))
+	var extra := player.skills.craft_extra(r)
+	if extra > 0:
+		var left := player.inventory.add_item(r.result, extra)
+		if left > 0:
+			player.world.spawn_pickup(ItemStack.new(r.result, left), player.global_position + Vector3(0, 0.5, 0))
+	player.award_xp(&"craft")
 	if int(res.leftover) > 0:
 		player.world.spawn_pickup(ItemStack.new(r.result, int(res.leftover)), player.global_position + Vector3(0, 0.5, 0))
 		Events.toast(Loc.t("MSG_INVENTORY_FULL"), &"warn")
@@ -509,12 +515,14 @@ func _stations() -> Array:
 
 func _cat_of(r: RecipeData) -> StringName:
 	var d := ItemDB.get_item(r.result)
-	if r.result in [&"bow", &"arrow"]:
+	if r.result == &"bow" or d.has_tag(&"arrow"):
 		return &"ranged"
-	if r.result in [&"torch", &"campfire_kit"]:
+	if r.result in [&"torch", &"campfire_kit", &"bonfire_kit"]:
 		return &"fire"
 	if r.result in [&"leaf_bed_kit", &"waterskin", &"waterskin_empty"]:
 		return &"shelter"
+	if d.is_wearable():
+		return &"arms"
 	if r.group == &"food":
 		return &"food"
 	if r.group == &"materials":

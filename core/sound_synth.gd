@@ -105,6 +105,101 @@ static func to_stream(buf: PackedFloat32Array, loop: bool = false) -> AudioStrea
 	return s
 
 
+# ---------------------------------------------------------------- voices
+
+## Vowel formants (F1, F2 in Hz) for the voice synth.
+const VOWELS := {&"a": Vector2(780, 1250), &"o": Vector2(520, 880), &"u": Vector2(340, 720),
+	&"i": Vector2(300, 2250), &"e": Vector2(470, 1850)}
+
+
+## A human-like voice: a glottal pulse train with jitter and breath, through two formant resonators.
+## pitch: Array of Vector2(time 0..1, Hz); vowels: Array of [time 0..1, vowel]; rough: 0..1 breath/strain.
+static func voice(dur: float, pitch: Array, vowels: Array, gain: float, rough: float, seed: int,
+		vibrato := 0.0) -> PackedFloat32Array:
+	var n := int(dur * RATE)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var phase := 0.0
+	var y1 := [0.0, 0.0]
+	var y2 := [0.0, 0.0]
+	var breath := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var u := t / dur
+		var f0 := _curve(pitch, u) * (1.0 + vibrato * sin(TAU * 5.5 * t)) * (1.0 + rng.randf_range(-0.012, 0.012))
+		phase = fmod(phase + f0 / RATE, 1.0)
+		var src := (1.0 - 2.0 * phase) * 0.6  # sawtooth: a buzzing glottis
+		breath += 0.35 * (rng.randf() * 2.0 - 1.0 - breath)
+		src += breath * rough
+		var fm := _vowel_at(vowels, u)
+		var s := 0.0
+		for k in 2:
+			var f := fm.x if k == 0 else fm.y
+			var bw := 90.0 if k == 0 else 130.0
+			var r := exp(-PI * bw / RATE)
+			var a1 := 2.0 * r * cos(TAU * f / RATE)
+			var a2 := -r * r
+			var y := (1.0 - r) * src + a1 * float(y1[k]) + a2 * float(y2[k])
+			y2[k] = y1[k]
+			y1[k] = y
+			s += y * (1.0 if k == 0 else 0.7)
+		var env := clampf(t / 0.04, 0.0, 1.0) * clampf((dur - t) / 0.12, 0.0, 1.0)
+		out[i] = s * env * gain
+	return out
+
+
+static func _curve(points: Array, u: float) -> float:
+	var prev: Vector2 = points[0]
+	for p: Vector2 in points:
+		if u <= p.x:
+			return lerpf(prev.y, p.y, clampf((u - prev.x) / maxf(p.x - prev.x, 0.0001), 0.0, 1.0))
+		prev = p
+	return prev.y
+
+
+static func _vowel_at(vowels: Array, u: float) -> Vector2:
+	var prev: Array = vowels[0]
+	for v: Array in vowels:
+		if u <= float(v[0]):
+			var w := clampf((u - float(prev[0])) / maxf(float(v[0]) - float(prev[0]), 0.0001), 0.0, 1.0)
+			return (VOWELS[prev[1]] as Vector2).lerp(VOWELS[v[1]], w)
+		prev = v
+	return VOWELS[prev[1]]
+
+
+const VOICE_NAMES := [&"raid_cry", &"raid_call", &"raid_chatter", &"raid_scream"]
+
+
+## One of a few voices for a raider sound (variant k: a different man, a little higher or lower, rougher).
+static func build_voice(name: StringName, k: int) -> PackedFloat32Array:
+	var m: float = [1.0, 0.86, 1.13, 0.94][k % 4]
+	var seed := 900 + k * 17 + hash(name) % 97
+	match name:
+		&"raid_cry":  # the war cry: a long rising howl that breaks at the top
+			var b := voice(1.35, [Vector2(0, 170 * m), Vector2(0.3, 330 * m), Vector2(0.75, 310 * m), Vector2(1, 210 * m)],
+				[[0.0, &"o"], [0.3, &"a"], [0.8, &"a"], [1.0, &"e"]], 1.0, 0.55, seed, 0.035)
+			return normalize(b, 0.95)
+		&"raid_call":  # the signal between them, carried far: "hu-HOOO"
+			var b := voice(0.28, [Vector2(0, 250 * m), Vector2(1, 290 * m)], [[0.0, &"u"], [1.0, &"u"]], 1.0, 0.25, seed)
+			mix(b, voice(0.62, [Vector2(0, 300 * m), Vector2(0.35, 430 * m), Vector2(1, 340 * m)],
+				[[0.0, &"u"], [0.5, &"o"], [1.0, &"u"]], 1.0, 0.25, seed + 1, 0.02), 0.36)
+			return normalize(b, 0.9)
+		&"raid_chatter":  # the clicking, barking chatter while they circle
+			var b := silence(1.1)
+			for s in 5:
+				var f: float = (190.0 + 35.0 * ((s * 7 + k) % 3)) * m
+				mix(b, voice(0.13, [Vector2(0, f), Vector2(1, f * 0.85)], [[0.0, &"a"], [1.0, &"e"]], 0.9, 0.45, seed + s), 0.05 + s * 0.19)
+				mix(b, noise(0.012, 7000, 2500, 0.0005, 0.004, 0.8, seed + 40 + s), 0.0 + s * 0.19)
+			return normalize(b, 0.8)
+		&"raid_scream":  # a man going down
+			var b := voice(0.95, [Vector2(0, 360 * m), Vector2(0.2, 420 * m), Vector2(1, 150 * m)],
+				[[0.0, &"a"], [0.6, &"e"], [1.0, &"u"]], 1.0, 0.8, seed, 0.05)
+			return normalize(b, 0.9)
+	return silence(0.1)
+
+
 # ---------------------------------------------------------------- recipes
 
 static func build(name: StringName) -> PackedFloat32Array:

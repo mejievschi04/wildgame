@@ -87,3 +87,19 @@ func test_death_and_roundtrip() -> void:
 	check(s2.has_condition(&"food_poisoning"), "condition restored")
 	s.damage(1000.0, &"fall")
 	check(s.dead and s.death_cause == &"fall", "death recorded")
+
+
+func test_a_kill_buys_one_skill() -> void:
+	var book := SkillBook.new()
+	check(book.points == 0 and book.level == 1, "a new hunter has no points")
+	check(book.add_xp(&"kill_danger") == 1, "one dangerous kill is a level")
+	check(book.can_learn(&"animal_wounds"), "the first hunting skill is open")
+	check(book.learn(&"animal_wounds"), "the point is spent")
+	check(book.has(&"animal_wounds") and book.points == 0, "the skill is known and the point is gone")
+	check(not book.can_learn(&"animal_wounds_2"), "the next rank waits for another point")
+	book.points = 1
+	check(book.learn(&"animal_wounds_2"), "the second rank needs the first")
+	check(is_equal_approx(book.animal_damage(10.0), 16.0), "deep wounds hit harder")
+	var saved := SkillBook.new()
+	saved.from_dict(book.to_dict())
+	check(saved.has(&"animal_wounds_2") and saved.level == book.level, "skills survive a save")

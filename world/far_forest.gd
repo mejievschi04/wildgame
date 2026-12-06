@@ -12,7 +12,6 @@ const BANDS := 16
 const BEGIN := 95.0  # = Vegetation.LOAD_RADIUS × CHUNK: real trees are always loaded at least this far
 ## Where the impostors stop, by video quality. Past this the aerial fog has already taken the crowns,
 ## so drawing them further only fills the screen. The fade margin dissolves the last band into that fog.
-const END := {0: 700.0, 1: 900.0, 2: 1200.0}
 const END_FADE := 140.0
 const IMPOSTOR_PX := 512
 const CACHE_DIR := "res://assets/textures/impostors"
@@ -335,11 +334,11 @@ func _mask(mask: Image, x: float, z: float) -> float:
 
 
 func _draw_end() -> float:
-	return float(END[clampi(int(Settings.get_value("video", "quality")), 0, 2)])
+	return float(Settings.quality().far_end)
 
 
 func _on_settings(section: String, key: String) -> void:
-	if section != "video" or key != "quality":
+	if section != "video" or key not in ["quality", "view_dist"]:
 		return
 	var end := _draw_end()
 	for child in get_children():

@@ -17,7 +17,7 @@ func _ready() -> void:
 
 func _make(amount: int, life: float, box: Vector3, size: float, color: Color, blink: bool) -> GPUParticles3D:
 	var p := GPUParticles3D.new()
-	p.amount = amount
+	p.amount = Settings.particle_amount(amount)
 	p.lifetime = life
 	p.preprocess = life
 	p.local_coords = false

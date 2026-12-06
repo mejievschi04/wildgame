@@ -20,11 +20,11 @@ const DOOR_W := 1.0
 const DOOR_H := 1.95
 ## Window opening in wall-local coordinates (x along the wall, y up from the floor).
 const WINDOW := Rect2(-0.36, 0.95, 0.72, 0.56)
-## Pitched roof (local to the roof socket = top of the walls): ridge along X.
-const EAVE_Z := 1.32
-const EAVE_Y := -0.14
-const RIDGE_Y := 0.9
-const ROOF_HALF_X := 1.22
+## Flat roof on the wall-top socket. Wider than the 2 m bay so the eave overhangs the walls.
+const ROOF_HALF := 1.65
+const ROOF_DECK_Y := 0.14
+## Upper floor thickness. The walk surface sits this far above the wall-top socket.
+const STORY_DECK := 0.18
 
 
 static func build(id: StringName, tier: int = 0, seed: int = 0) -> Node3D:
@@ -34,23 +34,51 @@ static func build(id: StringName, tier: int = 0, seed: int = 0) -> Node3D:
 	var m := Acc.new()
 	var stages := 1
 	match id:
+		&"campfire", &"bonfire":
+			var stage := Node3D.new()
+			stage.name = "Stage0"
+			root.add_child(stage)
+			var pit := AssetLib.instance(AssetLib.PROPS[&"fire_pit"])
+			pit.scale = Vector3.ONE * (1.445 if id == &"bonfire" else 0.85)
+			stage.add_child(pit)
+			root.set_meta("stages", 1)
+			return root
+		&"leaf_bed":
+			var stage := Node3D.new()
+			stage.name = "Stage0"
+			root.add_child(stage)
+			Graybox.part_mat(stage, Graybox.box(Vector3(0.82, 0.2, 1.85)), Graybox.tex("Thatch", Color(0.78, 0.7, 0.42), 1.5), Vector3(0, 0.15, 0))
+			root.set_meta("stages", 1)
+			return root
 		&"foundation": stages = _foundation(m, tier, rng)
 		&"wall": stages = _wall(m, tier, WALL_H, Rect2(), rng)
+		&"log_wall": stages = _wall(m, 1, WALL_H, Rect2(), rng)
+		&"mud_wall": stages = _wall_mud(m, rng)
+		&"bone_wall": stages = _wall_bone(m, rng)
 		&"doorway": stages = _wall(m, tier, WALL_H, Rect2(-DOOR_W * 0.5, 0.0, DOOR_W, DOOR_H), rng)
 		&"window_wall": stages = _wall(m, tier, WALL_H, WINDOW, rng)
 		&"half_wall": stages = _wall(m, tier, HALF_WALL_H, Rect2(), rng)
 		&"pillar": stages = _pillar(m, tier, rng)
 		&"roof": stages = _roof(m, tier, rng)
+		&"leaf_roof": stages = _leaf_roof(m, rng)
+		&"log_roof": stages = _log_roof(m, rng)
 		&"gable": stages = _gable(m, rng)
+		&"platform": stages = _platform(m, rng)
+		&"stairs": stages = _stairs(m)
+		&"ladder": stages = _ladder(m)
 		&"fence": stages = _fence(m, rng)
 		&"palisade": stages = _palisade(m, rng)
 		&"garden_bed": stages = _garden_bed(m, rng)
 		&"snare": stages = _snare(m)
+		&"noose": stages = _noose(m)
 		&"spike_trap": stages = _spike_trap(m, rng)
+		&"deadfall": stages = _deadfall(m)
+		&"defensive_spikes": stages = _defensive_spikes(m, rng)
 		&"hut", &"house", &"longhouse", &"canopy", &"lookout":
 			_dwelling_model(root, id)
 			return root
 		&"smoker": stages = _smoker(m, rng)
+		&"rain_catcher": stages = _rain_catcher(m, rng)
 		&"drying_rack":
 			stages = _drying_rack(m, rng)
 			var dry := Node3D.new()
@@ -66,6 +94,7 @@ static func build(id: StringName, tier: int = 0, seed: int = 0) -> Node3D:
 			m.commit(hinge)
 			root.set_meta("stages", stages)
 			return root
+		&"chest": stages = _chest(m)
 		&"storage":
 			var s0 := Node3D.new()
 			s0.name = "Stage0"
@@ -108,6 +137,7 @@ static func m_stone() -> Material: return _m("Rock", Color(0.95, 0.94, 0.92), 1.
 static func m_plank() -> Material: return _m("CutWood", Color(0.86, 0.76, 0.62), 1.2)
 static func m_bark() -> Material: return _m("Log", Color(0.66, 0.6, 0.55), 2.2)
 static func m_leather() -> Material: return _m("Leather", Color(0.8, 0.7, 0.6), 3.0)
+static func m_bone() -> Material: return _m("Rock", Color(0.94, 0.9, 0.8), 1.5)
 
 
 # ---------------------------------------------------------------- walls
@@ -203,6 +233,39 @@ static func _wall_stone(m: Acc, h: float, hole: Rect2, rng: RandomNumberGenerato
 	if hole.size != Vector2.ZERO:
 		m.box(2, m_log(), Transform3D(Basis(), Vector3(hole.get_center().x, hole.end.y + 0.08, 0)), Vector3(hole.size.x + 0.5, 0.16, 0.3))
 	return 3
+
+
+## Packed clay, the Green Hell mud wall: a footing course, then thick slabs. No timber frame.
+static func _wall_mud(m: Acc, rng: RandomNumberGenerator) -> int:
+	var h := WALL_H
+	var y := 0.0
+	var course := 0
+	while y < h - 0.08:
+		var ch := minf(rng.randf_range(0.28, 0.38), h - y)
+		var x := -1.0
+		while x < 1.0:
+			var w := minf(rng.randf_range(0.4, 0.62), 1.0 - x)
+			var b := Basis.from_euler(Vector3(rng.randf_range(-0.02, 0.02), rng.randf_range(-0.03, 0.03), rng.randf_range(-0.02, 0.02)))
+			m.box(0 if course == 0 else 1, m_daub(), Transform3D(b, Vector3(x + w * 0.5, y + ch * 0.5, 0)),
+				Vector3(w - 0.02, ch - 0.03, rng.randf_range(0.32, 0.4)))
+			x += w
+		y += ch
+		course += 1
+	m.pole(1, m_stake(), Vector3(-1.0, h - 0.04, 0), Vector3(1.0, h - 0.04, 0), 0.04, 0.035, 5)
+	return 2
+
+
+## Bones lashed to a stick frame. Lighter than logs, still holds a roof.
+static func _wall_bone(m: Acc, rng: RandomNumberGenerator) -> int:
+	for sx in [-0.95, 0.95]:
+		m.pole(0, m_post(), Vector3(sx, -0.05, 0), Vector3(sx, WALL_H, 0), 0.055, 0.045, 6)
+	for y in [0.4, 1.15, WALL_H - 0.08]:
+		m.pole(0, m_stake(), Vector3(-1.0, y, 0), Vector3(1.0, y, 0), 0.028, 0.024, 5)
+	for i in 8:
+		var x := -0.78 + i * 0.22
+		m.pole(1, m_bone(), Vector3(x, 0.08, rng.randf_range(-0.02, 0.02)), Vector3(x, WALL_H - 0.12, rng.randf_range(-0.02, 0.02)),
+			0.04, 0.03, 6)
+	return 2
 
 
 ## Vertical spans [y0, y1] of a stake at x, cut around the opening.
@@ -312,61 +375,93 @@ static func _pillar(m: Acc, tier: int, rng: RandomNumberGenerator) -> int:
 	return 2
 
 
-## Point on a roof slope: t along the slope 0 (eave) .. 1 (ridge), side +1 / -1 (z), x along the ridge.
-static func _slope(side: float, t: float, x: float, lift: float = 0.0) -> Vector3:
-	var p := Vector3(x, lerpf(EAVE_Y, RIDGE_Y, t), side * lerpf(EAVE_Z, 0.0, t))
-	return p + _slope_normal(side) * lift
-
-
-static func _slope_normal(side: float) -> Vector3:
-	return Vector3(0, EAVE_Z, side * (RIDGE_Y - EAVE_Y)).normalized()
-
-
 static func _roof(m: Acc, tier: int, rng: RandomNumberGenerator) -> int:
-	# Stage 0: ridge pole + rafters.  Stage 1: battens.  Stage 2: thatch (tier 0) or bark shingles (tier 1).
-	m.pole(0, m_log(), Vector3(-ROOF_HALF_X - 0.05, RIDGE_Y, 0), Vector3(ROOF_HALF_X + 0.05, RIDGE_Y, 0), 0.07, 0.065, 8)
-	for side in [-1.0, 1.0]:
-		for x in [-1.08, -0.36, 0.36, 1.08]:
-			m.pole(0, m_post(), _slope(side, -0.04, x), _slope(side, 1.02, x), 0.045, 0.04, 6)
-		for k in 6:
-			var t := 0.06 + k * 0.17
-			m.pole(1, m_stake(), _slope(side, t, -ROOF_HALF_X, 0.05), _slope(side, t, ROOF_HALF_X, 0.05), 0.022, 0.022, 5)
-	var slope_len := Vector2(EAVE_Z, RIDGE_Y - EAVE_Y).length()
-	var pitch := atan2(RIDGE_Y - EAVE_Y, EAVE_Z)
+	# Flat deck, larger than the bay. Stage 0: joists. Stage 1: battens. Stage 2: thatch or bark.
+	for z in [-1.15, -0.38, 0.38, 1.15]:
+		m.pole(0, m_log(), Vector3(-ROOF_HALF + 0.04, 0.05, z), Vector3(ROOF_HALF - 0.04, 0.05, z), 0.055, 0.05, 7)
+	for i in 9:
+		var x := lerpf(-ROOF_HALF + 0.1, ROOF_HALF - 0.1, i / 8.0)
+		m.pole(1, m_stake(), Vector3(x, 0.1, -ROOF_HALF + 0.02), Vector3(x, 0.1, ROOF_HALF - 0.02), 0.022, 0.02, 5)
 	if tier == 0:
-		for side in [-1.0, 1.0]:
-			var eave := _slope(side, 0.0, 0.0)
-			_thatch(m, 2, eave, (_slope(side, 1.0, 0.0) - eave).normalized(), _slope_normal(side), ROOF_HALF_X + 0.06, slope_len, 6, 0.08, rng)
-		m.pole(2, m_thatch_dark(), Vector3(-ROOF_HALF_X - 0.08, RIDGE_Y + 0.12, 0), Vector3(ROOF_HALF_X + 0.08, RIDGE_Y + 0.12, 0), 0.2, 0.2, 8)
-		for x in [-0.9, -0.3, 0.3, 0.9]:  # binding withies over the ridge cap
-			m.pole(2, m_stake(), Vector3(x, RIDGE_Y - 0.05, -0.22), Vector3(x, RIDGE_Y + 0.33, 0.0), 0.02, 0.02, 4, false)
-			m.pole(2, m_stake(), Vector3(x, RIDGE_Y + 0.33, 0.0), Vector3(x, RIDGE_Y - 0.05, 0.22), 0.02, 0.02, 4, false)
+		_thatch(m, 2, Vector3(0, ROOF_DECK_Y, -ROOF_HALF), Vector3(0, 0, 1), Vector3.UP, ROOF_HALF, ROOF_HALF * 2.0, 8, 0.02, rng)
 	else:
-		# Bark shingles: rows of overlapping slabs, staggered, each slightly tilted out.
-		for side in [-1.0, 1.0]:
-			var rows := 7
-			for r in rows:
-				var t := float(r) / rows
-				var x := -ROOF_HALF_X - (0.15 if r % 2 == 1 else 0.0)
-				while x < ROOF_HALF_X:
-					var w := minf(rng.randf_range(0.26, 0.36), ROOF_HALF_X + 0.04 - x)
-					var tilt := pitch + deg_to_rad(rng.randf_range(4.0, 8.0))
-					var b := Basis(Vector3.RIGHT, side * tilt).rotated(Vector3.UP, rng.randf_range(-0.04, 0.04))
-					m.box(2, m_bark(), Transform3D(b, _slope(side, t + 0.6 / rows, x + w * 0.5, 0.1)), Vector3(w - 0.015, 0.025, slope_len / rows + 0.12))
-					x += w
-		m.box(2, m_plank(), Transform3D(Basis(Vector3.RIGHT, deg_to_rad(45)), Vector3(0, RIDGE_Y + 0.1, 0)), Vector3(ROOF_HALF_X * 2 + 0.1, 0.18, 0.18))
+		var rows := 8
+		var course := (ROOF_HALF * 2.0) / rows
+		for r in rows:
+			var z := -ROOF_HALF + course * (float(r) + 0.45)
+			var along := -ROOF_HALF - (0.12 if r % 2 == 1 else 0.0)
+			while along < ROOF_HALF:
+				var w := minf(rng.randf_range(0.28, 0.4), ROOF_HALF + 0.02 - along)
+				m.box(2, m_bark(), Transform3D(Basis(), Vector3(along + w * 0.5, ROOF_DECK_Y + 0.08, z)),
+					Vector3(w - 0.02, 0.03, course + 0.08))
+				along += w
 	return 3
 
 
-## Gable end: fills the triangle under the pitched roof (wattle frame, then daub).
+## Broad leaves on a light frame. Cheaper than thatch, and it keeps less heat.
+static func _leaf_roof(m: Acc, rng: RandomNumberGenerator) -> int:
+	for z in [-1.15, 0.0, 1.15]:
+		m.pole(0, m_stake(), Vector3(-ROOF_HALF + 0.06, 0.04, z), Vector3(ROOF_HALF - 0.06, 0.04, z), 0.04, 0.035, 5)
+	_thatch(m, 1, Vector3(0, ROOF_DECK_Y, -ROOF_HALF), Vector3(0, 0, 1), Vector3.UP, ROOF_HALF, ROOF_HALF * 2.0, 5, 0.01, rng, true)
+	return 2
+
+
+## A deck of split logs. Heavier than thatch, and it holds the heat.
+static func _log_roof(m: Acc, rng: RandomNumberGenerator) -> int:
+	for z in [-1.2, 0.0, 1.2]:
+		m.pole(0, m_log(), Vector3(-ROOF_HALF + 0.05, 0.06, z), Vector3(ROOF_HALF - 0.05, 0.06, z), 0.07, 0.06, 7)
+	for i in 9:
+		var x := lerpf(-ROOF_HALF + 0.12, ROOF_HALF - 0.12, i / 8.0)
+		m.pole(1, m_log(), Vector3(x, 0.2, -ROOF_HALF), Vector3(x + rng.randf_range(-0.02, 0.02), 0.2, ROOF_HALF), 0.11, 0.09, 8)
+	return 2
+
+
+## Upper floor: joists then planks. Origin is the wall-top socket; the deck top is STORY_DECK.
+static func _platform(m: Acc, rng: RandomNumberGenerator) -> int:
+	for sz in [-0.55, 0.0, 0.55]:
+		m.pole(0, m_log(), Vector3(-0.95, 0.06, sz), Vector3(0.95, 0.06, sz), 0.07, 0.06, 7)
+	for i in 7:
+		var x := -0.86 + i * 0.287
+		m.box(1, m_plank(), Transform3D(Basis.from_euler(Vector3(0, rng.randf_range(-0.01, 0.01), 0)),
+			Vector3(x, 0.14, rng.randf_range(-0.02, 0.02))), Vector3(0.26, 0.05, 1.96))
+	return 2
+
+
+## One flight across the bay. Local +Z climbs from the lower floor (y = -WALL_H) to the storey deck.
+static func _stairs(m: Acc) -> int:
+	var y0 := -WALL_H
+	var y1 := STORY_DECK
+	var z0 := -1.0
+	var z1 := 0.62
+	var pitch := atan2(y1 - y0, z1 - z0)
+	var along := Basis(Vector3.RIGHT, pitch)
+	for side in [-0.52, 0.52]:
+		m.pole(0, m_log(), Vector3(side, y0 - 0.06, z0), Vector3(side, y1 - 0.06, z1), 0.06, 0.05, 7)
+	for i in 8:
+		var t := (float(i) + 0.5) / 8.0
+		var p := Vector3(0, lerpf(y0, y1, t), lerpf(z0, z1, t))
+		m.box(1, m_plank(), Transform3D(along, p), Vector3(1.15, 0.06, 0.28))
+	m.box(1, m_plank(), Transform3D(Basis(), Vector3(0, y1 - 0.02, 0.9)), Vector3(1.2, 0.06, 0.5))
+	return 2
+
+
+## Vertical ladder against a wall face. Local +Z points out from the wall.
+static func _ladder(m: Acc) -> int:
+	var top := WALL_H + 0.15
+	for side in [-0.28, 0.28]:
+		m.pole(0, m_post(), Vector3(side, 0.05, 0.04), Vector3(side, top, 0.04), 0.035, 0.03, 6)
+	var y := 0.28
+	while y < top - 0.05:
+		m.pole(1, m_stake(), Vector3(-0.28, y, 0.06), Vector3(0.28, y, 0.06), 0.02, 0.018, 4)
+		y += 0.28
+	return 2
+
+
+## Gable end: a fascia under the flat eave, not a triangle sticking up through the deck.
 static func _gable(m: Acc, rng: RandomNumberGenerator) -> int:
-	var ridge := RIDGE_Y - 0.1
-	m.pole(0, m_post(), Vector3(0, 0.0, 0), Vector3(0, ridge, 0), 0.05, 0.045)
-	for sx in [-1.0, 1.0]:
-		m.pole(0, m_post(), Vector3(sx * 1.0, 0.05, 0), Vector3(0, ridge, 0), 0.04, 0.04)
-		m.pole(0, m_stake(), Vector3(sx * 0.5, 0.0, 0), Vector3(sx * 0.5, ridge * 0.5 + 0.05, 0), 0.025, 0.025, 5)
-	var poly := PackedVector2Array([Vector2(-0.98, 0.0), Vector2(0.98, 0.0), Vector2(0.98, 0.08), Vector2(0.0, ridge - 0.02), Vector2(-0.98, 0.08)])
-	m.slab(1, m_daub(), Transform3D(Basis(), Vector3(0, 0, rng.randf_range(-0.005, 0.005))), poly, 0.13)
+	var span := ROOF_HALF * 2.0 - 0.08
+	m.pole(0, m_post(), Vector3(-span * 0.5, 0.02, 0), Vector3(span * 0.5, 0.02, 0), 0.045, 0.04)
+	m.box(1, m_plank(), Transform3D(Basis(), Vector3(0, 0.16, rng.randf_range(-0.004, 0.004))), Vector3(span, 0.28, 0.1))
 	return 2
 
 
@@ -440,18 +535,51 @@ static func _spike_trap(m: Acc, rng: RandomNumberGenerator) -> int:
 	return 1
 
 
+## A rope loop hung from a crossbar. Big enough for a bear, not for a mammoth.
+static func _noose(m: Acc) -> int:
+	for side in [-0.45, 0.45]:
+		m.pole(0, m_post(), Vector3(side, -0.25, 0), Vector3(side, 1.7, 0), 0.045, 0.04, 6)
+	m.pole(0, m_log(), Vector3(-0.5, 1.62, 0), Vector3(0.5, 1.62, 0), 0.04, 0.035, 6)
+	m.pole(0, m_leather(), Vector3(0, 1.58, 0), Vector3(0, 0.9, 0), 0.012, 0.012, 4)
+	for i in 8:
+		var a := TAU * i / 8.0
+		var b := TAU * (i + 1) / 8.0
+		m.pole(0, m_leather(), Vector3(cos(a) * 0.18, 0.78, sin(a) * 0.18), Vector3(cos(b) * 0.18, 0.78, sin(b) * 0.18), 0.012, 0.012, 4)
+	return 1
+
+
+## A log cocked on a trigger stick. Anything that trips it takes the fall, including the builder.
+static func _deadfall(m: Acc) -> int:
+	for side in [-0.72, 0.72]:
+		m.pole(0, m_post(), Vector3(side, -0.2, -0.55), Vector3(side, 1.35, -0.55), 0.06, 0.05, 6)
+	m.pole(0, m_stake(), Vector3(-0.72, 1.28, -0.55), Vector3(0.72, 1.28, -0.55), 0.035, 0.03, 5)
+	m.pole(0, m_log(), Vector3(0, 1.15, -0.75), Vector3(0, 0.55, 0.85), 0.12, 0.1, 8)
+	m.pole(0, m_stake(), Vector3(0, -0.05, 0.72), Vector3(0, 0.52, 0.78), 0.022, 0.016, 5)
+	return 1
+
+
+## A row of stakes leaned toward the outside of the camp. Solid, and the points wound what presses them.
+static func _defensive_spikes(m: Acc, rng: RandomNumberGenerator) -> int:
+	m.pole(0, m_log(), Vector3(-1.0, 0.18, -0.08), Vector3(1.0, 0.18, -0.08), 0.05, 0.045, 6)
+	for i in 7:
+		var x := -0.9 + i * 0.3
+		var top := rng.randf_range(1.4, 1.65)
+		m.pole(0, m_log(), Vector3(x, -0.3, -0.15), Vector3(x, top, 0.62), 0.055, 0.012, 7)
+	return 1
+
+
 ## Thatch: overlapping courses laid from the eave up, each a straw mat with a shaggy fringe of uneven bundles
 ## hanging over the course below. eave = centre of the eave line, up = unit vector up the slope, nrm = slope
 ## normal, half_w = half width across the slope, length = eave-to-top distance, lift = clearance over the poles.
 static func _thatch(m: Acc, stage: int, eave: Vector3, up: Vector3, nrm: Vector3, half_w: float, length: float,
-		rows: int, lift: float, rng: RandomNumberGenerator) -> void:
+		rows: int, lift: float, rng: RandomNumberGenerator, dark := false) -> void:
 	var across := up.cross(nrm).normalized()
 	var basis := Basis(across, nrm, across.cross(nrm))  # X across, Y out of the roof, Z along the slope
 	var course := length / rows
 	for r in rows:
 		var t0 := r * course
 		var out := lift + 0.06 + r * 0.018  # each course sits a little proud of the one below
-		var mat := m_thatch() if r % 2 == 0 else m_thatch_dark()
+		var mat := (m_bark() if r % 2 == 0 else m_thatch_dark()) if dark else (m_thatch() if r % 2 == 0 else m_thatch_dark())
 		m.box(stage, mat, Transform3D(basis, eave + up * (t0 + course * 0.6) + nrm * out), Vector3(half_w * 2.0 + 0.06, 0.1, course * 1.25))
 		var x := -half_w
 		while x < half_w:
@@ -501,6 +629,18 @@ static func _smoker(m: Acc, rng: RandomNumberGenerator) -> int:
 	return 2
 
 
+## Four stakes and a hide slung between them, sagging into a bowl that holds the rain.
+static func _rain_catcher(m: Acc, rng: RandomNumberGenerator) -> int:
+	for c in [Vector2(-0.55, -0.55), Vector2(0.55, -0.55), Vector2(0.55, 0.55), Vector2(-0.55, 0.55)]:
+		m.pole(0, m_stake(), Vector3(c.x, -0.05, c.y), Vector3(c.x * 1.08, 1.05 + rng.randf_range(-0.04, 0.04), c.y * 1.08), 0.035, 0.03, 5)
+	for i in 4:  # the hide: a shallow bowl of four sloping panels
+		var a := PI * 0.5 * i
+		var d := Vector3(cos(a), 0, sin(a))
+		var b := Basis(Vector3.UP, -a).rotated(Vector3.UP.cross(d).normalized(), deg_to_rad(16.0))
+		m.box(1, m_leather(), Transform3D(b, d * 0.3 + Vector3.UP * 0.86), Vector3(0.62, 0.03, 1.15))
+	return 2
+
+
 static func _drying_rack(m: Acc, rng: RandomNumberGenerator) -> int:
 	for sx in [-0.75, 0.75]:
 		m.pole(0, m_stake(), Vector3(sx, -0.05, 0.5), Vector3(sx, 1.62, -0.02), 0.045, 0.035, 5)
@@ -527,6 +667,16 @@ static func _door(m: Acc, rng: RandomNumberGenerator) -> int:
 	for y in [0.35, DOOR_H - 0.35]:
 		m.box(1, m_leather(), Transform3D(Basis(), Vector3(0.05, y, 0.0)), Vector3(0.16, 0.12, 0.09))
 	return 2
+
+
+## A plank chest, wider than the stick basket: body, lid, four feet, a leather latch.
+static func _chest(m: Acc) -> int:
+	m.box(0, m_plank(), Transform3D(Basis(), Vector3(0, 0.42, 0)), Vector3(1.5, 0.62, 0.9))
+	m.box(0, m_bark(), Transform3D(Basis(), Vector3(0, 0.82, 0)), Vector3(1.58, 0.16, 0.98))
+	for c in [Vector2(-0.62, -0.34), Vector2(0.62, -0.34), Vector2(0.62, 0.34), Vector2(-0.62, 0.34)]:
+		m.box(0, m_log(), Transform3D(Basis(), Vector3(c.x, 0.06, c.y)), Vector3(0.14, 0.12, 0.14))
+	m.box(0, m_leather(), Transform3D(Basis(), Vector3(0, 0.55, 0.46)), Vector3(0.1, 0.46, 0.04))
+	return 1
 
 
 # ---------------------------------------------------------------- mesh accumulator

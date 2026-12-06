@@ -9,9 +9,9 @@ signal closed
 ## Hide board, one trade at a time: shelter, walls, camp, traps. The old ring no longer fits the pieces.
 const GROUPS := [
 	["BUILD_GROUP_SHELTER", ["hut", "house", "longhouse", "canopy", "lookout", "foundation"]],
-	["BUILD_GROUP_WALLS", ["wall", "doorway", "window_wall", "half_wall", "door", "pillar", "roof", "gable", "fence", "palisade"]],
-	["BUILD_GROUP_CAMP", ["storage", "drying_rack", "smoker", "garden_bed"]],
-	["BUILD_GROUP_TRAPS", ["snare", "spike_trap"]],
+	["BUILD_GROUP_WALLS", ["wall", "log_wall", "mud_wall", "bone_wall", "doorway", "window_wall", "half_wall", "door", "pillar", "roof", "leaf_roof", "log_roof", "platform", "stairs", "ladder", "gable", "fence", "palisade", "defensive_spikes"]],
+	["BUILD_GROUP_CAMP", ["campfire", "bonfire", "leaf_bed", "storage", "chest", "drying_rack", "smoker", "rain_catcher", "garden_bed"]],
+	["BUILD_GROUP_TRAPS", ["snare", "noose", "spike_trap", "deadfall"]],
 ]
 
 var player: Player

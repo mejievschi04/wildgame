@@ -2,7 +2,7 @@ class_name InventoryScreen
 extends Control
 ## Inventory, crafting and the journal in one tabbed screen: a tab strip with a painted underline,
 ## a scraped hide (cave paintings and the vitals ring on its left), stone-slab cards on the right.
-## Build opens the build menu. Skills and tribe are placeholders.
+## Build opens the build menu. Tribe is still a placeholder. Skills are spent here.
 
 signal closed
 signal build_requested
@@ -16,7 +16,8 @@ var _tab_buttons: Array[Button] = []
 const CRAFT_PAGE := 4
 var _tab_pages: Array[int] = [0, CRAFT_PAGE, -1, 2, 3, 1]
 var craft_page: CraftScreen
-const SECTIONS := [["POUCH_WEAPONS", [&"weapon", &"tool"]], ["POUCH_FOOD", [&"food", &"drink"]],
+var skill_page: SkillScreen
+const SECTIONS := [["POUCH_WEAPONS", [&"weapon", &"tool", &"clothing"]], ["POUCH_FOOD", [&"food", &"drink"]],
 	["POUCH_MEDICAL", [&"medical"]], ["POUCH_CAMP", [&"placeable"]], ["POUCH_MATERIALS", [&"resource"]]]
 const CELL := 96.0
 ## Pouch cell size, fitted to the sheet width (6 columns).
@@ -26,6 +27,7 @@ var _pouch: GridContainer
 var _space_label: Label
 var _selected_id: StringName = &""
 var _selected_hand := false
+var _selected_worn := false  # the clothing on the body is selected
 var _detail_title: Label
 var _detail_cat: Label
 var _detail_text: Label
@@ -67,7 +69,8 @@ func _ready() -> void:
 	root.add_child(pages)
 	_pages.append(_build_inventory_page())
 	_pages.append(_build_journal_page())
-	_pages.append(_soon_page("skills", "TAB_SKILLS"))
+	skill_page = SkillScreen.new()
+	_pages.append(skill_page)
 	_pages.append(_soon_page("tribe", "TAB_TRIBE"))
 	craft_page = CraftScreen.new()
 	_pages.append(craft_page)
@@ -82,6 +85,8 @@ func _ready() -> void:
 func bind(p: Player) -> void:
 	player = p
 	craft_page.bind(p)
+	skill_page.bind(p)
+	p.skills.changed.connect(func() -> void: _dirty = true)
 	p.inventory.changed.connect(func() -> void: _dirty = true)
 
 
@@ -118,6 +123,8 @@ func _set_tab(i: int) -> void:
 		_bar_close.text = Loc.t("INV_BAR_CLOSE")
 	if i == CRAFT_PAGE and craft_page:
 		craft_page.shown()
+	if i == 2 and skill_page:
+		skill_page.shown()
 	_dirty = true
 
 
@@ -220,6 +227,9 @@ func _bar_button(key: String, text: String, cb: Callable) -> Button:
 
 
 func _drop_selected() -> void:
+	if _selected_worn:
+		player.drop_worn()
+		return
 	if _selected_hand:
 		player.drop_hand()
 		return
@@ -394,6 +404,8 @@ func _refresh_all() -> void:
 	_refresh_pouch()
 	_refresh_detail()
 	_refresh_journal()
+	if skill_page:
+		skill_page.shown()
 
 
 func _item_tex(id: StringName) -> Texture2D:
@@ -432,6 +444,9 @@ func _refresh_pouch() -> void:
 	var hand := inv.hand
 	if hand:
 		cells.append({"id": hand.id, "count": 1, "dur": hand.durability, "hand": true})
+	var worn := inv.worn
+	if worn:
+		cells.append({"id": worn.id, "count": 1, "dur": worn.durability, "hand": false, "worn": true})
 	var sorted: Array[StringName] = []
 	for sec: Array in SECTIONS:
 		for id in order:
@@ -443,7 +458,9 @@ func _refresh_pouch() -> void:
 		_selected_id = &""
 	if _selected_hand and hand == null:
 		_selected_hand = false
-	if _selected_id == &"" and not _selected_hand:
+	if _selected_worn and worn == null:
+		_selected_worn = false
+	if _selected_id == &"" and not _selected_hand and not _selected_worn:
 		if hand:
 			_selected_hand = true
 		elif not sorted.is_empty():
@@ -457,15 +474,17 @@ func _refresh_pouch() -> void:
 		if cell.is_empty():
 			_pouch.add_child(_empty_cell(_cell_px, false))
 		else:
-			_pouch.add_child(_item_cell(cell["id"], int(cell["count"]), int(cell["dur"]), bool(cell["hand"])))
+			_pouch.add_child(_item_cell(cell["id"], int(cell["count"]), int(cell["dur"]), bool(cell["hand"]), bool(cell.get("worn", false))))
 
 
-func _item_cell(id: StringName, count: int, dur: int, hand: bool) -> Button:
-	var on := (hand and _selected_hand) or (not hand and not _selected_hand and id == _selected_id)
+func _item_cell(id: StringName, count: int, dur: int, hand: bool, worn := false) -> Button:
+	var on := (hand and _selected_hand) or (worn and _selected_worn) 		or (not hand and not worn and not _selected_hand and not _selected_worn and id == _selected_id)
 	var d := ItemDB.get_item(id)
 	var tag := ""
 	if hand:
 		tag = Loc.t("SLOT_HAND")
+	elif worn:
+		tag = Loc.t("SLOT_WORN")
 	elif count > 1:
 		tag = "x%d" % count
 	var b := _cell_button(_item_tex(id), _cell_px, on, tag)
@@ -483,13 +502,15 @@ func _item_cell(id: StringName, count: int, dur: int, hand: bool) -> Button:
 		b.tooltip_text = d.display_name()
 	b.pressed.connect(func() -> void:
 		_selected_hand = hand
-		_selected_id = &"" if hand else id
+		_selected_worn = worn
+		_selected_id = &"" if hand or worn else id
 		Sfx.ui_click()
 		_dirty = true)
 	b.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and (ev.button_index == MOUSE_BUTTON_RIGHT or ev.double_click):
 			_selected_hand = hand
-			_selected_id = &"" if hand else id
+			_selected_worn = worn
+			_selected_id = &"" if hand or worn else id
 			_primary_use())
 	return b
 
@@ -571,6 +592,13 @@ func _fill_bars(st: ItemStack) -> void:
 	var d := st.get_data()
 	if d.damage > 0.0:
 		_meter("damage", Loc.t("TIP_DAMAGE"), "", d.damage / 40.0)
+	if d.spoil_days > 0.0 and player.world and player.world.day_night:
+		var f := player.inventory.freshness(d.id, player.world.day_night.day_length_sec)
+		_meter("hunger", Loc.t("TIP_FRESH"), "%d%%" % roundi(f * 100.0), f)
+	if d.armor > 0.0:
+		_meter("durability", Loc.t("TIP_ARMOR"), "%d%%" % roundi(d.armor * 100.0), d.armor / 0.6)
+	if d.insulation > 0.0:
+		_meter("health", Loc.t("TIP_WARMTH"), "+%d °C" % roundi(d.insulation), d.insulation / 12.0)
 	if d.has_durability():
 		_meter("durability", Loc.t("TIP_DURABILITY_SHORT"), "%d / %d" % [st.durability, d.max_durability],
 			float(st.durability) / float(d.max_durability))
@@ -618,6 +646,9 @@ func _selected_slot() -> int:
 
 
 func _primary_use() -> void:
+	if _selected_worn:
+		player.inventory.take_off()
+		return
 	if _selected_hand:
 		player.inventory.unequip()
 		return
@@ -634,7 +665,9 @@ func _refresh_detail() -> void:
 	for c in _detail_buttons.get_children():
 		c.queue_free()
 	var st: ItemStack = null
-	if _selected_hand:
+	if _selected_worn:
+		st = player.inventory.worn
+	elif _selected_hand:
 		st = player.inventory.hand
 	elif _selected_id != &"":
 		st = player.inventory.get_slot(_selected_slot())
@@ -653,12 +686,18 @@ func _refresh_detail() -> void:
 	_detail_icon.texture = _item_tex(d.id)
 	_fill_bars(st)
 	_weight_label.text = Loc.t("TIP_WEIGHT", {"v": "%.1f кг" % (d.weight * st.count)}).to_upper()
+	if _selected_worn:
+		_detail_buttons.add_child(UITheme.button(Loc.t("BTN_TAKE_OFF"), func() -> void: player.inventory.take_off()))
+		_detail_buttons.add_child(UITheme.button(Loc.t("BTN_DROP"), func() -> void: player.drop_worn()))
+		return
 	if _selected_hand:
 		_detail_buttons.add_child(UITheme.button(Loc.t("BTN_UNEQUIP"), func() -> void: player.inventory.unequip()))
 		_detail_buttons.add_child(UITheme.button(Loc.t("BTN_DROP"), func() -> void: player.drop_hand()))
 		return
 	if d.is_consumable():
 		_detail_buttons.add_child(UITheme.button(Loc.t("BTN_USE_%s" % String(d.category).to_upper()), _primary_use))
+	elif d.is_wearable():
+		_detail_buttons.add_child(UITheme.button(Loc.t("BTN_WEAR"), _primary_use))
 	elif d.is_equippable():
 		_detail_buttons.add_child(UITheme.button(Loc.t("BTN_EQUIP"), _primary_use))
 	elif d.category == &"placeable":

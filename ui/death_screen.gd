@@ -1,8 +1,11 @@
 class_name DeathScreen
 extends Control
-## Shown when the player dies: cause + load last save / main menu.
+## Shown when the player dies: cause + come to at camp / load last save / main menu.
+
+signal respawn_requested
 
 var _cause: Label
+var _wake_btn: UITheme.Row
 var _load_btn: UITheme.Row
 var _menu_btn: UITheme.Row
 
@@ -30,7 +33,13 @@ func _ready() -> void:
 	_cause = UITheme.caption("", 18, Color(UITheme.BONE, 0.82), 400)
 	v.add_child(_cause)
 	v.add_child(_rule())
-	_load_btn = _row("load", Loc.t("BTN_LOAD_LAST"), func() -> void: Game.continue_game(), true)
+	_wake_btn = _row("fire", Loc.t("BTN_WAKE_CAMP"), _on_wake, true)
+	v.add_child(_wake_btn)
+	var wake_hint := UITheme.caption(Loc.t("DEATH_WAKE_HINT"), 14, Color(UITheme.BONE, 0.6), 400)
+	wake_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	wake_hint.custom_minimum_size.x = 520
+	v.add_child(wake_hint)
+	_load_btn = _row("load", Loc.t("BTN_LOAD_LAST"), func() -> void: Game.continue_game())
 	v.add_child(_load_btn)
 	_menu_btn = _row("tent", Loc.t("MENU_MAIN_MENU"), Game.to_main_menu)
 	v.add_child(_menu_btn)
@@ -42,8 +51,12 @@ func show_death(cause: StringName) -> void:
 	_load_btn._paint()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	UITheme.show_animated(self, true)
-	var focus_btn: Button = _load_btn if not _load_btn.disabled else _menu_btn
-	focus_btn.grab_focus.call_deferred()
+	_wake_btn.grab_focus.call_deferred()
+
+
+func _on_wake() -> void:
+	visible = false
+	respawn_requested.emit()
 
 
 func _row(icon_name: String, text: String, cb: Callable, primary := false) -> UITheme.Row:

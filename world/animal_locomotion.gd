@@ -263,7 +263,8 @@ func move(delta: float) -> void:
 	else:
 		# braking for a strike it plants its feet (a run carried into the bite slid it into its target)
 		var brake := 24.0 if a.state == Animal.State.ATTACK else 10.0
-		a._speed = move_toward(a._speed, speed * align, (8.0 if speed > a._speed else brake) * delta)
+		var heft := inertia(a.species)
+		a._speed = move_toward(a._speed, speed * align, (8.0 * heft if speed > a._speed else brake * heft) * delta)
 	if wolf_limit < INF and a._speed > 0.0:
 		a._speed = minf(a._speed, wolf_limit)
 	a._push_v = HitPhysics.brake(a._push_v, HitPhysics.FEET_BRAKE, delta)
@@ -365,6 +366,16 @@ static func _fleeing_velocity(n: Node3D) -> Vector3:
 		var v := (n as CharacterBody3D).velocity
 		return Vector3(v.x, 0.0, v.z)
 	return Vector3.ZERO
+
+
+## How quickly a body gets up to speed and stops, 0.45..1 of a light animal's (a deer, a wolf: 8 m/s² up, 10 down).
+## By mass: a mammoth (6 t) takes about two seconds to reach a run and leans into its stop; a bison or a bear
+## gathers itself; the cats are burst hunters and start like the light ones. (Turning is the species' own "turn".)
+static func inertia(species: StringName) -> float:
+	var f := pow(90.0 / maxf(HitPhysics.species_mass(species), 1.0), 0.2)
+	if species in [&"lion", &"smilodon"]:
+		f *= 1.3
+	return clampf(f, 0.45, 1.0)
 
 
 ## Prey runs from all the hunters on it, the nearest most (a wolf cutting it off ahead turns it back into the others).

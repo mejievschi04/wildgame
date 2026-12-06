@@ -8,6 +8,7 @@ var player: Player
 var piece: BuildingPiece
 var _player_grid: GridContainer
 var _box_grid: GridContainer
+var _box_title: Label
 
 
 func _ready() -> void:
@@ -42,7 +43,10 @@ func _panel(parent: Container, title: String, cols: int, hide: bool) -> GridCont
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	p.add_child(v)
-	v.add_child(UITheme.caption(title.to_upper(), 22, UITheme.GOLD_HI, 600, 1))
+	var title_label := UITheme.caption(title.to_upper(), 22, UITheme.GOLD_HI, 600, 1)
+	if not hide:
+		_box_title = title_label
+	v.add_child(title_label)
 	var rule := TextureRect.new()
 	rule.texture = UITheme.tex("Stroke")
 	rule.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -62,6 +66,9 @@ func _panel(parent: Container, title: String, cols: int, hide: bool) -> GridCont
 func open(p: Player, target: BuildingPiece) -> void:
 	player = p
 	piece = target
+	if _box_title:
+		_box_title.text = piece.display_name().to_upper()
+	_box_grid.columns = 6 if piece.storage.size > 16 else 4
 	_fill(_player_grid, player.inventory)
 	_fill(_box_grid, piece.storage)
 	UITheme.show_animated(self, true)

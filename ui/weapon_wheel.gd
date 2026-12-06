@@ -123,7 +123,8 @@ func _draw() -> void:
 		var d := ItemDB.get_item(_ids[_sel])
 		name = d.display_name()
 		if _ids[_sel] == &"bow":
-			sub = Loc.t("WHEEL_ARROWS", {"n": player.inventory.count_of(&"arrow")})
+			var ammo := player.current_arrow()
+			sub = Loc.t("WHEEL_ARROWS", {"n": player.inventory.count_of(ammo)})
 		elif d.has_durability():
 			var best := 0
 			for st: ItemStack in player.inventory.slots + [player.inventory.hand]:

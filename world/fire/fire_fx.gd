@@ -212,7 +212,7 @@ func _build() -> void:
 func _emitter(n: String, amount: int, life: float, mesh: Mesh, pm: ParticleProcessMaterial) -> GPUParticles3D:
 	var p := GPUParticles3D.new()
 	p.name = n
-	p.amount = amount
+	p.amount = Settings.particle_amount(amount)
 	p.lifetime = life
 	p.randomness = 0.35
 	p.process_material = pm
@@ -392,7 +392,8 @@ func set_shadow(on: bool) -> void:
 
 
 func wants_shadow() -> bool:
-	return cast_shadows and light != null and light.visible and intensity > 0.2
+	# in full sun a fire's own shadow is washed out and costs a cube-map pass (~1.5 ms): only at dusk, night, overcast
+	return cast_shadows and light != null and light.visible and intensity > 0.2 and DayNight.daylight < 0.7
 
 
 func _log_index_shown(l: MeshInstance3D) -> bool:

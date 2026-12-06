@@ -9,6 +9,8 @@ extends Node3D
 ##   4. Budget    — at most PREDATOR_GROUPS (more at night) and DEFENSIVE_GROUPS dangerous groups at once.
 ##   5. Respawn   — killing a group empties that species for `respawn_h` in-game hours. Walking away only
 ##                  unloads them; they are back on the same ground when you return.
+##   6. From day 3 a predator that belongs in the current region also comes to the player, outside the
+##      camp itself. Days 1 and 2 stay on the marked grounds only.
 ## Persists carcasses plus the respawn timers.
 
 const BALANCE_INTERVAL := 3.0
@@ -24,6 +26,12 @@ const HOME_MEET := 45.0
 const HOME_KEEP := 120.0
 ## No predator / defensive spawns this close to a player fire or building.
 const CAMP_SAFE_RADIUS := 90.0
+## From this in-game day, a predator of the region comes to wherever the player is.
+const DANGER_FROM_DAY := 3
+## The visit lands outside the camp, close enough to be met, not inside the fire.
+const VISIT_MIN := 38.0
+const VISIT_MAX := 72.0
+const VISIT_CLEAR := 26.0
 ## A species whose group merely wandered off (despawned) comes back sooner than one that was killed.
 const DESPAWN_RESPAWN_FRACTION := 0.25
 ## Spawns are pushed out of the camera's view cone (half-angle, degrees).
@@ -102,7 +110,9 @@ func balance() -> void:
 			continue
 		var def := ItemDB.get_animal(a.species)
 		# A ranged species lives on its ground. Leaving only unloads it; a kill is what keeps it away.
-		if is_dangerous(def) and _homes(a.species).is_empty() and living(a.species).size() <= 1:
+		if bool(a.get_meta("roaming", false)) and living(a.species).size() <= 1:
+			_set_cooldown(a.species, float(def.get("respawn_h", 4)) * DESPAWN_RESPAWN_FRACTION)
+		elif is_dangerous(def) and _homes(a.species).is_empty() and living(a.species).size() <= 1:
 			_set_cooldown(a.species, float(def.get("respawn_h", 4)) * DESPAWN_RESPAWN_FRACTION)
 		a.queue_free()
 	var common: Array[StringName] = []
@@ -164,6 +174,7 @@ func balance() -> void:
 		if dangerous and not spawned.is_empty():
 			danger_spawned = true
 			budget[diet] = int(budget[diet]) - 1
+	_visit_danger(p.global_position, camp)
 
 
 func _active_groups(diet: String) -> int:
@@ -242,6 +253,8 @@ func _home_near(species: StringName, pos: Vector3, extra: float) -> Dictionary:
 
 
 func _out_of_range(a: Animal, player_pos: Vector3) -> bool:
+	if bool(a.get_meta("roaming", false)):
+		return a.global_position.distance_to(player_pos) > DESPAWN_DISTANCE
 	if not _homes(a.species).is_empty():
 		return _home_near(a.species, player_pos, HOME_KEEP).is_empty()
 	return a.global_position.distance_to(player_pos) > DESPAWN_DISTANCE
@@ -329,11 +342,66 @@ func habitat_ok(species: StringName, x: float, z: float) -> bool:
 	return hab.is_empty() or hab.has(String(world.region_at(x, z)))
 
 
-func _near_camp(pos: Vector3, camp: Array[Vector3]) -> bool:
+func _near_camp(pos: Vector3, camp: Array[Vector3], radius: float = CAMP_SAFE_RADIUS) -> bool:
 	for q in camp:
-		if Vector2(q.x, q.z).distance_to(Vector2(pos.x, pos.z)) < CAMP_SAFE_RADIUS:
+		if Vector2(q.x, q.z).distance_to(Vector2(pos.x, pos.z)) < radius:
 			return true
 	return false
+
+
+## Days 1 and 2 keep dangerous animals on their marked grounds. From day 3 one comes to the player.
+func _visit_danger(around: Vector3, camp: Array[Vector3]) -> void:
+	if world.day_night == null or not world.is_inside_tree() or world.day_night.day < DANGER_FROM_DAY:
+		return
+	var budget := {
+		"predator": (PREDATOR_GROUPS_NIGHT if world.day_night.is_night() else PREDATOR_GROUPS_DAY) - _active_groups("predator"),
+		"defensive": DEFENSIVE_GROUPS - _active_groups("defensive"),
+	}
+	var hunters: Array[StringName] = []
+	var herds: Array[StringName] = []
+	for species: StringName in ItemDB.animals.keys():
+		var def := ItemDB.get_animal(species)
+		if not is_dangerous(def) or not can_respawn(species) or living(species).size() > 0:
+			continue
+		var diet := str(def.get("diet", "prey"))
+		if int(budget.get(diet, 0)) <= 0 or not _climate_ok(species, around.x, around.z):
+			continue
+		(hunters if diet == "predator" else herds).append(species)
+	var pool: Array[StringName] = hunters if not hunters.is_empty() else herds
+	if pool.is_empty():
+		return
+	var species: StringName = pool[_rng.randi_range(0, pool.size() - 1)]
+	var def := ItemDB.get_animal(species)
+	var group: Array = def.get("group", [1, 1])
+	var n := mini(_rng.randi_range(int(group[0]), int(group[1])), int(def.get("max", 1)))
+	if n <= 0:
+		return
+	for a in _spawn_visit(species, n, around, camp):
+		a.set_meta("roaming", true)
+
+
+## Climate and region only. A visit ignores the marked ground and the distance from the first camp.
+func _climate_ok(species: StringName, x: float, z: float) -> bool:
+	var def := ItemDB.get_animal(species)
+	if ForestWorld.jungle_at(x, z) > 0.5:
+		return bool(def.get("jungle", false))
+	if ForestWorld.cold_at(x, z) > 0.5:
+		return bool(def.get("tundra", false))
+	var hab: Array = def.get("habitat", [])
+	return hab.is_empty() or hab.has(String(world.region_at(x, z)))
+
+
+func _spawn_visit(species: StringName, n: int, around: Vector3, camp: Array[Vector3]) -> Array[Animal]:
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	for attempt in 24:
+		var ang := _rng.randf() * TAU
+		var c := around + Vector3(cos(ang), 0.0, sin(ang)) * _rng.randf_range(VISIT_MIN, VISIT_MAX)
+		if not _good_spot(c.x, c.z) or _near_camp(c, camp, VISIT_CLEAR):
+			continue
+		if attempt < 16 and cam and _in_view(cam, c):
+			continue
+		return _place_herd(species, n, c)
+	return []
 
 
 func _in_view(cam: Camera3D, pos: Vector3) -> bool:

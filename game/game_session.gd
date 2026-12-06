@@ -3,6 +3,7 @@ extends Node
 ## Root of a play session: world + player + UI. Handles new/load, saving, UI modality, death.
 
 const AUTOSAVE_INTERVAL := 300.0
+const RESPAWN_HOURS := 4.0
 
 var world: ForestWorld
 var player: Player
@@ -30,6 +31,8 @@ func _ready() -> void:
 	var save := Game.pending_save
 	Game.pending_save = {}
 	if save.is_empty():
+		save = AutoShot.requested_save()
+	if save.is_empty():
 		_start_new()
 	else:
 		_apply_save(save)
@@ -40,6 +43,8 @@ func _ready() -> void:
 	player.died.connect(_on_player_died)
 	player.slept.connect(func(_h: float) -> void: save_to("autosave"))
 	player.capture_mouse()
+	if OS.get_environment("SHOT_TOUR") == "" or OS.get_environment("SHOT_DYNRES") == "1":
+		add_child(DynamicResolution.new())  # (off in benchmark tours, so their numbers compare at a fixed resolution)
 	AutoShot.attach_if_requested(self)
 
 
@@ -115,6 +120,7 @@ func _build_ui() -> void:
 			world.add_journal("JOURNAL_SHELTER"))
 	death_screen = DeathScreen.new()
 	layer.add_child(death_screen)
+	death_screen.respawn_requested.connect(respawn)
 
 
 func build_save() -> Dictionary:
@@ -124,6 +130,8 @@ func build_save() -> Dictionary:
 func save_to(slot: String) -> bool:
 	if player.dead:
 		return false
+	if AutoShot.active():
+		return false  # screenshot / benchmark runs (often from a copy of a real save) never write the player's slots
 	return SaveManager.save_game(slot, build_save())
 
 
@@ -197,6 +205,49 @@ func _on_player_died(cause: StringName) -> void:
 	for ui: Control in [inventory_screen, build_menu, storage_screen, map_screen]:
 		ui.visible = false
 	death_screen.show_death(cause)
+
+
+## After a death: he comes to at his bed (or by his fire, or where the valley first took him in) some hours
+## later. The pack's materials and food stay where he fell, marked on the map; tools and weapons stay with him.
+func respawn() -> void:
+	if not player.dead:
+		return
+	var fell_at := player.global_position
+	if world.raids:
+		world.raids.call_off()
+	var left := player.revive(respawn_spot())
+	for i in left.size():
+		var a := TAU * i / maxf(left.size(), 1.0)
+		var at := world.ground_point(fell_at.x + cos(a) * 0.6, fell_at.z + sin(a) * 0.6)
+		world.spawn_pickup(left[i], Vector3(at.x, maxf(at.y, fell_at.y) + 0.4, at.z))
+	if not left.is_empty():
+		world.waypoint = fell_at
+	# the hours he lay senseless pass without a war party finding him (one due later tonight still comes)
+	var raids_on := world.raids != null and world.raids.enabled
+	if world.raids:
+		world.raids.enabled = false
+	world.advance_time(world.day_night.day_length_sec * RESPAWN_HOURS / 24.0)
+	if world.raids:
+		world.raids.enabled = raids_on
+		world.raids.wake_player = false
+	death_screen.visible = false
+	_on_ui_closed()
+	world.add_journal("JOURNAL_CAME_TO")
+	Events.notify.emit(Loc.t("MSG_CAME_TO") if not left.is_empty() else Loc.t("MSG_CAME_TO_EMPTY"), &"warn")
+	save_to("autosave")
+
+
+## Where he comes to: the last bed he slept in; failing that, his own fire or shelter; failing that, the start.
+func respawn_spot() -> Vector3:
+	var p := player.respawn_point
+	var start := world.spawn_position()
+	if p == Vector3.ZERO or p.distance_to(start) < 2.0:
+		var home := world.player_home()
+		if home != Vector3.INF:
+			var g := world.ground_point(home.x + 1.6, home.z + 1.6)
+			return g + Vector3.UP * 0.3
+		return start
+	return p
 
 
 func _unhandled_input(event: InputEvent) -> void:

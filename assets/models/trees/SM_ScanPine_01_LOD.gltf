@@ -1,0 +1,248 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "SM_ScanPine_01_LOD"
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "M_SM_ScanPine_01Bark",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  },
+  {
+   "alphaMode": "MASK",
+   "doubleSided": true,
+   "name": "M_SM_ScanPine_01Foliage",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.8500000238418579
+   },
+   "alphaCutoff": 0.4
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SM_ScanPine_01_LOD",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  },
+  {
+   "sampler": 0,
+   "source": 3
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_ScanPine_01Bark_nor_gl",
+   "uri": "textures/T_SM_ScanPine_01Bark_nor_gl.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_ScanPine_01Bark_diff",
+   "uri": "textures/T_SM_ScanPine_01Bark_diff.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_ScanPine_01Bark_arm",
+   "uri": "textures/T_SM_ScanPine_01Bark_arm.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_ScanPine_01Card_D",
+   "uri": "textures/T_SM_ScanPine_01Card_D.png"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 752,
+   "max": [
+    0.6846278309822083,
+    13.583250999450684,
+    0.6583366990089417
+   ],
+   "min": [
+    -0.6525144577026367,
+    0.01634855754673481,
+    -0.6319478750228882
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 752,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 752,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 2397,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 3008,
+   "max": [
+    3.9821698665618896,
+    15.19247817993164,
+    4.5023112297058105
+   ],
+   "min": [
+    -3.9769227504730225,
+    4.225703239440918,
+    -4.024631977081299
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 3008,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 3008,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5123,
+   "count": 4512,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 9024,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 9024,
+   "byteOffset": 9024,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 6016,
+   "byteOffset": 18048,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 4794,
+   "byteOffset": 24064,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 36096,
+   "byteOffset": 28860,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 36096,
+   "byteOffset": 64956,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 24064,
+   "byteOffset": 101052,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 9024,
+   "byteOffset": 125116,
+   "target": 34963
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 134140,
+   "uri": "SM_ScanPine_01_LOD.bin"
+  }
+ ]
+}

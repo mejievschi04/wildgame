@@ -27,6 +27,9 @@ var difficulty := 1.0
 
 var health := MAX
 var stamina := MAX
+## Added by skills (thick blood, long wind). The hunger and thirst meters stay at MAX.
+var health_bonus := 0.0
+var stamina_bonus := 0.0
 var hunger := MAX
 var thirst := MAX
 var rest := MAX
@@ -42,6 +45,10 @@ var wetness := 0.0
 var _stamina_delay := 0.0
 
 
+func max_health() -> float:
+	return MAX + health_bonus
+
+
 func max_stamina() -> float:
 	var m := MAX
 	if rest <= 0.0:
@@ -50,7 +57,7 @@ func max_stamina() -> float:
 		m = 75.0
 	if hunger <= 10.0:
 		m = minf(m, 70.0)
-	return m
+	return m + stamina_bonus
 
 
 func can_sprint() -> bool:
@@ -95,7 +102,7 @@ func damage(amount: float, cause: StringName = &"injury") -> void:
 func consume(item: ItemData, rng_roll: float = randf()) -> bool:
 	hunger = minf(hunger + item.food, MAX)
 	thirst = minf(thirst + item.water, MAX)
-	health = minf(health + item.health, MAX)
+	health = minf(health + item.health, max_health())
 	for c: String in item.cures:
 		remove_condition(StringName(c))
 	if item.sickness_chance > 0.0 and rng_roll < item.sickness_chance:
@@ -176,7 +183,7 @@ func _tick_stamina(delta: float, sprinting: bool) -> void:
 		_stamina_delay -= delta
 		if _stamina_delay <= 0.0:
 			var regen := stamina_regen
-			if hunger < 20.0 or has_condition(&"hypothermia"):
+			if hunger < 20.0 or has_condition(&"hypothermia") or has_condition(&"illness"):
 				regen *= 0.5
 			stamina = minf(stamina + regen * delta, max_stamina())
 	stamina = minf(stamina, max_stamina())
@@ -214,10 +221,14 @@ func _tick_health(delta: float, sleeping: bool) -> void:
 		dmg += 0.12
 		if cause == &"":
 			cause = &"food_poisoning"
+	if has_condition(&"illness"):  # caught from rotting bodies
+		dmg += 0.09
+		if cause == &"":
+			cause = &"illness"
 	if dmg > 0.0:
 		damage(dmg * delta, cause)
 	elif hunger > 40.0 and thirst > 40.0:
-		health = minf(health + (0.25 if sleeping else 0.12) * delta, MAX)
+		health = minf(health + (0.25 if sleeping else 0.12) * delta, max_health())
 
 
 func to_dict() -> Dictionary:

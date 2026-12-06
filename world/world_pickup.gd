@@ -13,7 +13,7 @@ func setup(p_stack: ItemStack) -> void:
 	collision_mask = 1
 	mass = 1.0
 	continuous_cd = true
-	var path := AssetLib.item_model_path(stack.id)
+	var path := AssetLib.item_model_path(&"arrow" if stack.get_data() and stack.get_data().has_tag(&"arrow") else stack.id)
 	var size := Vector3(0.3, 0.18, 0.3)
 	if path != "":
 		var m := AssetLib.instance(path)

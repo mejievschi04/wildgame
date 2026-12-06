@@ -7,7 +7,7 @@ signal caption(text: String)
 const NAMES := [
 	&"step_grass", &"step_wood", &"step_water", &"step_snow", &"rustle", &"chop", &"stone_knock", &"whoosh", &"pop",
 	&"craft", &"place", &"build", &"dismantle", &"collapse", &"door", &"eat", &"drink", &"fire_ignite",
-	&"tree_creak", &"tree_rush", &"tree_landing", &"tool_break", &"hurt", &"ui_click", &"axe_chop", &"axe_glance",
+	&"tree_creak", &"tree_rush", &"tree_landing", &"tool_break", &"hurt", &"shout", &"ui_click", &"axe_chop", &"axe_glance",
 	&"fire_loop", &"wind_loop", &"birds_loop", &"crickets_loop", &"rain_loop",
 ]
 const FILES := {
@@ -116,6 +116,11 @@ const FILES := {
 		"res://assets/audio/SFX_Hurt_005.wav",
 		"res://assets/audio/SFX_Hurt_006.wav",
 	],
+	&"shout": [
+		"res://assets/audio/SFX_Hurt_001.wav",
+		"res://assets/audio/SFX_Hurt_003.wav",
+		"res://assets/audio/SFX_Hurt_005.wav",
+	],
 	&"ui_click": [
 		"res://assets/audio/SFX_UI_Click_001.wav",
 		"res://assets/audio/SFX_UI_Click_002.wav",
@@ -190,6 +195,12 @@ func _ready() -> void:
 			ambience.loop_begin = 0
 			# Imported WAVs may be compressed or stereo. The loop uses sample frames.
 			ambience.loop_end = roundi(ambience.get_length() * ambience.mix_rate)
+	for n: StringName in SoundSynth.VOICE_NAMES:  # raider voices: a few men each, synthesized
+		var voices: Array = []
+		for k in 4:
+			voices.append(SoundSynth.to_stream(SoundSynth.build_voice(n, k)))
+		streams[n] = voices[0]
+		_variants[n] = voices
 	_load_animal_sounds()
 	print_verbose("Sfx: prepared %d sounds in %d ms" % [streams.size(), Time.get_ticks_msec() - t0])
 	for i in POOL_3D:
@@ -213,7 +224,7 @@ func stream(name: StringName) -> AudioStream:
 
 
 ## Plays a one-shot. pos = null → 2D (UI / first-person); otherwise positional.
-func play(name: StringName, pos: Variant = null, volume_db: float = 0.0, pitch_var: float = 0.08) -> void:
+func play(name: StringName, pos: Variant = null, volume_db: float = 0.0, pitch_var: float = 0.08, pitch: float = 1.0) -> void:
 	var s: AudioStream = streams.get(name)
 	if s == null:
 		return
@@ -228,7 +239,7 @@ func play(name: StringName, pos: Variant = null, volume_db: float = 0.0, pitch_v
 		volume_db += 8.0
 	elif name == &"hurt":
 		volume_db -= 6.0
-	var pitch := 1.0 + randf_range(-pitch_var, pitch_var)
+	var pitched := pitch + randf_range(-pitch_var, pitch_var)
 	if pos is Vector3:
 		var p := _pool3d[_next3d]
 		_next3d = (_next3d + 1) % POOL_3D
@@ -237,14 +248,14 @@ func play(name: StringName, pos: Variant = null, volume_db: float = 0.0, pitch_v
 		p.stream = s
 		p.global_position = pos
 		p.volume_db = volume_db
-		p.pitch_scale = pitch
+		p.pitch_scale = pitched
 		p.play()
 	else:
 		var p := _pool2d[_next2d]
 		_next2d = (_next2d + 1) % POOL_2D
 		p.stream = s
 		p.volume_db = volume_db
-		p.pitch_scale = pitch
+		p.pitch_scale = pitched
 		p.play()
 	if CAPTIONS.has(name) and bool(Settings.get_value("accessibility", "subtitles")):
 		caption.emit(Loc.t(CAPTIONS[name]))
@@ -284,7 +295,12 @@ func play_animal(species: StringName, event: StringName, pos: Vector3, volume_db
 	var dist := cam.global_position.distance_to(pos) if cam else 0.0
 	if dist > range:
 		return
-	var list: Array = animal_sounds.get("%s_%s" % [species, event], animal_sounds.get("any_%s" % event, []))
+	var list: Array = animal_sounds.get("%s_%s" % [species, event], [])
+	var own := not list.is_empty()
+	if list.is_empty():
+		list = animal_sounds.get("any_%s" % event, [])
+	if list.is_empty():
+		list = _borrowed_voice(species, event)
 	if list.is_empty() and IMPACT_STAND_IN.has(event):
 		# no recording yet: a stand-in from the game's own sounds, lower for a heavier animal
 		var st: Array = IMPACT_STAND_IN[event]
@@ -292,6 +308,10 @@ func play_animal(species: StringName, event: StringName, pos: Vector3, volume_db
 		_play_pitched(StringName(st[0]), pos, volume_db + float(st[1]), lerpf(1.15, 0.7, heavy), range)
 		return
 	if not list.is_empty():
+		var pitch := 1.0 + randf_range(-0.06, 0.06)
+		if not own:
+			var mass := HitPhysics.species_mass(species)
+			pitch *= clampf(pow(180.0 / maxf(mass, 40.0), 0.35), 0.55, 1.35)
 		var p := _pool3d[_next3d]
 		_next3d = (_next3d + 1) % POOL_3D
 		p.stream = list[randi() % list.size()]
@@ -299,7 +319,7 @@ func play_animal(species: StringName, event: StringName, pos: Vector3, volume_db
 		p.volume_db = volume_db
 		p.max_distance = range
 		p.unit_size = range * 0.12
-		p.pitch_scale = 1.0 + randf_range(-0.06, 0.06)
+		p.pitch_scale = pitch
 		p.play()
 	if event in ANIMAL_CAPTIONED and bool(Settings.get_value("accessibility", "subtitles")):
 		caption.emit(Loc.t("CAPTION_ANIMAL", {"animal": Loc.t("ANIMAL_%s" % String(species).to_upper()),
@@ -310,6 +330,50 @@ func play_animal(species: StringName, event: StringName, pos: Vector3, volume_db
 ## files into assets/audio/animals to replace them.
 const IMPACT_STAND_IN := {&"bite": [&"chop", -6.0], &"strike": [&"axe_chop", -3.0], &"fall": [&"tree_landing", -9.0],
 	&"step": [&"step_grass", -4.0]}
+## A species with no file of its own borrows a relative's recording (pitched by body weight).
+## eat has no recordings, so it borrows a growl.
+const VOICE_DONORS := {
+	&"roar": [&"bear", &"wolf"],
+	&"growl": [&"bear", &"wolf", &"boar"],
+	&"howl": [&"wolf"],
+	&"stamp": [&"boar"],
+	&"alarm": [&"deer", &"horse", &"megaloceros", &"roe", &"reindeer", &"fox"],
+	&"call": [&"deer", &"horse", &"megaloceros", &"roe", &"reindeer", &"boar", &"fox"],
+	&"attack": [&"bear", &"wolf", &"boar"],
+	&"hurt": [&"bear", &"boar", &"horse", &"fox"],
+	&"death": [&"boar", &"fox"],
+	&"eat": [&"boar", &"bear", &"wolf"],
+}
+const EVENT_BORROW := {&"eat": &"growl"}
+
+
+func _borrowed_voice(species: StringName, event: StringName) -> Array:
+	var heard: StringName = EVENT_BORROW.get(event, event)
+	for donor: StringName in VOICE_DONORS.get(heard, []):
+		if donor == species:
+			continue
+		var list: Array = animal_sounds.get("%s_%s" % [donor, heard], [])
+		if not list.is_empty():
+			return list
+	return []
+
+
+## A voice heard far off (raider calls carry through the forest): one of the variants, positional, long range.
+## `voice_index` picks the same man again for the same raider (-1: any).
+func play_voice(name: StringName, pos: Vector3, range: float, volume_db: float = 0.0, voice_index := -1) -> void:
+	var choices: Array = _variants.get(name, [])
+	if choices.is_empty():
+		return
+	var s: AudioStream = choices[(voice_index if voice_index >= 0 else randi()) % choices.size()]
+	var p := _pool3d[_next3d]
+	_next3d = (_next3d + 1) % POOL_3D
+	p.stream = s
+	p.global_position = pos
+	p.volume_db = volume_db
+	p.max_distance = range
+	p.unit_size = range * 0.16
+	p.pitch_scale = 1.0 + randf_range(-0.05, 0.05)
+	p.play()
 
 
 func _play_pitched(name: StringName, pos: Vector3, volume_db: float, pitch: float, range: float) -> void:

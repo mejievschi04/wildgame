@@ -64,11 +64,14 @@ anti_aliasing/quality/use_taa=true
 
 [shader_globals]
 
+grass_radius={
+"type": "float",
+"value": 20.0
+}
 snow_loading={
 "type": "float",
 "value": 0.0
 }
-
 biome_a={
 "type": "sampler2D",
 "value": "res://assets/terrain/world_layout/biome_a.png"

@@ -10,6 +10,10 @@ const HOTBAR_SIZE := 6
 var size: int
 var slots: Array = []  # ItemStack or null
 var hand: ItemStack = null
+## Clothing or armour on the body (category "clothing"): softens blows, keeps the cold out.
+var worn: ItemStack = null
+## Perishable item id -> seconds the oldest carried piece of it has been going off (see spoil()).
+var ages: Dictionary = {}
 var max_weight: float
 
 
@@ -144,6 +148,8 @@ func find_slot(predicate: Callable) -> int:
 
 func total_weight() -> float:
 	var w := hand.weight() if hand else 0.0
+	if worn:
+		w += worn.weight() * 0.5  # worn on the body it rides easier than in the pack
 	for s: ItemStack in slots:
 		if s != null:
 			w += s.weight()
@@ -207,6 +213,90 @@ func wear_hand(amount: int = 1) -> bool:
 	return false
 
 
+## Puts on the clothing in slot i; what was worn before goes back into slot i.
+func wear_slot(i: int) -> bool:
+	var s := get_slot(i)
+	if s == null or s.get_data() == null or not s.get_data().is_wearable():
+		return false
+	var prev := worn
+	worn = s
+	slots[i] = prev
+	changed.emit()
+	return true
+
+
+func take_off() -> bool:
+	if worn == null:
+		return true
+	for i in size:
+		if slots[i] == null:
+			slots[i] = worn
+			worn = null
+			changed.emit()
+			return true
+	return false
+
+
+## The fraction of a blow the worn armour takes (0 when nothing is worn).
+func armor() -> float:
+	return worn.get_data().armor if worn and worn.get_data() else 0.0
+
+
+## Extra °C of insulation from what is worn.
+func worn_insulation() -> float:
+	return worn.get_data().insulation if worn and worn.get_data() else 0.0
+
+
+## A blow wears the worn armour. Returns true if it fell apart.
+func wear_worn(amount: int = 1) -> bool:
+	if worn == null or worn.durability < 0:
+		return false
+	worn.durability -= amount
+	if worn.durability <= 0:
+		worn = null
+		changed.emit()
+		return true
+	changed.emit()
+	return false
+
+
+## Carried meat and fish go off. The oldest piece of a kind turns after its item's spoil_days; the rest follow
+## one by one, ever faster (a big pack of meat is all gone in about three periods). Pieces added later
+## join the same clock: the pack is as old as its oldest piece. Returns {spoiled item id: pieces turned}.
+func spoil(seconds: float, day_length: float) -> Dictionary:
+	var turned := {}
+	for id: StringName in ages.keys():
+		if count_of(id) <= 0:
+			ages.erase(id)
+	for i in size:
+		var s: ItemStack = slots[i]
+		if s == null or s.get_data() == null or s.get_data().spoil_days <= 0.0 or ages.has(s.id):
+			continue
+		ages[s.id] = 0.0
+	for id: StringName in ages.keys():
+		var d := ItemDB.get_item(id)
+		var period := maxf(d.spoil_days * day_length, 1.0)
+		var age: float = ages[id] + seconds
+		while age >= period and count_of(id) > 0:
+			var before := count_of(id)
+			remove_item(id, 1)
+			turned[d.spoils_to] = int(turned.get(d.spoils_to, 0)) + 1
+			age -= period / float(before)
+		ages[id] = age if count_of(id) > 0 else 0.0
+	for id: StringName in turned.keys():
+		if ItemDB.get_item(id) != null:
+			add_item(id, int(turned[id]))  # no room: the rotten piece is simply thrown away
+	return turned
+
+
+## 1 fresh … 0 about to go off, for the oldest carried piece of a perishable kind.
+func freshness(id: StringName, day_length: float) -> float:
+	var d := ItemDB.get_item(id)
+	if d == null or d.spoil_days <= 0.0:
+		return 1.0
+	return clampf(1.0 - float(ages.get(id, 0.0)) / maxf(d.spoil_days * day_length, 1.0), 0.0, 1.0)
+
+
 func swap_slots(a: int, b: int) -> void:
 	if a == b or a < 0 or b < 0 or a >= size or b >= size:
 		return
@@ -230,6 +320,8 @@ func clear() -> void:
 	slots.clear()
 	slots.resize(size)
 	hand = null
+	worn = null
+	ages.clear()
 	changed.emit()
 
 
@@ -237,7 +329,8 @@ func to_dict() -> Dictionary:
 	var arr: Array = []
 	for s: ItemStack in slots:
 		arr.append(s.to_dict() if s != null else null)
-	return {"slots": arr, "hand": hand.to_dict() if hand else null}
+	return {"slots": arr, "hand": hand.to_dict() if hand else null, "worn": worn.to_dict() if worn else null,
+		"ages": ages.duplicate()}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -255,4 +348,14 @@ func from_dict(d: Dictionary) -> void:
 		var hs := ItemStack.from_dict(h)
 		if ItemDB.get_item(hs.id) != null:
 			hand = hs
+	ages.clear()
+	var a: Dictionary = d.get("ages", {})
+	for k: Variant in a.keys():
+		ages[StringName(str(k))] = float(a[k])
+	worn = null
+	var w: Variant = d.get("worn")
+	if w is Dictionary:
+		var ws := ItemStack.from_dict(w)
+		if ItemDB.get_item(ws.id) != null:
+			worn = ws
 	changed.emit()

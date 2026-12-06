@@ -44,6 +44,7 @@ func setup(p_id: String, p_kind: StringName, size_scale: float = 1.0, yaw: float
 		_build_scattered()
 	else:
 		_build(size_scale)
+	_draw_range()
 	_refresh()
 
 
@@ -69,15 +70,39 @@ func _build_scattered() -> void:
 	var art := MeshInstance3D.new()
 	art.mesh = _scattered_mesh
 	art.basis = _scattered_basis.scaled_local(_scattered_scale)
-	art.visibility_range_end = 160.0 if kind != &"wild_grass" else 75.0
-	if kind == &"wild_grass":
-		art.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 	_visual.add_child(art)
-	_full(art)
+	if kind != &"bush":
+		_full(art)  # a gathered bush stays standing; only its berries come and go
 	if bears_fruit():
 		_add_berries(_scattered_scale.x)
 	_shape = Graybox.add_shape(self, Graybox.box_shape(Vector3.ONE))
 	_shape.basis = _scattered_basis
+
+
+## How far each kind is drawn, and whether it casts a shadow. Thousands of these stand round the player (every
+## bush can be picked or cut): drawn at full detail out to 160 m with shadows they were ~16 M triangles a frame,
+## most of them under the fog. Undergrowth now goes with the ferns' range for the quality setting; the few big
+## rocks still carry far. Trees have their own LOD (TreeNode).
+const DRAW_RANGE := {&"bush": 15.0, &"shrub": 15.0, &"wild_grass": 0.0, &"hazel": 25.0, &"sticks": 10.0,
+	&"stones": 10.0, &"loose_stone": 30.0, &"deadwood": 45.0, &"flint": 10.0}
+const UNDERGROWTH := [&"bush", &"shrub", &"hazel", &"wild_grass", &"sticks", &"stones", &"flint"]
+
+
+func _draw_range() -> void:
+	if self is TreeNode or _visual == null:
+		return
+	var q := Settings.quality()
+	var end := 160.0
+	if DRAW_RANGE.has(kind):
+		end = float(q.fern_range) + float(DRAW_RANGE[kind])
+	var shadows: bool = kind not in UNDERGROWTH or (int(q.splits) >= 4 and kind != &"wild_grass")
+	for gi: GeometryInstance3D in _visual.find_children("*", "GeometryInstance3D", true, false):
+		gi.visibility_range_end = end
+		gi.visibility_range_end_margin = 8.0
+		gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		if not shadows:
+			gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func get_save_id() -> String:
@@ -102,12 +127,28 @@ func load_state(d: Dictionary) -> void:
 	_refresh()
 
 
+## A bush or a shrub: the player walks through it, and a building placed on it cuts it down.
+func is_foliage() -> bool:
+	return kind in [&"bush", &"shrub"]
+
+
+## Hides the plant and drops its collision. Used when a structure is put down on top of it.
+func cut_down() -> void:
+	if not is_foliage() or _cut:
+		return
+	_cut = true
+	remaining = 0
+	if regrow_left <= 0.0 and regrow_seconds > 0.0:
+		regrow_left = regrow_seconds
+	_refresh()
+
+
 func get_display_name() -> String:
 	return String(TranslationServer.translate("NODE_%s" % String(kind).to_upper()))
 
 
 func get_interactions(player: Node) -> Array:
-	if kind == &"bush":
+	if kind == &"shrub":
 		if _cut or remaining <= 0:
 			return []
 		var blade := _blade(player)
@@ -116,8 +157,14 @@ func get_interactions(player: Node) -> Array:
 	if cfg.has("hand_yield"):
 		if remaining <= 0:
 			return [{"action": &"interact", "text": Loc.t("ACT_EMPTY"), "hold": 0.0, "enabled": false}]
-		return [{"action": &"interact", "text": Loc.t("ACT_GATHER_%s" % String(kind).to_upper()),
+		var key := "ACT_GATHER_%s" % String(kind).to_upper()
+		if kind == &"bush" and not bears_fruit():
+			key = "ACT_GATHER_FIBER"
+		var acts := [{"action": &"interact", "text": Loc.t(key),
 			"hold": float(cfg.get("hold", 0.5)), "enabled": true}]
+		if kind == &"bush" and not _cut and _blade(player):
+			acts.append({"action": &"primary_action", "text": Loc.t("ACT_HIT_BUSH"), "hold": 0.0, "enabled": true, "swing": true})
+		return acts
 	if cfg.has("hit_tag"):
 		if remaining <= 0:
 			return []
@@ -143,8 +190,15 @@ func _give_hand_yield(player: Node) -> void:
 	var bonus_tag := StringName(str(cfg.get("bonus_tag", "")))
 	if bonus_tag != &"" and player.inventory.has_tag(bonus_tag):
 		mult = 2
+	var more := 0
+	var book := SkillBook.of(player)
+	if book:
+		more = book.gather_extra()
 	for id: String in (cfg.hand_yield as Dictionary).keys():
-		player.give_item(StringName(id), int(cfg.hand_yield[id]) * mult)
+		player.give_item(StringName(id), int(cfg.hand_yield[id]) * mult + more)
+	SkillBook.note(player, &"gather")
+	if kind == &"bush" and bears_fruit():
+		player.give_item(&"berries", 1 + more)
 	var extra: Dictionary = cfg.get("hand_bonus", {})  # e.g. a few seeds now and then
 	for id: String in extra.keys():
 		if randf() < float(extra[id]):
@@ -153,8 +207,8 @@ func _give_hand_yield(player: Node) -> void:
 
 ## LMB swing with the equipped item. Returns true when the hit landed (tool wears).
 func on_hit(player: Node, item: ItemData) -> bool:
-	if kind == &"bush":
-		return _cut_bush(player, item)
+	if kind in [&"shrub", &"bush"]:
+		return _cut_shrub(player, item)
 	if kind in [&"hazel", &"deadwood"]:
 		if _cut or item == null or not item.is_equippable():
 			return false
@@ -165,7 +219,8 @@ func on_hit(player: Node, item: ItemData) -> bool:
 			regrow_left = regrow_seconds
 		_refresh()
 		if fiber > 0:
-			player.give_item(&"fiber", fiber)
+			player.give_item(&"fiber", _boosted(player, fiber))
+			SkillBook.note(player, &"gather")
 		Sfx.play(&"rustle", global_position)
 		return true
 	if remaining <= 0 or not cfg.has("hit_tag"):
@@ -182,7 +237,7 @@ func on_hit(player: Node, item: ItemData) -> bool:
 	return true
 
 
-## A knife or an axe. A bush is cut, not picked.
+## A knife or an axe. A shrub is cut. A bush is picked and left standing.
 func _blade(player: Node) -> bool:
 	var hand: ItemStack = player.inventory.hand
 	if hand == null:
@@ -191,28 +246,31 @@ func _blade(player: Node) -> bool:
 	return d.has_tag(&"tool_axe") or d.has_tag(&"tool_knife")
 
 
-## One bush in four carries berries. The rest are only leaves, and cutting them gives none.
+## One bush in four carries berries. A shrub never does: it is only cut for fibre.
 func bears_fruit() -> bool:
 	return kind == &"bush" and absi(hash(node_id + "fruit")) % 4 == 0
 
 
-func _cut_bush(player: Node, item: ItemData) -> bool:
-	if _cut or remaining <= 0:
+## A blade takes a bush or a shrub down to the ground: fibre for what was left on it, a stick from the stems,
+## and a bush's berries if it was bearing. It grows back like any other plant.
+func _cut_shrub(player: Node, item: ItemData) -> bool:
+	if _cut or (remaining <= 0 and kind != &"bush"):
 		return false
 	if item == null or not (item.has_tag(&"tool_axe") or item.has_tag(&"tool_knife")):
 		Events.toast(Loc.t("NEED_BLADE"), &"warn")
 		return false
-	var take := remaining * 2
-	var fruit := bears_fruit()
+	var take := maxi(remaining, 1) * 2
+	player.give_item(&"stick", 1)
+	if kind == &"bush" and bears_fruit() and remaining > 0:
+		player.give_item(&"berries", 1)
 	_cut = true
 	remaining = 0
 	if regrow_left <= 0.0:
 		regrow_left = regrow_seconds
 	_refresh()
 	if take > 0:
-		player.give_item(&"fiber", take)
-	if fruit:
-		player.give_item(&"berries", take)
+		player.give_item(&"fiber", _boosted(player, take))
+		SkillBook.note(player, &"gather")
 	Sfx.play(&"rustle", global_position)
 	return true
 
@@ -225,8 +283,14 @@ func _add_berries(s: float) -> void:
 	for i in 6:
 		var a := rng.randf() * TAU
 		var r := rng.randf_range(0.12, 0.58) * s
-		berries.add_child(_item_prop(&"berries", Vector3(cos(a) * r, rng.randf_range(0.2, 0.62) * s, sin(a) * r),
-			rng.randf_range(2.4, 3.2) * s, rng.randf() * TAU, Vector3(rng.randf_range(-0.35, 0.35), 0.0, rng.randf_range(-0.45, 0.45))))
+		var b := MeshInstance3D.new()
+		b.mesh = AssetLib.coarse_mesh(AssetLib.item_model_path(&"berries"), 400)  # seen close when picked; the scan is 1200
+		b.position = Vector3(cos(a) * r, rng.randf_range(0.2, 0.62) * s, sin(a) * r)
+		b.rotation = Vector3(rng.randf_range(-0.35, 0.35), rng.randf() * TAU, rng.randf_range(-0.45, 0.45))
+		b.scale = Vector3.ONE * rng.randf_range(2.4, 3.2) * s
+		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		b.visibility_range_end = 35.0
+		berries.add_child(b)
 	_full(berries)
 
 
@@ -243,16 +307,44 @@ func simulate(seconds: float) -> void:
 	if regrow_seconds <= 0.0 or remaining >= capacity or regrow_left <= 0.0:
 		return
 	regrow_left -= seconds
-	if regrow_left <= 0.0:
-		regrow_left = 0.0
-		_cut = false
-		remaining = capacity
-		_refresh()
+	if regrow_left > 0.0:
+		return
+	# A finished floor keeps its ground bare. The plant stays cut and looks again later, so
+	# taking the floor down lets it come back; while the floor stands it does not push through.
+	if is_foliage() and _under_floor():
+		regrow_left = minf(regrow_seconds, 30.0)
+		return
+	regrow_left = 0.0
+	_cut = false
+	remaining = capacity
+	_refresh()
+
+
+func _under_floor() -> bool:
+	var n: Node = self
+	while n:
+		if n is ForestWorld:
+			return (n as ForestWorld).blocks_flora(global_position.x, global_position.z)
+		n = n.get_parent()
+	return false
+
+
+func _boosted(player: Node, count: int) -> int:
+	var book := SkillBook.of(player)
+	return count + (book.gather_extra() if book != null and count > 0 else 0)
 
 
 func _give(player: Node, yields: Dictionary) -> void:
+	var extra := 0
+	var book := SkillBook.of(player)
+	if book:
+		extra = book.gather_extra()
 	for id: String in yields.keys():
-		player.give_item(StringName(id), int(yields[id]))
+		var n := int(yields[id])
+		if n > 0:
+			n += extra
+		player.give_item(StringName(id), n)
+	SkillBook.note(player, &"gather")
 
 
 ## Optional "hit_bonus": {item: chance} -- e.g. a flint nodule cracked out of a boulder now and then.
@@ -297,7 +389,7 @@ func _refresh() -> void:
 		for p in _full_parts:
 			p.scale = p.get_meta("base_scale", Vector3.ONE) * k
 	if _shape:
-		var hide_when_empty := _scattered_mesh != null or kind in [&"sticks", &"stones", &"mushroom", &"rock", &"flint", &"clay", &"wild_grain", &"wild_carrot", &"herbs", &"flax", &"reeds"]
+		var hide_when_empty := kind != &"bush" and (_scattered_mesh != null or kind in [&"sticks", &"stones", &"mushroom", &"rock", &"flint", &"clay", &"wild_grain", &"wild_carrot", &"herbs", &"flax", &"reeds"])
 		_shape.set_deferred("disabled", _cut or (depleted and hide_when_empty))
 		if _scattered_mesh and not depleted:
 			var ratio := lerpf(0.45, 1.0, float(remaining) / float(capacity)) if kind == &"rock" else 1.0
@@ -364,14 +456,25 @@ func _build(s: float) -> void:
 		&"bush":
 			var rngb := RandomNumberGenerator.new()
 			rngb.seed = hash(node_id + "bush")
-			for i in 9:
-				var sprig := _art(AssetLib.PLANTS[&"shrub"][1 + i % 2], Vector3.ONE * rngb.randf_range(2.6, 3.4) * s)
-				var a := TAU * i / 9.0 + rngb.randf() * 0.4
-				sprig.position = Vector3(cos(a), 0, sin(a)) * rngb.randf_range(0.05, 0.35) * s
-				sprig.rotation = Vector3(cos(a) * 0.35, rngb.randf() * TAU, sin(a) * 0.35)
+			var leafy: Array = AssetLib.PLANTS[&"bush"]
+			for i in 5:
+				var sprig := _art(leafy[i % leafy.size()], Vector3.ONE * rngb.randf_range(1.5, 2.3) * s)
+				var a := TAU * i / 5.0 + rngb.randf() * 0.4
+				sprig.position = Vector3(cos(a), 0, sin(a)) * rngb.randf_range(0.05, 0.28) * s
+				sprig.rotation.y = rngb.randf() * TAU
 			if bears_fruit():
 				_add_berries(s)
 			_shape = Graybox.add_shape(self, Graybox.box_shape(Vector3(1.6, 1.0, 1.6) * s), Vector3(0, 0.45 * s, 0))
+		&"shrub":
+			var rngs := RandomNumberGenerator.new()
+			rngs.seed = hash(node_id + "shrub")
+			for i in 4:
+				var sprig := _art(AssetLib.PLANTS[&"shrub"][i % 3], Vector3.ONE * rngs.randf_range(2.4, 3.2) * s)
+				var a := TAU * i / 4.0
+				sprig.position = Vector3(cos(a), 0, sin(a)) * rngs.randf_range(0.04, 0.22) * s
+				sprig.rotation = Vector3(cos(a) * 0.3, rngs.randf() * TAU, sin(a) * 0.3)
+				_full(sprig)
+			_shape = Graybox.add_shape(self, Graybox.box_shape(Vector3(1.4, 1.1, 1.4) * s), Vector3(0, 0.5 * s, 0))
 		&"sticks":
 			var b1 := _art(AssetLib.pick(AssetLib.PLANTS[&"branches"], node_id), Vector3.ONE)
 			_full(b1)

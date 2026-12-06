@@ -52,6 +52,8 @@ func perform_interaction(player: Node, _action: StringName) -> void:
 	for id: StringName in contents.keys():
 		player.give_item(id, contents[id])
 	looted = true
+	if save_id.begins_with("cave_cache"):
+		player.world.mark_day("cave")
 	Sfx.play(&"rustle", global_position)
 	player.world.add_journal(journal_key)
 	_refresh()

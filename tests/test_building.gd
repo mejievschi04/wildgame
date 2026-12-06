@@ -77,6 +77,21 @@ func test_staged_delivery() -> void:
 	await _teardown(s)
 
 
+func test_camp_blueprints_become_structures() -> void:
+	var s: GameSession = await _boot()
+	for entry in [[&"campfire", &"campfire"], [&"bonfire", &"bonfire"], [&"leaf_bed", &"bed"]]:
+		var p: BuildingPiece = s.world.spawn_structure(&"piece", Transform3D(Basis(), s.player.global_position + Vector3(8, 0, 0)), {"piece": entry[0]})
+		var id := p.structure_id
+		var inv := Inventory.new(12)
+		for item: StringName in p.cost().keys():
+			inv.add_item(item, int(p.cost()[item]))
+		check(p.deliver_from(inv), "camp blueprint accepts its materials")
+		await tree.process_frame
+		var finished := s.world.structures_root.get_node_or_null(id)
+		check(finished != null and finished.get("structure_type") == entry[1], "camp blueprint becomes its functional structure")
+	await _teardown(s)
+
+
 func test_sockets_and_occupancy() -> void:
 	var s: GameSession = await _boot()
 	var f := _foundation(s)
@@ -110,6 +125,65 @@ func test_sockets_and_occupancy() -> void:
 	check(res.xform.origin.distance_to(f.global_position + Vector3(2, 0, 0)) < 0.01, "foundation snaps to neighbour grid")
 	res = bc.evaluate(f.global_position, Vector3.UP, null, 0.0)
 	check(not res.valid, "cannot stack a foundation on another")
+	var room := _foundation(s, Vector3(36, 0, -30))
+	_place(s, &"wall", "edge", room.global_position, 0)
+	var deck := room.global_position + Vector3(0, BuildingPiece.FOUNDATION_H, 0)
+	bc.piece_id = &"leaf_bed"
+	bc.def = ItemDB.get_piece(&"leaf_bed")
+	res = bc.evaluate(deck, Vector3.UP, room, 0.0)
+	check(res.valid, "a bed sits on the wooden floor: %s" % res.reason)
+	bc.piece_id = &"campfire"
+	bc.def = ItemDB.get_piece(&"campfire")
+	res = bc.evaluate(deck, Vector3.UP, room, 0.0)
+	check(res.valid, "a fire sits on the wooden floor: %s" % res.reason)
+	for id in [&"storage", &"chest", &"smoker", &"drying_rack", &"fence", &"snare", &"garden_bed"]:
+		bc.piece_id = id
+		bc.def = ItemDB.get_piece(id)
+		res = bc.evaluate(deck, Vector3.UP, room, 0.0)
+		check(res.valid, "%s sits on the wooden floor: %s" % [id, res.reason])
+	await _teardown(s)
+
+
+func test_built_walls_stop_a_body() -> void:
+	var s: GameSession = await _boot()
+	var f := _foundation(s, Vector3(22, 0, 18))
+	var wall := _place(s, &"wall", "edge", f.global_position, 0)
+	await tree.physics_frame
+	check(wall.built and wall.collision_layer == 1, "a finished wall is solid")
+	var from := f.global_position + Vector3(0, BuildingPiece.FOUNDATION_H, 0)
+	var toward := wall.global_position - from
+	toward.y = 0.0
+	var dir := toward.normalized()
+	var body := CharacterBody3D.new()
+	body.collision_layer = 0
+	body.collision_mask = 1
+	var cs := CollisionShape3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.35
+	capsule.height = 1.8
+	cs.shape = capsule
+	cs.position.y = 0.9
+	body.add_child(cs)
+	s.add_child(body)
+	body.global_position = from + Vector3(0, 0.05, 0)
+	for i in 40:
+		body.velocity = dir * 4.0
+		body.move_and_slide()
+		await tree.physics_frame
+	var moved := body.global_position - from
+	moved.y = 0.0
+	check(moved.dot(dir) < 0.85, "a body is stopped by the wall (moved %.2f m)" % moved.dot(dir))
+	var house: BuildingPiece = s.world.spawn_structure(&"piece", Transform3D(Basis(), f.global_position + Vector3(0, 0, 16)), {"piece": "house"})
+	house.complete()
+	await tree.physics_frame
+	body.global_position = house.global_position + Vector3(0, 0.15, 0)
+	for i in 40:
+		body.velocity = Vector3(4, 0, 0)
+		body.move_and_slide()
+		await tree.physics_frame
+	check(body.global_position.x < house.global_position.x + 2.2,
+		"a house wall stops a body (x %.2f)" % body.global_position.x)
+	body.queue_free()
 	await _teardown(s)
 
 
@@ -278,7 +352,7 @@ func test_upgrade_wall_through_tiers() -> void:
 	eq(p.inventory.count_of(&"wood"), 0, "logs used")
 	eq(wall.display_name(), Loc.t("BUILD_WALL_T1"), "named as a log wall")
 	var shape := wall.get_children().filter(func(n: Node) -> bool: return n is CollisionShape3D)[0] as CollisionShape3D
-	near((shape.shape as BoxShape3D).size.z, 0.24, 0.001, "thicker collision for logs")
+	near((shape.shape as BoxShape3D).size.z, BuildingPiece.WALL_THICK, 0.001, "wall collision stays thick enough to stop a body")
 	p.inventory.add_item(&"stone", 10)
 	p.inventory.add_item(&"wood", 1)
 	wall.perform_interaction(p, &"interact")
@@ -324,4 +398,123 @@ func test_gable_needs_a_roof_and_keeps_warmth() -> void:
 	s.world.remove_piece(roof, 0.25, null)
 	await tree.process_frame
 	check(not is_instance_valid(g) or g.is_queued_for_deletion(), "gable falls with its roof")
+	await _teardown(s)
+
+
+func test_building_levels_the_pad_and_stays_solid() -> void:
+	var s: GameSession = await _boot()
+	var w := s.world
+	var pos := s.player.global_position + Vector3(8, 0, -7)
+	var y := w.height_at(pos.x, pos.z)
+	var gx := clampi(int((pos.x + ForestWorld.HALF) / ForestWorld.BAKE_CELL), 1, ForestWorld.BAKE_N - 2)
+	var gz := clampi(int((pos.z + ForestWorld.HALF) / ForestWorld.BAKE_CELL), 1, ForestWorld.BAKE_N - 2)
+	ForestWorld._bake[gz * ForestWorld.BAKE_N + gx] = y + 1.6
+	var house: BuildingPiece = w.spawn_structure(&"piece", Transform3D(Basis(), Vector3(pos.x, y, pos.z)), {"piece": "house"})
+	var stick: ResourceNode = w._spawn_node(&"sticks", pos.x + 0.4, pos.z + 0.3)
+	house.complete()
+	await tree.physics_frame
+	check(not is_instance_valid(stick) or stick.is_queued_for_deletion(), "the house clears what stood under it")
+	check(w.blocks_flora(pos.x, pos.z), "nothing new grows under the house")
+	var bush := ResourceNode.new()
+	bush.setup("floor_bush", &"bush")
+	w.add_child(bush)
+	bush.global_position = Vector3(pos.x, y + 0.2, pos.z)
+	bush.cut_down()
+	bush.simulate(bush.regrow_seconds + 5.0)
+	check(bush._cut and bush.remaining == 0, "a bush under the floor stays cut")
+	w.spawn_scattered_resource(w, "pad_shrub", &"shrub", BoxMesh.new(), Transform3D(Basis(), bush.global_position))
+	check(not w._nodes.has("pad_shrub"), "a shrub is not planted back under the floor")
+	bush.global_position = Vector3(pos.x + 40.0, bush.global_position.y, pos.z)
+	bush._cut = true
+	bush.remaining = 0
+	bush.regrow_left = bush.regrow_seconds
+	bush.simulate(bush.regrow_seconds + 5.0)
+	check(not bush._cut and bush.remaining == bush.capacity, "a bush in the open still grows back")
+	bush.queue_free()
+	var h0 := w.height_at(pos.x, pos.z)
+	var flat := true
+	var under := true
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var h := w.height_at(pos.x + sx, pos.z + sz)
+			if absf(h - h0) > 0.03:
+				flat = false
+			if h > y + 0.02:
+				under = false
+	check(flat, "terrain under the house is flat (%.3f)" % h0)
+	check(under, "terrain stays below the floor")
+	var space: PhysicsDirectSpaceState3D = s.player.get_world_3d().direct_space_state
+	var from := house.global_position + Vector3(0.2, 1.1, 0.2)
+	var hit: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + Vector3(0, -2.0, 0), 1))
+	check(hit.get("collider") == house, "the floor stops you")
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.35
+	cap.height = 1.8
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = cap
+	q.transform = Transform3D(Basis(), house.global_position + Vector3(0, BuildingPiece.FLOOR_TOP + 0.9, 0))
+	q.collision_mask = 1
+	var buried := false
+	for h: Dictionary in space.intersect_shape(q, 8):
+		var c: Object = h.collider
+		if c is Node and (c as Node).is_in_group("terrain"):
+			buried = true
+	check(not buried, "standing on the floor does not intersect the ground")
+	var f := _foundation(s, Vector3(-9, 0, 6))
+	_place(s, &"wall", "edge", f.global_position, 0)
+	_place(s, &"pillar", "corner", f.global_position, 0)
+	var roof := _place(s, &"roof", "top", f.global_position, 0)
+	await tree.physics_frame
+	var inside := f.global_position + Vector3(0, 1.2, 0)
+	var up: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(inside, inside + Vector3.UP * 6.0, 1))
+	check(up.get("collider") == roof, "the flat roof covers the bay")
+	await _teardown(s)
+
+
+func test_storey_stairs_and_ladder() -> void:
+	var s: GameSession = await _boot()
+	var f := _foundation(s, Vector3(6, 0, 8))
+	_place(s, &"wall", "edge", f.global_position, 0)
+	_place(s, &"pillar", "corner", f.global_position, 0)
+	var bc := s.player.build
+	bc.piece_id = &"platform"
+	bc.def = ItemDB.get_piece(&"platform")
+	var aim := f.global_position + Vector3.UP * (BuildingPiece.FOUNDATION_H + BuildingPiece.WALL_H)
+	var res: Dictionary = bc.evaluate(aim, Vector3.UP, null, 0.0)
+	check(res.valid, "platform rests on two supports: %s" % res.reason)
+	var plat := _place(s, &"platform", "top", f.global_position, 0)
+	check(plat.supported_by.size() >= 2, "platform keeps its supports")
+	bc.piece_id = &"roof"
+	bc.def = ItemDB.get_piece(&"roof")
+	res = bc.evaluate(aim, Vector3.UP, null, 0.0)
+	check(not res.valid, "a roof cannot share the bay with the upper floor")
+	bc.piece_id = &"wall"
+	bc.def = ItemDB.get_piece(&"wall")
+	var high := 0
+	for sock: Dictionary in bc.find_sockets("edge", plat.global_position):
+		if (sock.xform as Transform3D).origin.y > plat.global_position.y + 0.05:
+			high += 1
+	eq(high, 4, "the next storey's walls snap to the upper floor")
+	var f2 := _foundation(s, Vector3(-7, 0, 8))
+	var wall := _place(s, &"wall", "edge", f2.global_position, 0)
+	_place(s, &"pillar", "corner", f2.global_position, 0)
+	bc.piece_id = &"stairs"
+	bc.def = ItemDB.get_piece(&"stairs")
+	var face := PI * 0.5
+	res = bc.evaluate(f2.global_position + Vector3.UP * 3.0, Vector3.UP, null, face)
+	check(res.valid, "stairs rest on the bay: %s" % res.reason)
+	check((res.xform as Transform3D).basis.z.dot(Basis(Vector3.UP, face).z) > 0.99, "stairs face the chosen edge")
+	bc.piece_id = &"ladder"
+	bc.def = ItemDB.get_piece(&"ladder")
+	check(bc.find_sockets("face", wall.global_position).size() >= 2, "a ladder socket on each face of the wall")
+	var lad := _place(s, &"ladder", "face", wall.global_position, 0)
+	var p := s.player
+	p.global_position = lad.global_position + lad.global_transform.basis.z * 0.42 + Vector3.UP * 0.2
+	p.velocity = Vector3.ZERO
+	var y0 := p.global_position.y
+	Input.action_press(&"move_forward")
+	for i in 25:
+		await tree.physics_frame
+	Input.action_release(&"move_forward")
+	check(p.global_position.y > y0 + 0.45, "holding forward climbs the ladder (%.2f)" % (p.global_position.y - y0))
 	await _teardown(s)

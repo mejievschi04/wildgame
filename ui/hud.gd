@@ -3,7 +3,7 @@ extends Control
 ## Restrained HUD (GDD §12): 4 permanent indicators bottom-left (health, stamina, satiety, hydration);
 ## temperature/rest/conditions/weight appear only when relevant; minimal reticle; prompts only on interaction.
 
-const CONDITION_KEYS := [&"hypothermia", &"overheat", &"bleeding", &"food_poisoning", &"fracture", &"wet"]
+const CONDITION_KEYS := [&"hypothermia", &"overheat", &"bleeding", &"food_poisoning", &"illness", &"fracture", &"wet"]
 const TOAST_TIME := 3.2
 const MAX_TOASTS := 5
 ## Camp markers: your own fires get a flame + distance on screen once you are this far from them.
@@ -23,6 +23,7 @@ var _temp_label: Label
 var _rest_label: Label
 var _weight_label: Label
 var _cond_label: Label
+var _armor_label: Label
 var _reticle: Control
 var _markers: Control
 var _reticle_hold := -1.0
@@ -65,6 +66,7 @@ var _day_rows: Array[Label] = []
 var _days_t := 0.0
 const _DAY_STEPS := ["gather", "knife", "fire", "skin", "shelter"]
 const _WEEK_STEPS := ["cure", "fish", "plant", "sleep", "return"]
+const _HOLD_STEPS := ForestWorld.HOLD_STEPS
 
 
 func _ready() -> void:
@@ -157,7 +159,9 @@ func _build_stats() -> void:
 	_weight_label = UITheme.label("", "SmallLabel")
 	_cond_label = UITheme.label("", "SmallLabel")
 	_cond_label.add_theme_color_override("font_color", UITheme.DANGER.lightened(0.25))
-	for l in [_cond_label, _temp_label, _rest_label, _weight_label]:
+	_armor_label = UITheme.label("", "SmallLabel")
+	_armor_label.add_theme_color_override("font_color", Color(UITheme.BONE, 0.8))
+	for l in [_cond_label, _temp_label, _rest_label, _weight_label, _armor_label]:
 		_context_box.add_child(l)
 	_health = _gauge(box, "health", UITheme.DANGER, 26.0)
 	_stamina = _gauge(box, "stamina", UITheme.BONE_HI, 20.0)
@@ -333,7 +337,7 @@ func _build_prompt() -> void:
 	for l in [_target_label, _status_label]:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_prompt_box.add_child(l)
-	for i in 2:
+	for i in 3:
 		var row := HBoxContainer.new()
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
 		row.add_theme_constant_override("separation", 10)
@@ -405,8 +409,9 @@ func _update_equipped() -> void:
 	var h: ItemStack = player.inventory.hand
 	var id := String(h.id) if h else ""
 	var dur := h.durability if h else 0
-	var extra := player.inventory.count_of(&"arrow") if h and h.id == &"bow" else (player.inventory.count_of(h.id) if h else 0)
-	var key := "%s|%d|%d" % [id, dur, extra]
+	var ammo := player.current_arrow() if h and h.id == &"bow" else &""
+	var extra := player.inventory.count_of(ammo) if ammo != &"" else (player.inventory.count_of(h.id) if h else 0)
+	var key := "%s|%d|%d|%s" % [id, dur, extra, ammo]
 	if key == _eq_key:
 		return
 	_eq_key = key
@@ -427,7 +432,7 @@ func _update_equipped() -> void:
 		_eq_bar.ratio = float(h.durability) / float(maxi(d.max_durability, 1))
 		_eq_bar.fill = UITheme.GOOD if _eq_bar.ratio > 0.35 else UITheme.BAD
 	if h.id == &"bow":
-		_eq_sub.text = Loc.t("WHEEL_ARROWS", {"n": player.inventory.count_of(&"arrow")})
+		_eq_sub.text = Loc.t("HUD_ARROW_TYPE", {"name": ItemDB.get_item(ammo).display_name(), "n": extra, "key": InputSetup.label(&"cycle_arrow")})
 	else:
 		var spare := player.inventory.count_of(h.id)
 		_eq_sub.text = Loc.t("HUD_SPARE", {"n": spare}) if spare > 0 else ""
@@ -570,6 +575,25 @@ func _player_built(id: String) -> bool:
 	return id.begins_with("s_")
 
 
+## The third tier's steps that are seen from the pack and the camp (the cave and the raid mark themselves).
+func _check_hold(w: ForestWorld, inv: Inventory) -> void:
+	if not w.days_done.has("armor") and inv.armor() > 0.0:
+		w.mark_day("armor")
+	if not w.days_done.has("bow") and (inv.count_of(&"bow") > 0 or (inv.hand and inv.hand.id == &"bow")):
+		var arrows := 0
+		for id: StringName in Player.ARROW_TYPES:
+			arrows += inv.count_of(id)
+		if arrows >= 5:
+			w.mark_day("bow")
+	if not w.days_done.has("wall"):
+		var n := 0
+		for p: BuildingPiece in get_tree().get_nodes_in_group("building"):
+			if p.built and _player_built(p.structure_id) and p.piece_id in [&"palisade", &"defensive_spikes"]:
+				n += 1
+		if n >= 4:
+			w.mark_day("wall")
+
+
 func _update_days() -> void:
 	if _days_plate == null or player == null or player.world == null:
 		return
@@ -598,9 +622,12 @@ func _update_days() -> void:
 	var opening := not w.first_days_done()
 	if not opening:
 		w.note_return(player.global_position)
-	var steps: Array = _DAY_STEPS if opening else _WEEK_STEPS
-	var prefix := "DAY_" if opening else "WEEK_"
-	_day_title.text = Loc.t("DAY_HEADER" if opening else "WEEK_HEADER")
+	var holding := not opening and w.week_done()
+	if holding:
+		_check_hold(w, inv)
+	var steps: Array = _DAY_STEPS if opening else (_HOLD_STEPS if holding else _WEEK_STEPS)
+	var prefix := "DAY_" if opening else ("HOLD_" if holding else "WEEK_")
+	_day_title.text = Loc.t("DAY_HEADER" if opening else ("HOLD_HEADER" if holding else "WEEK_HEADER"))
 	var left: PackedStringArray = []
 	for id: String in steps:
 		if not w.days_done.has(id):
@@ -683,7 +710,9 @@ func _update_context(s: SurvivalStats) -> void:
 	for i in CONDITION_KEYS.size():
 		if s.has_condition(CONDITION_KEYS[i]):
 			bits |= 1 << i
-	var key := "%d|%d|%d|%d|%d|%d" % [
+	var worn := player.inventory.worn
+	var wear := roundi(100.0 * worn.durability_ratio()) if worn else -1
+	var key := "%d|%d|%d|%d|%d|%d|%d" % [wear,
 		int(s.body_temp * 10.0), int(s.last_effective_temp), int(s.rest),
 		1 if player.inventory.is_overweight() else 0,
 		roundi(player.oxygen * 100.0) if player.diving else 100, bits]
@@ -702,6 +731,10 @@ func _update_context(s: SurvivalStats) -> void:
 	_rest_label.text = Loc.t("HUD_TIRED")
 	_weight_label.visible = player.inventory.is_overweight()
 	_weight_label.text = Loc.t("HUD_OVERWEIGHT")
+	_armor_label.visible = worn != null
+	if worn:
+		_armor_label.text = Loc.t("HUD_WORN", {"item": worn.get_data().display_name(), "n": wear})
+		_armor_label.add_theme_color_override("font_color", UITheme.DANGER.lightened(0.25) if wear < 20 else Color(UITheme.BONE, 0.8))
 	var conds := PackedStringArray()
 	for c: StringName in CONDITION_KEYS:
 		if s.has_condition(c):

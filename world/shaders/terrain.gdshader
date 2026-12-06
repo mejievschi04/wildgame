@@ -9,6 +9,7 @@ render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2DArray albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 global uniform float snow_loading;
+global uniform float grass_radius;   // MeadowGrass: how far the GPU sward reaches round the camera
 global uniform vec3 water_glint;
 uniform vec4 local_heat[4];
 uniform sampler2DArray normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -125,6 +126,9 @@ void fragment() {
 	vec3 nrm = vec3(0.0);
 	vec3 arm = vec3(0.0);
 	float total = 0.0;
+	// Past ~70 m a ground texel is smaller than a pixel: its normal and roughness maps no longer show, so they are
+	// not read (two fetches per layer, three per rock projection, on most of the terrain on screen).
+	bool detail = cam_d < 70.0;
 	for (int i = 0; i < 10; i++) {
 		if (w[i] < 0.01) continue;
 		vec2 u = uv;
@@ -136,23 +140,34 @@ void fragment() {
 			vec3 py = vec3(wpos.xz * rs, float(i));
 			vec3 pz = vec3(wpos.xy * rs, float(i));
 			a = texture(albedo_tex, px, lod_bias).rgb * tw.x + texture(albedo_tex, py, lod_bias).rgb * tw.y + texture(albedo_tex, pz, lod_bias).rgb * tw.z;
-			nrm_i = texture(normal_tex, px, lod_bias).rgb * tw.x + texture(normal_tex, py, lod_bias).rgb * tw.y + texture(normal_tex, pz, lod_bias).rgb * tw.z;
-			arm_i = texture(arm_tex, px, lod_bias).rgb * tw.x + texture(arm_tex, py, lod_bias).rgb * tw.y + texture(arm_tex, pz, lod_bias).rgb * tw.z;
+			if (detail) {
+				nrm_i = texture(normal_tex, px, lod_bias).rgb * tw.x + texture(normal_tex, py, lod_bias).rgb * tw.y + texture(normal_tex, pz, lod_bias).rgb * tw.z;
+				arm_i = texture(arm_tex, px, lod_bias).rgb * tw.x + texture(arm_tex, py, lod_bias).rgb * tw.y + texture(arm_tex, pz, lod_bias).rgb * tw.z;
+			} else {
+				nrm_i = vec3(0.5, 0.5, 1.0);
+				arm_i = vec3(1.0, 0.9, 0.0);
+			}
 		} else {
 			// Anti-tiling: second, rotated & scaled sample blended by noise.
 			vec2 u2 = mat2(vec2(0.8, -0.6), vec2(0.6, 0.8)) * u * 0.43 + 0.5;
 			float mixv = smoothstep(0.35, 0.65, n2);
 			a = mix(texture(albedo_tex, vec3(u, float(i)), lod_bias).rgb, texture(albedo_tex, vec3(u2, float(i)), lod_bias).rgb, mixv);
-			nrm_i = texture(normal_tex, vec3(u, float(i)), lod_bias).rgb;
-			arm_i = texture(arm_tex, vec3(u, float(i)), lod_bias).rgb;
+			if (detail) {
+				nrm_i = texture(normal_tex, vec3(u, float(i)), lod_bias).rgb;
+				arm_i = texture(arm_tex, vec3(u, float(i)), lod_bias).rgb;
+			} else {
+				nrm_i = vec3(0.5, 0.5, 1.0);
+				arm_i = vec3(1.0, 0.9, 0.0);
+			}
 		}
 		if (i == 1) {
 			// Meadow: keep the scan's detail (its brightness) but give it living colour — lush green with
 			// drier, yellowed patches (the same macro noise drives the grass blades' colour).
 			float lum = dot(a, vec3(0.299, 0.587, 0.114));
 			float dry = smoothstep(0.5, 0.85, texture(macro_noise, wpos.xz * 0.004).r + (n1 - 0.5) * 0.3);
-			vec3 meadow = mix(vec3(0.17, 0.26, 0.09), vec3(0.34, 0.32, 0.15), dry * 0.55);
-			a = mix(a, meadow * clamp(lum / 0.34, 0.5, 1.45), 0.55);
+			// (the scan is pale dry earth: at 55 % it showed through as khaki between the clumps)
+			vec3 meadow = mix(vec3(0.15, 0.22, 0.08), vec3(0.30, 0.29, 0.14), dry * 0.55);
+			a = mix(a, meadow * clamp(lum / 0.34, 0.6, 1.3), 0.75);
 			// alpine turf: higher up the sward is shorter, olive and straw-coloured, patched with lichen
 			float alp = smoothstep(70.0, 220.0, h);
 			a = mix(a, a * vec3(1.08, 0.98, 0.72) * mix(1.0, 1.15, n2), alp * 0.65);
@@ -234,14 +249,25 @@ void fragment() {
 		wet = max(wet, sw * 0.55 * (1.0 - smoothstep(1.0, 3.5, h)));
 	}
 	alb *= mix(1.0, 0.62, wet);
+	// Puddles: after a while of rain, water stands in the flat hollows of soil and mud (never on rock, snow, under the
+	// forest litter it soaks into, or on a slope). They grow with the wetness and dry from the edges.
+	float level_ground = 1.0 - smoothstep(0.015, 0.06, slope);
+	float pud_n = texture(macro_noise, wpos.xz * 0.09 + vec2(0.23, 0.81)).r * 0.7 + n2 * 0.3 + hollow * 0.25;
+	float puddle = smoothstep(0.78 - rain_wetness * 0.2, 0.83 - rain_wetness * 0.2, pud_n) * level_ground
+		* smoothstep(0.35, 0.8, rain_wetness) * (w[1] + w[2] + w[7] + w[9] + w[0] * 0.4) * (1.0 - w[5]);
+	alb = mix(alb, alb * 0.45, puddle);
 	alb = mix(alb, vec3(dot(alb, vec3(0.299, 0.587, 0.114))), w[2] * 0.35);  // muddy banks: earthy, not orange
 	// Beyond the 3D grass, the ground reads as covered: meadows a deeper green, forests in their canopy's shade.
 	float far = smoothstep(18.0, 90.0, cam_d);
 	// Under the 3D grass the ground is the dark, shaded base of the sward: gaps between clumps read as grass, not dirt.
 	// (wherever MeadowGrass grows: open, dry ground up to fairly steep slopes, including the rock layer's edge)
 	float grassy = (1.0 - smoothstep(0.42, 0.62, slope)) * (1.0 - w[2] - w[4] - w[5]) * (1.0 - smoothstep(0.62, 0.9, forest));
-	float sward = clamp(grassy, 0.0, 1.0) * (1.0 - smoothstep(3.0, 9.0, cam_d)) * (1.0 - wet);
-	alb = mix(alb, vec3(0.075, 0.095, 0.04) * (0.8 + 0.4 * n2), sward * 0.85);
+	// Out to where the clumps fade, so the gaps between them never show pale earth: the field read as dots of
+	// grass on bare ground past the first few metres.
+	float sward = clamp(grassy, 0.0, 1.0) * (1.0 - smoothstep(grass_radius * 0.45, grass_radius * 0.95, cam_d)) * (1.0 - wet);
+	// warm olive, not grey: lit by the blue sky a darker, neutral base read as slate between the clumps
+	vec3 sward_col = mix(vec3(0.10, 0.115, 0.04), vec3(0.14, 0.15, 0.055), smoothstep(3.0, grass_radius * 0.6, cam_d));
+	alb = mix(alb, sward_col * (0.8 + 0.4 * n2), sward * 0.8);
 	// under the trees: dark, damp humus between the forest-floor plants
 	float humus = smoothstep(0.35, 0.75, forest) * (1.0 - smoothstep(0.45, 0.65, slope)) * (1.0 - w[2] - w[4] - w[5])
 		* (1.0 - smoothstep(4.0, 11.0, cam_d)) * (1.0 - wet);
@@ -264,7 +290,13 @@ void fragment() {
 	AO_LIGHT_AFFECT = 0.4;
 	// Ground is matte (scanned roughness on the meadow layer let it mirror the bright sky at grazing angles).
 	ROUGHNESS = mix(max(arm.g, 0.85), 0.25, wet * 0.7);
-	SPECULAR = mix(0.25, 0.5, wet);
+	// Dry soil and sward reflect very little (F0 ~1-2 %). At 0.25 the sky's Fresnel glint at grazing angles lit the
+	// dark ground between grass clumps blue-grey, and dry meadow read as puddles. Wet ground still shines.
+	SPECULAR = mix(0.12, 0.5, wet);
+	// standing water: a flat mirror of the sky (the ground's bumps are under it)
+	ROUGHNESS = mix(ROUGHNESS, 0.04, puddle);
+	SPECULAR = mix(SPECULAR, 0.5, puddle);
+	NORMAL_MAP = mix(nrm, vec3(0.5, 0.5, 1.0), puddle);
 	// The filtered scan supplies crystal normals at distance as well as up close.
 	ROUGHNESS = mix(ROUGHNESS, mix(0.78,0.92,arm.g), w[5]);
 	SPECULAR = mix(SPECULAR,0.23,w[5]);

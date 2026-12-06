@@ -6,9 +6,13 @@ const CHUNK := 48.0
 const BUILD_BUDGET_USEC := 2500
 const TREE_BATCH_SIZE := 4
 const LOAD_RADIUS := 2  # real (fellable) trees within ~100–170 m; FarForest impostors take over beyond
-const FERN_DENSITY := 0.07
+const FERN_DENSITY := 0.015
 const FERN_RANGE := 75.0
 const ROCK_RANGE := 160.0
+## Floor bushes stay gatherable. Only the ones within BUSH_NEAR are real bodies; the rest are one
+## MultiMesh per mesh, the same models. BUSH_FAR is wider so a bush does not flicker on the edge.
+const BUSH_NEAR := 14.0
+const BUSH_FAR := 20.0
 const TREE_SCALE := 1.2  # wilderness trees grow a little taller than the starter valley's…
 
 
@@ -45,6 +49,8 @@ static func tree_scale(density: float) -> float:
 
 var world: ForestWorld
 var _rng := RandomNumberGenerator.new()
+var _bush_t := 0.0
+var _berry_mesh: Mesh
 var _grass_meshes: Array[Mesh] = []
 var _fern_meshes: Array[Mesh] = []
 var _broad_meshes: Array[Mesh] = []
@@ -55,10 +61,16 @@ var _convex: Dictionary = {}  # Mesh -> ConvexPolygonShape3D (shared by every ro
 var _bush_meshes: Array[Mesh] = []
 var _stump_meshes: Array[Mesh] = []
 var _sapling_meshes: Dictionary = {}  # species -> Array[Mesh]
+var _sapling_full: Dictionary = {}  # a sapling's LOD mesh -> the detailed model, drawn for SAPLING_NEAR
+const SAPLING_NEAR := 22.0
 var _log_mesh: Mesh
 var _log_box := AABB()
 var _active: Dictionary = {}
 var _last_center := Vector2i(2147483647, 2147483647)
+var _last_ahead := Vector2i(2147483647, 2147483647)
+## Streaming looks this far ahead of the player's motion (s): the chunks it is walking into are queued (nearest to
+## where it will be first) before it gets there. Never more than one chunk ahead.
+const LOOKAHEAD := 1.5
 var _queue: Array = []  # Vector2i chunk keys waiting to be built (nearest first)
 var _unload_queue: Array[Vector2i] = []
 var _prefer_unload := false
@@ -94,13 +106,19 @@ func _process(delta: float) -> void:
 	PerfMonitor.add_usec(&"vegetation", int(Time.get_ticks_usec() - t0))
 
 
-func _process_work(_delta: float) -> void:
+func _process_work(delta: float) -> void:
 	if not is_instance_valid(world) or not is_instance_valid(world.player):
 		return
+	_bush_t += delta
+	if _bush_t >= 0.4:
+		_bush_t = 0.0
+		_refresh_floor_bushes()
 	if not _build_steps.is_empty():
 		_run_build_steps(false)
 		return
-	_stream_near(Vector2(world.player.global_position.x, world.player.global_position.z), false)
+	var v: Vector3 = world.player.velocity
+	var lead := Vector2(v.x, v.z) * LOOKAHEAD
+	_stream_near(Vector2(world.player.global_position.x, world.player.global_position.z), false, lead.limit_length(CHUNK))
 	# Alternate removals with new chunks so crossing a boundary doesn't detach an entire row at once.
 	if not _unload_queue.is_empty() and (_prefer_unload or _queue.is_empty()):
 		_remove_chunk(_unload_queue.pop_back())
@@ -113,33 +131,47 @@ func _process_work(_delta: float) -> void:
 
 
 ## immediate = build every missing chunk now (start-up, teleports, tests); otherwise queue them for _process.
-func _stream_near(pos: Vector2, immediate := true) -> void:
+## Streaming (not immediate): the window around where the player will be in LOOKAHEAD s is wanted too, queued from
+## there outward; a chunk is let go only once it is a whole chunk outside the window (hysteresis: walking back and
+## forth over a chunk border does not build and free the same row again and again).
+func _stream_near(pos: Vector2, immediate := true, lead := Vector2.ZERO) -> void:
 	if immediate:
 		_run_build_steps(true)
+		lead = Vector2.ZERO
 	var center := Vector2i(floori(pos.x / CHUNK), floori(pos.y / CHUNK))
-	if center == _last_center and (not immediate or (_queue.is_empty() and _unload_queue.is_empty())):
+	var ahead := Vector2i(floori((pos.x + lead.x) / CHUNK), floori((pos.y + lead.y) / CHUNK))
+	if center == _last_center and ahead == _last_ahead and (not immediate or (_queue.is_empty() and _unload_queue.is_empty())):
 		return
 	_last_center = center
+	_last_ahead = ahead
 	_queue.clear()
 	_unload_queue.clear()
 	var wanted := {}
+	var keys: Array[Vector2i] = []
 	for dz in range(-LOAD_RADIUS, LOAD_RADIUS + 1):
 		for dx in range(-LOAD_RADIUS, LOAD_RADIUS + 1):
-			var key := center + Vector2i(dx, dz)
-			var origin := Vector2(key.x * CHUNK, key.y * CHUNK)
-			if origin.x >= ForestWorld.PLAYABLE or origin.x + CHUNK <= -ForestWorld.PLAYABLE \
-					or origin.y >= ForestWorld.PLAYABLE or origin.y + CHUNK <= -ForestWorld.PLAYABLE:
-				continue
-			wanted[key] = true
-			if not _active.has(key):
-				if immediate:
-					_add_chunk(key, origin)
-				else:
-					_queue.append(key)
+			keys.append(center + Vector2i(dx, dz))
+			if ahead != center:
+				keys.append(ahead + Vector2i(dx, dz))
+	for key: Vector2i in keys:
+		if wanted.has(key):
+			continue
+		var origin := Vector2(key.x * CHUNK, key.y * CHUNK)
+		if origin.x >= ForestWorld.PLAYABLE or origin.x + CHUNK <= -ForestWorld.PLAYABLE \
+				or origin.y >= ForestWorld.PLAYABLE or origin.y + CHUNK <= -ForestWorld.PLAYABLE:
+			continue
+		wanted[key] = true
+		if not _active.has(key):
+			if immediate:
+				_add_chunk(key, origin)
+			else:
+				_queue.append(key)
 	_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		return (a - center).length_squared() < (b - center).length_squared())
+		return (a - ahead).length_squared() < (b - ahead).length_squared())
 	for key: Vector2i in _active.keys():
-		if not wanted.has(key):
+		var off := key - center
+		var keep := not immediate and maxi(absi(off.x), absi(off.y)) <= LOAD_RADIUS + 1
+		if not wanted.has(key) and not keep:
 			if immediate:
 				_remove_chunk(key)
 			else:
@@ -167,13 +199,22 @@ func _add_chunk(key: Vector2i, origin: Vector2, immediate := true) -> void:
 	_run_build_steps(immediate)
 
 
+## While streaming (not an immediate build), each MultiMesh a step makes is its own later step: filling a
+## MultiMesh of hundreds of plants is the slow part of a placement step, and as one piece it overran the frame budget.
+var _streaming := false
+
+
 func _run_build_steps(immediate: bool) -> void:
 	var deadline := Time.get_ticks_usec() + BUILD_BUDGET_USEC
+	_streaming = not immediate
 	while not _build_steps.is_empty():
 		var step: Callable = _build_steps.pop_front()
+		var t_step := Time.get_ticks_usec()
 		step.call()
+		PerfMonitor.add_max(&"veg_step", Time.get_ticks_usec() - t_step, step.get_method())
 		if not immediate and Time.get_ticks_usec() >= deadline:
 			break
+	_streaming = false
 
 
 func _mask_at(mask: Image, x: float, z: float) -> float:
@@ -296,26 +337,26 @@ func _place_ground_cover(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 		var at := Vector2(pile.global_position.x, pile.global_position.z)
 		if bounds.has_point(at):
 			pile_positions.append(at)
-	var prop_density := 0.0011 if region == &"meyra" else (0.0014 if region == &"kharum" else 0.0006)
+	var prop_density := 0.0003 if region == &"meyra" else (0.0004 if region == &"kharum" else 0.00015)
 	var prop_count := int(CHUNK * CHUNK * prop_density)
 	for i in prop_count:
 		var x := origin.x + _rng.randf() * CHUNK
 		var z := origin.y + _rng.randf() * CHUNK
 		if world.water_distance(x, z) < 11.0 or not _ok_ground(x, z) or _within_clearance(x, z, pile_positions) \
-				or ForestWorld.jungle_at(x, z) > 0.5:
+				or ForestWorld.jungle_at(x, z) > 0.5 or world.blocks_flora(x, z):
 			continue
 		var index := _rng.randi_range(0, _ground_prop_meshes.size() - 1)
-		var scale := _rng.randf_range(0.8, 1.5)
+		var scale := _rng.randf_range(0.7, 1.05)
 		var prop_xf := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * scale),
 			world.ground_point(x, z) - Vector3(0.0, 0.02, 0.0))
 		var id := "region_%d_%d_shrub_%d" % [key.x, key.y, i]
-		world.spawn_scattered_resource(root, id, &"bush", _ground_prop_meshes[index], prop_xf)
+		world.spawn_scattered_resource(root, id, &"shrub", _ground_prop_meshes[index], prop_xf)
 	var n_fern := int(CHUNK * CHUNK * FERN_DENSITY)
 	var chunk_j := ForestWorld.jungle_at(origin.x + CHUNK * 0.5, origin.y + CHUNK * 0.5)
 	if region == &"meyra":
-		n_fern = int(CHUNK * CHUNK * 0.08)
+		n_fern = int(CHUNK * CHUNK * 0.018)
 	if chunk_j > 0.45:
-		n_fern = int(CHUNK * CHUNK * 0.05)
+		n_fern = int(CHUNK * CHUNK * 0.012)
 	var b_xf: Array = []
 	for i in _broad_meshes.size():
 		b_xf.append([])
@@ -327,9 +368,9 @@ func _place_ground_cover(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 		var cover := clampf(_mask_at(mask, x, z) * 1.3 + jg * 0.9 + 0.08, 0.0, 1.0)
 		if _rng.randf() > cover or not _ok_ground(x, z) \
 				or ForestWorld.taiga_at(x, z) > 0.4 \
-				or _within_clearance(x, z, pile_positions):
+				or _within_clearance(x, z, pile_positions) or world.blocks_flora(x, z):
 			continue
-		var xf := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(1.3, 2.4) * lerpf(1.0, 1.5, jg)),
+		var xf := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(0.8, 1.3) * lerpf(1.0, 1.3, jg)),
 			world.ground_point(x, z) + Vector3(0, -0.05, 0))
 		if jg > 0.45 and not _broad_meshes.is_empty():
 			b_xf[_rng.randi() % _broad_meshes.size()].append(xf)
@@ -544,8 +585,11 @@ func _place_understory(key: Vector2i, origin: Vector2, species: StringName, root
 		var inside := smoothstep(0.5, 0.9, f)
 		var roll := rng.randf()
 		var what := &""
-		if roll < 0.02 + edge * 0.28 + inside * 0.12:
+		var bush_t := 0.02 + edge * 0.28 + inside * 0.12
+		if roll < bush_t * 0.2:
 			what = &"bush"
+		elif roll < bush_t:
+			continue  # a bush here and there: more and the forest floor reads as one hedge you can't see or walk through
 		elif roll < 0.04 + edge * 0.53 + inside * 0.25:
 			what = &"sapling"
 		elif roll < 0.04 + edge * 0.59 + inside * 0.37:
@@ -559,10 +603,13 @@ func _place_understory(key: Vector2i, origin: Vector2, species: StringName, root
 		var ground := world.ground_point(x, z)
 		match what:
 			&"bush":
-				var sc := rng.randf_range(0.75, 1.35) * lerpf(1.0, 0.42, maxf(tn, ForestWorld.taiga_at(x, z)))  # dwarf shrubs where the wind crops them
+				var sc := rng.randf_range(0.6, 0.95) * lerpf(1.0, 0.42, maxf(tn, ForestWorld.taiga_at(x, z)))  # dwarf shrubs where the wind crops them
 				var id := "region_%d_%d_underbush_%d" % [key.x, key.y, i]
-				world.spawn_scattered_resource(root, id, &"bush", bush_pick[rng.randi() % 2],
-					Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * sc), ground - Vector3(0, 0.05, 0)))
+				var bxf := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * sc), ground - Vector3(0, 0.05, 0))
+				var bmesh: Mesh = bush_pick[rng.randi() % 2]
+				# One in four can be picked by hand (fibre, berries); the rest are undergrowth you can only cut with a
+				# blade, so not every bush asks to be gathered.
+				world.spawn_scattered_resource(root, id, &"bush" if hash(id) % 4 == 0 else &"shrub", bmesh, bxf)
 			&"sapling":
 				var sp := species if rng.randf() < 0.6 else &"spruce"
 				if ForestWorld.jungle_at(x, z) > 0.45:
@@ -573,8 +620,11 @@ func _place_understory(key: Vector2i, origin: Vector2, species: StringName, root
 				if not _sapling_meshes.has(climate[0]):
 					var list: Array[Mesh] = []
 					for path: String in AssetLib.TREES[climate[0]]:
-						var lp := AssetLib.lod_path(path)  # young trees are small: the far LOD is detail enough
-						list.append(AssetLib.mesh(lp if lp != "" else path))
+						var lp := AssetLib.lod_path(path)  # young trees are small: the far LOD is detail enough past a few strides
+						var m := AssetLib.mesh(lp if lp != "" else path)
+						if lp != "":
+							_sapling_full[m] = AssetLib.mesh(path)  # ...but its big cards are blotches up close
+						list.append(m)
 					_sapling_meshes[climate[0]] = list
 				var meshes: Array = _sapling_meshes[climate[0]]
 				if not sapling_pick.has(climate[0]):
@@ -603,8 +653,16 @@ func _place_understory(key: Vector2i, origin: Vector2, species: StringName, root
 				body.add_child(cs)
 		occupied.append(Vector2(x, z))
 	var center := Vector3(origin.x + CHUNK * 0.5, 0, origin.y + CHUNK * 0.5)
+	var by_cell := {}  # [mesh, DRAW_CELL] -> transforms (see _multimesh: per-cell culling and LOD)
 	for mesh: Mesh in xfs.keys():
-		var list: Array = xfs[mesh]
+		for t: Transform3D in xfs[mesh]:
+			var ck := [mesh, _draw_cell(t.origin)]
+			if not by_cell.has(ck):
+				by_cell[ck] = []
+			(by_cell[ck] as Array).append(t)
+	for ck: Array in by_cell:
+		var mesh: Mesh = ck[0]
+		var list: Array = by_cell[ck]
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = mesh
@@ -624,6 +682,25 @@ func _place_understory(key: Vector2i, origin: Vector2, species: StringName, root
 		mmi.visibility_range_end_margin = 10.0
 		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		root.add_child(mmi)
+		if _sapling_full.has(mesh):
+			# the same saplings near by, in the detailed model; the LOD copy takes over past SAPLING_NEAR
+			mmi.visibility_range_begin = SAPLING_NEAR
+			mmi.visibility_range_begin_margin = 4.0
+			var near := MultiMeshInstance3D.new()
+			var nmm := MultiMesh.new()
+			nmm.transform_format = MultiMesh.TRANSFORM_3D
+			nmm.mesh = _sapling_full[mesh]
+			nmm.instance_count = mm.instance_count
+			for j in mm.instance_count:
+				nmm.set_instance_transform(j, mm.get_instance_transform(j))
+			near.multimesh = nmm
+			near.position = center
+			near.material_overlay = mmi.material_overlay
+			near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			near.visibility_range_end = SAPLING_NEAR
+			near.visibility_range_end_margin = 4.0
+			near.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			root.add_child(near)
 	if body.get_child_count() > 0:
 		root.add_child(body)
 	else:
@@ -943,7 +1020,15 @@ const FLOOR_TRIES := 420
 static var _floor_meshes: Dictionary = {}   # kind -> Array[Mesh]
 
 
-func _place_forest_floor(key: Vector2i, origin: Vector2, root: Node3D, occupied: Array[Vector2]) -> void:
+## While streaming this step is resumable: it works for at most FLOOR_SLICE_USEC, then queues its own continuation
+## (same RNG, same tries, so the same plants and ids as one uninterrupted run). Measured whole, it took 140–150 ms
+## a chunk: one dropped frame of that length every chunk crossed in the woods.
+const FLOOR_SLICE_USEC := 2000
+
+
+func _place_forest_floor(key: Vector2i, origin: Vector2, root: Node3D, occupied: Array[Vector2], st := {}) -> void:
+	if not is_instance_valid(root) or not root.is_inside_tree():
+		return
 	if _floor_meshes.is_empty():
 		for kind: StringName in [&"bush", &"nettle", &"flowers", &"weed", &"sapling"]:
 			var list: Array[Mesh] = []
@@ -955,10 +1040,23 @@ func _place_forest_floor(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 		ferns.assign(_fern_meshes)
 		_floor_meshes[&"fern"] = ferns
 		_floor_meshes[&"broadleaf"] = _broad_meshes
-	var rng := RandomNumberGenerator.new()
-	rng.seed = int(hash(Vector3i(key.x, key.y, ForestWorld.SEED + 7717)))
-	var xfs: Dictionary = {}   # Mesh -> Array[Transform3D]
-	for i in FLOOR_TRIES:
+	if st.is_empty():
+		var seeded := RandomNumberGenerator.new()
+		seeded.seed = int(hash(Vector3i(key.x, key.y, ForestWorld.SEED + 7717)))
+		st.rng = seeded
+		st.xfs = {}   # Mesh -> Array[Transform3D]
+		st.bushes = []
+		st.i = 0
+	var rng: RandomNumberGenerator = st.rng
+	var xfs: Dictionary = st.xfs
+	var bushes: Array = st.bushes
+	var t0 := Time.get_ticks_usec()
+	while st.i < FLOOR_TRIES:
+		if _streaming and Time.get_ticks_usec() - t0 > FLOOR_SLICE_USEC:
+			_build_steps.push_front(_place_forest_floor.bind(key, origin, root, occupied, st))
+			return
+		var i: int = st.i
+		st.i += 1
 		var x := origin.x + rng.randf() * CHUNK
 		var z := origin.y + rng.randf() * CHUNK
 		var f := maxf(_mask_at(world.forest_mask, x, z), smoothstep(0.35, 0.8, FarForest.grove_at(x, z)))
@@ -1004,23 +1102,217 @@ func _place_forest_floor(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 			var spread := 2.2 if kind == &"bush" else 1.6
 			var px := x + (rng.randf_range(-spread, spread) if count > 1 else 0.0)
 			var pz := z + (rng.randf_range(-spread, spread) if count > 1 else 0.0)
+			if world.blocks_flora(px, pz):
+				continue
 			var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * sc * rng.randf_range(0.8, 1.2)),
 				world.ground_point(px, pz) - Vector3(0, 0.04, 0))
 			if kind == &"bush":
+				# Same plant as before, but not a StaticBody until the player is close enough to pick it.
+				# A few thousand of those bodies were most of the scene tree at spawn.
 				var id := "region_%d_%d_floorbush_%d_%d" % [key.x, key.y, i, c]
-				world.spawn_scattered_resource(root, id, kind, mesh, xf)
+				bushes.append({
+					"id": id, "mesh": mesh, "xf": xf,
+					"fruit": absi(hash(id + "fruit")) % 4 == 0,
+					"suppressed": false, "mode": -1,
+				})
 				continue
 			if not xfs.has(mesh):
 				xfs[mesh] = []
 			xfs[mesh].append(xf)
 	var center := Vector3(origin.x + CHUNK * 0.5, 0, origin.y + CHUNK * 0.5)
+	var small: Array = _floor_meshes[&"nettle"] + _floor_meshes[&"weed"] + _floor_meshes[&"flowers"]
 	for mesh: Mesh in xfs:
-		_multimesh(mesh, xfs[mesh], center, FERN_RANGE, root)
+		_multimesh(mesh, xfs[mesh], center, SMALL_RANGE if mesh in small else FERN_RANGE, root)
+	_commit_floor_bushes(root, bushes, center)
+	_refresh_chunk_bushes(root)
+
+
+## One MultiMesh per bush model, plus one for the berries on the fruiting quarter. The gather body is created later.
+func _commit_floor_bushes(root: Node3D, bushes: Array, center: Vector3) -> void:
+	if bushes.is_empty():
+		return
+	var by_mesh := {}   # [mesh, cell] -> records: one MultiMesh per model per DRAW_CELL (see _multimesh)
+	for rec: Dictionary in bushes:
+		var k := [rec.mesh, _draw_cell((rec.xf as Transform3D).origin)]
+		if not by_mesh.has(k):
+			by_mesh[k] = []
+		(by_mesh[k] as Array).append(rec)
+	var draw := float(Settings.quality().fern_range) + 10.0
+	for k: Array in by_mesh:
+		var mesh: Mesh = k[0]
+		var list: Array = by_mesh[k]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = list.size()
+		for i in list.size():
+			var rec: Dictionary = list[i]
+			var xf: Transform3D = rec.xf
+			var local := Transform3D(xf.basis, xf.origin - center)
+			mm.set_instance_transform(i, local)
+			rec.local = local
+			rec.i = i
+			rec.mm = mm
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.position = center
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = draw
+		mmi.visibility_range_end_margin = 8.0
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		mmi.set_meta(&"floor_bush", true)
+		root.add_child(mmi)
+	var berries := _load_berry_mesh()
+	var fruiting: Array = []
+	for rec: Dictionary in bushes:
+		if rec.fruit:
+			fruiting.append(rec)
+	if berries != null and not fruiting.is_empty():
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = berries
+		mm.instance_count = fruiting.size() * 6
+		var n := 0
+		for rec: Dictionary in fruiting:
+			var locals: Array[Transform3D] = []
+			var xf: Transform3D = rec.xf
+			var s := xf.basis.get_scale().x
+			var rng := RandomNumberGenerator.new()
+			rng.seed = hash(str(rec.id) + "berries")
+			for _i in 6:
+				var a := rng.randf() * TAU
+				var rad := rng.randf_range(0.12, 0.58) * s
+				var at := Vector3(cos(a) * rad, rng.randf_range(0.2, 0.62) * s, sin(a) * rad)
+				var scl := rng.randf_range(2.4, 3.2) * s
+				var yaw := rng.randf() * TAU
+				var tilt := Vector3(rng.randf_range(-0.35, 0.35), 0.0, rng.randf_range(-0.45, 0.45))
+				var local := Transform3D(Basis.from_euler(Vector3(tilt.x, yaw, tilt.z)).scaled(Vector3.ONE * scl), xf.origin + at - center)
+				mm.set_instance_transform(n, local)
+				locals.append(local)
+				n += 1
+			rec.berry_mm = mm
+			rec.berry_i = n - 6
+			rec.berry_locals = locals
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.position = center
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = minf(draw, 35.0)  # specks of red past that
+		mmi.visibility_range_end_margin = 8.0
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		mmi.set_meta(&"floor_bush", true)
+		root.add_child(mmi)
+	root.set_meta(&"floor_bushes", bushes)
+
+
+func _load_berry_mesh() -> Mesh:
+	if _berry_mesh != null:
+		return _berry_mesh
+	var path := AssetLib.item_model_path(&"berries")
+	if path == "":
+		return null
+	_berry_mesh = AssetLib.coarse_mesh(path, 120)  # a berry is a few centimetres: its 1200-triangle scan is wasted
+	return _berry_mesh
+
+
+func _refresh_floor_bushes() -> void:
+	for chunk in get_children():
+		if chunk is Node3D:
+			_refresh_chunk_bushes(chunk)
+
+
+func _refresh_chunk_bushes(chunk: Node3D) -> void:
+	if not is_instance_valid(world) or not is_instance_valid(world.player):
+		return
+	if not chunk.has_meta(&"floor_bushes"):
+		return
+	var at := (world.player as Node3D).global_position
+	var bushes: Array = chunk.get_meta(&"floor_bushes")
+	for rec: Dictionary in bushes:
+		_sync_floor_bush(chunk, rec, at)
+
+
+func _sync_floor_bush(chunk: Node3D, rec: Dictionary, at: Vector3) -> void:
+	var xf: Transform3D = rec.xf
+	var dist := Vector2(at.x, at.z).distance_to(Vector2(xf.origin.x, xf.origin.z))
+	var id := str(rec.id)
+	var node := world.resource_by_id(id)
+	var near := dist <= BUSH_NEAR or (node != null and dist <= BUSH_FAR)
+	# Far bushes already on screen, and not waiting to regrow, do not need another pass.
+	# A floor placed on them sets "suppressed" directly; regrowth clears the saved state.
+	if not near and not bool(rec.suppressed) and node == null \
+			and int(rec.mode) >= 1 and int(rec.mode) <= 2 and world.scattered_state(id).is_empty():
+		return
+	if near and node == null and not bool(rec.suppressed) and not world.blocks_flora(xf.origin.x, xf.origin.z):
+		world.spawn_scattered_resource(chunk, id, &"bush", rec.mesh, xf)
+		node = world.resource_by_id(id)
+	elif node != null and not near:
+		world.shelve_scattered(node)
+		node = null
+	var state := world.scattered_state(id)
+	var show_bush := not bool(rec.suppressed) and node == null and not bool(state.get("cut", false))
+	var show_berries := show_bush and bool(rec.fruit) and int(state.get("r", 1)) > 0
+	var mode := 3 if node != null else (2 if show_berries else (1 if show_bush else 0))
+	if int(rec.mode) == mode:
+		return
+	rec.mode = mode
+	var mm: MultiMesh = rec.mm
+	var hidden := Transform3D(Basis.from_scale(Vector3.ZERO), (rec.local as Transform3D).origin)
+	mm.set_instance_transform(int(rec.i), rec.local if show_bush else hidden)
+	if rec.has("berry_mm") and rec.berry_mm != null:
+		var bmm: MultiMesh = rec.berry_mm
+		var locals: Array = rec.berry_locals
+		for k in locals.size():
+			var local: Transform3D = locals[k]
+			bmm.set_instance_transform(int(rec.berry_i) + k, local if show_berries else Transform3D(Basis.from_scale(Vector3.ZERO), local.origin))
+
+
+func _suppress_floor_bushes(chunk: Node, xform: Transform3D, half: Vector2, min_y: float, max_y: float) -> void:
+	var bushes: Array = chunk.get_meta(&"floor_bushes")
+	for rec: Dictionary in bushes:
+		var xf: Transform3D = rec.xf
+		if _on_pad(xform, half, xf.origin, min_y, max_y):
+			rec.suppressed = true
+			rec.mode = -1
+	if is_instance_valid(world) and is_instance_valid(world.player):
+		var at := (world.player as Node3D).global_position
+		for rec: Dictionary in bushes:
+			if rec.suppressed:
+				_sync_floor_bush(chunk as Node3D, rec, at)
+
+
+## Ground plants are drawn per DRAW_CELL, not per 48 m chunk. Godot culls a MultiMesh and picks its mesh LOD as one
+## piece, by its nearest point: a chunk with one corner at the player drew a few hundred head-high bushes and ferns
+## at full detail out past 100 m (most of the GPU time in the forest). Cells let each patch take its own LOD.
+const DRAW_CELL := 16.0
+## Knee-high plants (nettles, weeds, flowers) are lost in the grass and the trunks past ~60 % of the fern range.
+const SMALL_RANGE := -1.0
+
+
+static func _draw_cell(p: Vector3) -> Vector2i:
+	return Vector2i(floori(p.x / DRAW_CELL), floori(p.z / DRAW_CELL))
 
 
 func _multimesh(mesh: Mesh, xfs: Array, center: Vector3, vis_range: float, root: Node3D) -> void:
 	if xfs.is_empty():
 		return
+	var cells := {}
+	for xf: Transform3D in xfs:
+		var c := _draw_cell(xf.origin)
+		if not cells.has(c):
+			cells[c] = []
+		(cells[c] as Array).append(xf)
+	for c: Vector2i in cells:
+		if _streaming:
+			# (no RNG in there: deferring it leaves every later placement and id where it was)
+			_build_steps.push_front(func() -> void:
+				if is_instance_valid(root) and root.is_inside_tree():
+					_multimesh_cell(mesh, cells[c], center, vis_range, root))
+		else:
+			_multimesh_cell(mesh, cells[c], center, vis_range, root)
+
+
+func _multimesh_cell(mesh: Mesh, xfs: Array, center: Vector3, vis_range: float, root: Node3D) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
@@ -1034,7 +1326,7 @@ func _multimesh(mesh: Mesh, xfs: Array, center: Vector3, vis_range: float, root:
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if vis_range == ROCK_RANGE \
 		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var q := Settings.quality()
-	mmi.visibility_range_end = ROCK_RANGE if vis_range == ROCK_RANGE else q.fern_range
+	mmi.visibility_range_end = ROCK_RANGE if vis_range == ROCK_RANGE else 		(float(q.fern_range) * 0.6 if vis_range == SMALL_RANGE else float(q.fern_range))
 	mmi.visibility_range_end_margin = 8.0
 	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	root.add_child(mmi)
@@ -1066,7 +1358,7 @@ func _scatter_decor(mask: Image) -> void:
 			var at := world.ground_point(x, z) + Vector3(0, -0.06, 0)
 			if path in AssetLib.PLANTS[&"shrub"]:
 				var xf := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * sc), at)
-				world.spawn_scattered_resource(self, "scatter_bush_%03d" % placed, &"bush", AssetLib.mesh(path), xf)
+				world.spawn_scattered_resource(self, "scatter_bush_%03d" % placed, &"shrub", AssetLib.mesh(path), xf)
 				placed += 1
 				continue
 			if path in rock_paths:
@@ -1098,3 +1390,63 @@ func _scatter_decor(mask: Image) -> void:
 			else:
 				add_child(node)
 			placed += 1
+
+
+## Drop decorative meshes and loose collision (logs, rocks) sitting on a building pad.
+## Harvestable nodes are removed by ForestWorld.clear_life; they are not touched here.
+func cull_pad(xform: Transform3D, half: Vector2, min_y: float = -1.0e8, max_y: float = 1.0e8) -> void:
+	var gone: Array[Node] = []
+	for chunk in get_children():
+		if not chunk is Node3D:
+			continue
+		# Loose props parented on the vegetation root (stumps, dead trunks), not whole chunks.
+		if (chunk is StaticBody3D or chunk is MeshInstance3D) and _on_pad(xform, half, (chunk as Node3D).global_position, min_y, max_y):
+			gone.append(chunk)
+			continue
+		if chunk is MultiMeshInstance3D:
+			_cull_multimesh(chunk as MultiMeshInstance3D, xform, half, min_y, max_y)
+			continue
+		if (chunk as Node).has_meta(&"floor_bushes"):
+			_suppress_floor_bushes(chunk, xform, half, min_y, max_y)
+		for child in (chunk as Node).get_children():
+			if child is ResourceNode:
+				continue
+			if child is MultiMeshInstance3D:
+				if (child as Node).has_meta(&"floor_bush"):
+					continue
+				_cull_multimesh(child as MultiMeshInstance3D, xform, half, min_y, max_y)
+				continue
+			if child is Node3D and _on_pad(xform, half, (child as Node3D).global_position, min_y, max_y):
+				gone.append(child)
+	for n in gone:
+		n.queue_free()
+
+
+func _on_pad(xform: Transform3D, half: Vector2, p: Vector3, min_y: float, max_y: float) -> bool:
+	if p.y < min_y or p.y > max_y:
+		return false
+	var local := xform.affine_inverse() * p
+	return absf(local.x) <= half.x + 0.45 and absf(local.z) <= half.y + 0.45
+
+
+func _cull_multimesh(mmi: MultiMeshInstance3D, xform: Transform3D, half: Vector2, min_y: float, max_y: float) -> void:
+	var mm := mmi.multimesh
+	if mm == null or mm.instance_count == 0:
+		return
+	var keep: Array[Transform3D] = []
+	var dropped := false
+	for i in mm.instance_count:
+		var xf := mm.get_instance_transform(i)
+		if _on_pad(xform, half, mmi.global_transform * xf.origin, min_y, max_y):
+			dropped = true
+		else:
+			keep.append(xf)
+	if not dropped:
+		return
+	var next := MultiMesh.new()
+	next.transform_format = MultiMesh.TRANSFORM_3D
+	next.mesh = mm.mesh
+	next.instance_count = keep.size()
+	for i in keep.size():
+		next.set_instance_transform(i, keep[i])
+	mmi.multimesh = next

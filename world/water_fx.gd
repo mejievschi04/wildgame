@@ -87,7 +87,7 @@ func disturb(at: Vector3, strength: float) -> void:
 	p.global_position = at + Vector3.UP * 0.15
 	var pm := p.process_material as ParticleProcessMaterial
 	pm.initial_velocity_max = lerpf(1.2, 3.4, s)
-	p.amount = 8 + int(s * 10.0)
+	p.amount = Settings.particle_amount(8 + int(s * 10.0))
 	p.restart()
 	p.emitting = true
 

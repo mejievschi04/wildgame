@@ -47,6 +47,13 @@
 		"blocking": true
 	},
 	"bush": {
+		"hand_yield": {"fiber": 1},
+		"capacity": 3,
+		"hold": 0.55,
+		"regrow": 1440,
+		"blocking": false
+	},
+	"shrub": {
 		"capacity": 3,
 		"regrow": 1440,
 		"blocking": false

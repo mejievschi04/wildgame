@@ -120,7 +120,7 @@ func validate() -> PackedStringArray:
 			for id: String in y.keys():
 				if not items.has(StringName(id)):
 					errors.append("node %s: unknown %s item %s" % [kind, field, id])
-	const SNAPS := ["ground_grid", "edge", "corner", "top", "doorway", "gable", "ground", "ground_or_floor"]
+	const SNAPS := ["ground_grid", "edge", "corner", "top", "doorway", "gable", "face", "ground", "ground_or_floor"]
 	for pid: StringName in pieces.keys():
 		var pd: Dictionary = pieces[pid]
 		if not str(pd.get("snap", "")) in SNAPS:

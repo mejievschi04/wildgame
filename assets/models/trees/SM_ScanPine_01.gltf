@@ -1,0 +1,248 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "SM_ScanPine_01"
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "M_SM_ScanPine_01Bark",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  },
+  {
+   "alphaMode": "MASK",
+   "doubleSided": true,
+   "name": "M_SM_ScanPine_01Foliage",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.8500000238418579
+   },
+   "alphaCutoff": 0.4
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SM_ScanPine_01",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  },
+  {
+   "sampler": 0,
+   "source": 3
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_ScanPine_01Bark_nor_gl",
+   "uri": "textures/T_SM_ScanPine_01Bark_nor_gl.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_ScanPine_01Bark_diff",
+   "uri": "textures/T_SM_ScanPine_01Bark_diff.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_ScanPine_01Bark_arm",
+   "uri": "textures/T_SM_ScanPine_01Bark_arm.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_ScanPine_01Card_D",
+   "uri": "textures/T_SM_ScanPine_01Card_D.png"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 3578,
+   "max": [
+    3.0859057903289795,
+    14.143805503845215,
+    3.529571056365967
+   ],
+   "min": [
+    -2.9834794998168945,
+    0.01626899652183056,
+    -3.0862131118774414
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 3578,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 3578,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 15597,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 11280,
+   "max": [
+    3.834089756011963,
+    14.912419319152832,
+    4.214603900909424
+   ],
+   "min": [
+    -3.768683433532715,
+    4.298695087432861,
+    -3.703106641769409
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 11280,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 11280,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5123,
+   "count": 16920,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 42936,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 42936,
+   "byteOffset": 42936,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 28624,
+   "byteOffset": 85872,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 31194,
+   "byteOffset": 114496,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 135360,
+   "byteOffset": 145692,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 135360,
+   "byteOffset": 281052,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 90240,
+   "byteOffset": 416412,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 33840,
+   "byteOffset": 506652,
+   "target": 34963
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 540492,
+   "uri": "SM_ScanPine_01.bin"
+  }
+ ]
+}

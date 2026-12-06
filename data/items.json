@@ -49,6 +49,24 @@
 		"icon": "#a07850"
 	},
 	{
+		"id": "sinew",
+		"category": "resource",
+		"weight": 0.05,
+		"max_stack": 20,
+		"icon": "#c5a88a"
+	},
+	{
+		"id": "leather",
+		"category": "resource",
+		"weight": 0.7,
+		"max_stack": 10,
+		"icon": "#98714e"
+	},
+	{"id": "sinew_cord", "category": "resource", "weight": 0.05, "max_stack": 20, "icon": "#b9a082"},
+	{"id": "leather_strips", "category": "resource", "weight": 0.15, "max_stack": 30, "icon": "#9a7655"},
+	{"id": "reed_bundle", "category": "resource", "weight": 0.35, "max_stack": 20, "fuel_seconds": 180, "icon": "#a6a15f"},
+	{"id": "bone_needle", "category": "tool", "weight": 0.05, "max_stack": 1, "tags": ["tool_needle"], "icon": "#e0d6c0"},
+	{
 		"id": "bone",
 		"category": "resource",
 		"weight": 0.4,
@@ -85,6 +103,7 @@
 	},
 	{
 		"id": "meat_raw",
+		"spoil_days": 1.5,
 		"category": "food",
 		"weight": 0.5,
 		"max_stack": 10,
@@ -96,6 +115,7 @@
 	},
 	{
 		"id": "meat_cooked",
+		"spoil_days": 3,
 		"category": "food",
 		"weight": 0.45,
 		"max_stack": 10,
@@ -162,7 +182,7 @@
 			"equippable",
 			"weapon"
 		],
-		"damage": 18,
+		"damage": 27,
 		"icon": "#7b6e5c"
 	},
 	{
@@ -176,7 +196,7 @@
 			"equippable",
 			"weapon"
 		],
-		"damage": 14,
+		"damage": 21,
 		"icon": "#3e444a"
 	},
 	{
@@ -191,7 +211,7 @@
 			"spear",
 			"fish_strike"
 		],
-		"damage": 30,
+		"damage": 45,
 		"icon": "#a58658"
 	},
 	{
@@ -206,7 +226,7 @@
 			"tool_hammer",
 			"blunt"
 		],
-		"damage": 26,
+		"damage": 39,
 		"icon": "#8a7a64"
 	},
 	{
@@ -231,9 +251,12 @@
 		"tags": [
 			"arrow"
 		],
-		"damage": 34,
+		"damage": 50,
 		"icon": "#6e5a44"
 	},
+	{"id": "arrow_fire", "category": "weapon", "weight": 0.06, "max_stack": 30, "tags": ["arrow"], "damage": 42, "icon": "#dd7835"},
+	{"id": "arrow_poison", "category": "weapon", "weight": 0.05, "max_stack": 30, "tags": ["arrow"], "damage": 38, "icon": "#769b49"},
+	{"id": "arrow_heavy", "category": "weapon", "weight": 0.08, "max_stack": 30, "tags": ["arrow"], "damage": 78, "icon": "#aaa28b"},
 	{
 		"id": "torch",
 		"category": "tool",
@@ -254,6 +277,10 @@
 		"max_stack": 1,
 		"place": "campfire",
 		"icon": "#5c5449"
+	},
+	{
+		"id": "bonfire_kit", "category": "placeable", "weight": 8, "max_stack": 1,
+		"place": "bonfire", "icon": "#76513a"
 	},
 	{
 		"id": "leaf_bed_kit",
@@ -372,6 +399,7 @@
 	},
 	{
 		"id": "fish_raw",
+		"spoil_days": 1,
 		"category": "food",
 		"weight": 0.4,
 		"max_stack": 10,
@@ -383,6 +411,7 @@
 	},
 	{
 		"id": "fish_cooked",
+		"spoil_days": 2.5,
 		"category": "food",
 		"weight": 0.35,
 		"max_stack": 10,
@@ -419,6 +448,35 @@
 		"icon": "#8a5a3a"
 	},
 	{
+		"id": "fish_stew", "category": "food", "weight": 0.5, "max_stack": 5,
+		"food": 40, "water": 20, "health": 8, "icon": "#a7815d"
+	},
+	{
+		"id": "trail_mix", "category": "food", "weight": 0.12, "max_stack": 20,
+		"food": 18, "water": 3, "icon": "#9b684e"
+	},
+	{
+		"id": "meat_skewer", "spoil_days": 3, "category": "food", "weight": 0.5, "max_stack": 10,
+		"food": 40, "health": 6, "icon": "#805039"
+	},
+	{
+		"id": "bone_broth", "category": "food", "weight": 0.5, "max_stack": 5,
+		"food": 20, "water": 22, "health": 15, "icon": "#b19b71"
+	},
+	{
+		"id": "splint", "category": "medical", "weight": 0.5, "max_stack": 5,
+		"health": 5, "cures": ["fracture"], "icon": "#b79a70"
+	},
+	{
+		"id": "herbal_tonic", "category": "medical", "weight": 0.25, "max_stack": 5,
+		"water": 12, "health": 8, "cures": ["food_poisoning", "illness"], "icon": "#718b55"
+	},
+	{"id": "fish_skewer", "spoil_days": 2.5, "category": "food", "weight": 0.4, "max_stack": 10, "food": 32, "health": 5, "icon": "#b39768"},
+	{"id": "hunter_ration", "category": "food", "weight": 0.2, "max_stack": 20, "food": 27, "health": 3, "icon": "#8d6549"},
+	{"id": "root_soup", "category": "food", "weight": 0.5, "max_stack": 5, "food": 32, "water": 20, "health": 6, "icon": "#a18454"},
+	{"id": "nut_cake", "category": "food", "weight": 0.2, "max_stack": 20, "food": 25, "icon": "#ad8352"},
+	{"id": "stitched_bandage", "category": "medical", "weight": 0.15, "max_stack": 10, "health": 35, "cures": ["bleeding"], "icon": "#c5b99d"},
+	{
 		"id": "poultice",
 		"category": "medical",
 		"weight": 0.1,
@@ -426,7 +484,8 @@
 		"health": 25,
 		"cures": [
 			"bleeding",
-			"food_poisoning"
+			"food_poisoning",
+			"illness"
 		],
 		"icon": "#7a9a6a"
 	},
@@ -455,7 +514,7 @@
 			"equippable",
 			"weapon"
 		],
-		"damage": 12,
+		"damage": 18,
 		"icon": "#5a5a60"
 	},
 	{
@@ -470,7 +529,7 @@
 			"equippable",
 			"weapon"
 		],
-		"damage": 22,
+		"damage": 33,
 		"icon": "#a08a68"
 	},
 	{
@@ -484,7 +543,7 @@
 			"equippable",
 			"weapon"
 		],
-		"damage": 11,
+		"damage": 17,
 		"icon": "#e0d6c0"
 	},
 	{
@@ -496,5 +555,9 @@
 			"tool_pot"
 		],
 		"icon": "#a0603a"
-	}
+	},
+	{"id": "hide_armor", "category": "clothing", "weight": 2.5, "max_stack": 1, "max_durability": 140, "armor": 0.25, "insulation": 3, "icon": "#8a6440"},
+	{"id": "bone_armor", "category": "clothing", "weight": 5, "max_stack": 1, "max_durability": 220, "armor": 0.45, "insulation": 1, "icon": "#d8ccb0"},
+	{"id": "fur_cloak", "category": "clothing", "weight": 2, "max_stack": 1, "max_durability": 260, "armor": 0.1, "insulation": 9, "icon": "#6e5038"},
+	{"id": "meat_spoiled", "category": "food", "weight": 0.4, "max_stack": 10, "food": 4, "sickness_chance": 0.85, "icon": "#6f7a4a"}
 ]

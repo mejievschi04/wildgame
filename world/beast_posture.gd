@@ -5,8 +5,11 @@ extends SkeletonModifier3D
 ##   rhino about to charge), with a faint tremor of tension;
 ## - snarl: the jaw opens and closes on a slow growl;
 ## - flinch: a blow snaps the head and neck away from it on a damped spring (one rock and back).
-## Every species shares the bone names "head", "jaw", "thigh.L"/"thigh.R" (tools/blender rigs and renamed bought
-## rigs alike); the neck chain is whatever lies between the head and the body root.
+## - life, always on near the camera: slow breathing (its rate by body size), the tail swaying in a lagging wave
+##   (more at a run, and a swish now and then), each ear flicking on its own and pricked when alert.
+## Every species shares the bone names "head", "jaw", "thigh.L"/"thigh.R", "ear.L"/"ear.R" (tools/blender rigs and
+## renamed bought rigs alike); the neck chain is whatever lies between the head and the body root, the tail chain
+## every bone named "tail…" (not the VFX tip).
 
 const HEAD_DROP := 0.42   # rad of head-and-neck drop at full menace, spread along the chain
 const JAW_OPEN := 0.32    # rad of snarl
@@ -37,6 +40,20 @@ var _vel := Vector3.ZERO
 var _hold := 0.0
 var _t := 0.0
 
+## life layer
+const LIFE_RANGE := 45.0       # m from the camera: past it the clips alone carry the animal (animation LOD)
+var gait := 0.0                # 0 standing .. 1 at a full run (set by Animal)
+var breath_period := 3.0       # s per breath at rest (set by Animal from the species' mass)
+var _tail: Array[int] = []     # root first
+var _ears: Array[int] = []
+var _chest := -1
+var _ear_t: Array[float] = [0.0, 0.0]     # time left in each ear's flick
+var _ear_next: Array[float] = [2.0, 3.5]  # until its next flick
+var _swish := 0.0
+var _swish_next := 6.0
+var _phase := 0.0               # this animal's own offset, so a herd does not breathe and swish in step
+var _near := true
+
 
 ## Finds the head, its neck and the body's forward axis; false when the rig has no head.
 func setup(sk: Skeleton3D) -> bool:
@@ -60,6 +77,30 @@ func setup(sk: Skeleton3D) -> bool:
 		_chain.append([bones[i], drop[i], swing[i]])
 	_jaw = sk.find_bone("jaw")
 	_up = up_in(sk)
+	_phase = float(get_instance_id() % 1000) * 0.0137
+	_ear_next = [1.0 + fmod(_phase * 7.0, 4.0), 2.5 + fmod(_phase * 11.0, 5.0)]
+	for e in ["ear.L", "ear.R"]:
+		var ei := sk.find_bone(e)
+		if ei >= 0:
+			_ears.append(ei)
+	var tails: Array = []
+	for i in sk.get_bone_count():
+		var nm := sk.get_bone_name(i).to_lower()
+		if nm.contains("tail") and not nm.contains("vfx"):
+			var depth := 0
+			var p := sk.get_bone_parent(i)
+			while p >= 0:
+				depth += 1
+				p = sk.get_bone_parent(p)
+			tails.append([depth, i])
+	tails.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0])
+	for t: Array in tails:
+		_tail.append(int(t[1]))
+	for i in sk.get_bone_count():
+		var nm := sk.get_bone_name(i).to_lower()
+		if nm.contains("chest") or nm.contains("spn3") or nm.contains("spine003"):
+			_chest = i
+			break
 	var head_at := sk.get_bone_global_rest(head).origin
 	var tl := sk.find_bone("thigh.L")
 	var tr := sk.find_bone("thigh.R")
@@ -116,10 +157,15 @@ func _process_modification_with_delta(delta: float) -> void:
 	if not bending:
 		_bend = Vector3.ZERO
 		_vel = Vector3.ZERO
-	if _menace < 0.001 and _snarl < 0.001 and _lift < 0.001 and _pant < 0.001 and not bending and absf(_watch) < 0.001:
-		return
 	var sk := get_skeleton()
 	if sk == null:
+		return
+	if Engine.get_process_frames() % 15 == 0:
+		var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+		_near = cam != null and cam.global_position.distance_squared_to(sk.global_position) < LIFE_RANGE * LIFE_RANGE
+	if _near:
+		_life(sk, dt)
+	if _menace < 0.001 and _snarl < 0.001 and _lift < 0.001 and _pant < 0.001 and not bending and absf(_watch) < 0.001:
 		return
 	var pitch_axis := _up.cross(_fwd).normalized()  # +angle lowers whatever points forward
 	var tremor := sin(_t * 29.0) * 0.012 + sin(_t * 17.0) * 0.008
@@ -145,6 +191,46 @@ func _process_modification_with_delta(delta: float) -> void:
 		var open := JAW_OPEN * _snarl * (0.55 + 0.45 * sin(_t * 2.6)) + absf(tremor) * _snarl
 		open = maxf(open, JAW_OPEN * 0.85 * _pant * (0.55 + 0.45 * sin(_t * PANT_RATE)))   # breathing hard
 		_rotate_bone(sk, _jaw, Quaternion(pitch_axis, open))
+
+
+## Breathing, tail and ears (see the class notes). Small angles, layered on the clip's pose like the rest.
+func _life(sk: Skeleton3D, dt: float) -> void:
+	var pitch_axis := _up.cross(_fwd).normalized()
+	var t := _t + _phase * 10.0
+	# breathing: the chest rises a little on each breath (panting takes over when winded)
+	if _chest >= 0 and _pant < 0.5:
+		var b := sin(TAU * t / maxf(breath_period, 0.5))
+		_rotate_bone(sk, _chest, Quaternion(pitch_axis, -0.014 * b * (1.0 - _pant)))
+	# tail: a slow lagging wave, wider and quicker at a run; a swish (flies) every few seconds
+	if not _tail.is_empty():
+		_swish_next -= dt
+		if _swish_next <= 0.0:
+			_swish = 1.2
+			_swish_next = 4.0 + fmod(t * 3.7, 7.0)
+		_swish = maxf(_swish - dt, 0.0)
+		var since := 1.2 - _swish   # into the swish: in over 0.3 s, out over the last 0.4 s
+		var sw := smoothstep(0.0, 0.3, since) * (1.0 - smoothstep(0.8, 1.2, since)) if _swish > 0.0 else 0.0
+		var amp := 0.06 + 0.16 * gait + 0.28 * sw
+		var w := 1.1 + 3.5 * gait + 4.5 * sw
+		for i in _tail.size():
+			var lag := float(i) * 0.75
+			var share := 0.6 + 0.4 * float(i) / maxf(float(_tail.size() - 1), 1.0)
+			var rot := Quaternion(_up, amp * share * sin(t * w - lag))
+			# carried a little lower when at ease, up and out behind at a run
+			rot = Quaternion(pitch_axis, (0.08 - 0.18 * gait) * share / float(_tail.size())) * rot
+			_rotate_bone(sk, _tail[i], rot)
+	# ears: each flicks on its own (a fly, a sound), and both prick forward when the animal is alert
+	for k in _ears.size():
+		_ear_next[k] -= dt
+		if _ear_next[k] <= 0.0:
+			_ear_t[k] = 0.28
+			_ear_next[k] = 2.0 + fmod(t * (5.3 + float(k)), 6.0)
+		_ear_t[k] = maxf(_ear_t[k] - dt, 0.0)
+		var flick := sin(PI * (1.0 - _ear_t[k] / 0.28)) if _ear_t[k] > 0.0 else 0.0
+		var side := -1.0 if k == 0 else 1.0
+		var rot := Quaternion(_fwd, 0.35 * flick * side)
+		rot = Quaternion(pitch_axis, -0.22 * _lift) * rot
+		_rotate_bone(sk, _ears[k], rot)
 
 
 ## World up in the skeleton's own space (the skeleton's node may be turned: the rhino/bison rig is Z-up inside).

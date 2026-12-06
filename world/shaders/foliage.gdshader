@@ -9,6 +9,10 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, r
 uniform vec4 albedo_tint : source_color = vec4(1.0);
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap;
 uniform bool use_normal = false;
+uniform sampler2D rough_tex : hint_roughness_g, filter_linear_mipmap;   // ORM: roughness in G
+uniform bool use_rough = false;
+// Past this distance a leaf's normal and roughness detail is under a pixel: those fetches are skipped.
+uniform float detail_dist = 35.0;
 uniform float alpha_cut = 0.42;
 uniform vec3 backlight_color : source_color = vec3(0.28, 0.31, 0.22);
 uniform float sway = 0.5;        // metres of top displacement at wind_strength = 1
@@ -80,7 +84,10 @@ void vertex() {
 void fragment() {
 	vec4 c = texture(albedo_tex, UV) * albedo_tint;
 	ALPHA = c.a;
-	ALPHA_SCISSOR_THRESHOLD = alpha_cut;
+	// Mip levels average a leaf's alpha with the gaps around it, so a fixed cut thins a far crown into a lace of
+	// holes. The cut is lowered as the mip level rises: the far crown keeps the coverage it has up close.
+	float mip = textureQueryLod(albedo_tex, UV).x;
+	ALPHA_SCISSOR_THRESHOLD = alpha_cut * mix(1.0, 0.6, clamp(mip * 0.2, 0.0, 1.0));
 	// Leaves right in front of the eye thin out (standing at a trunk you'd push the branches aside): the
 	// screen no longer fills with dark needles while chopping. The shadow copy uses the same cut, so the
 	// shadow still matches the crown.
@@ -100,13 +107,15 @@ void fragment() {
 		ALBEDO = mix(ALBEDO, vec3(0.92, 0.94, 0.97), snow);
 		AO = v_ao;
 		AO_LIGHT_AFFECT = 0.35;
-		if (use_normal) {
+		bool near_leaf = eye < detail_dist;
+		if (use_normal && near_leaf) {
 			NORMAL_MAP = texture(normal_tex, UV).rgb;
 		}
 		BACKLIGHT = backlight_color * (crown ? v_ao : 1.0);
 		float wet = clamp(rain_amount, 0.0, 1.0);
 		ALBEDO *= mix(1.0, 0.78, wet);
-		ROUGHNESS = mix(0.86, 0.58, wet * 0.65);
+		float dry_rough = (use_rough && near_leaf) ? texture(rough_tex, UV).g : 0.86;
+		ROUGHNESS = mix(dry_rough, 0.58 * min(dry_rough / 0.86, 1.0), wet * 0.65);
 		SPECULAR = mix(0.08, 0.2, wet);
 	}
 }

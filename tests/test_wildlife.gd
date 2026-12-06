@@ -114,11 +114,10 @@ func test_hunt_and_butcher() -> void:
 	check(deer.get_interactions(p)[0].enabled == false, "needs a knife")
 	p.inventory.add_item(&"flint_knife")
 	deer.perform_interaction(p, &"interact")
-	eq(p.inventory.count_of(&"hide"), 2, "the hide comes off first")
-	eq(p.inventory.count_of(&"meat_raw"), 0, "the meat stays on the body")
-	check(deer.skinned and not deer.butchered, "the skinned carcass is still there")
-	deer.perform_interaction(p, &"interact")
-	eq(p.inventory.count_of(&"meat_raw"), 6, "meat from a deer")
+	eq(p.inventory.count_of(&"hide"), 2, "one kneel: the hide")
+	eq(p.inventory.count_of(&"meat_raw"), 6, "and the meat, all at once")
+	check(deer.skinned and deer.butchered, "the carcass is done")
+	check(deer.is_queued_for_deletion(), "and the carcass is gone")
 	check("JOURNAL_HUNT" in s.world.journal, "first hunt journal entry")
 	await _teardown(s)
 
@@ -143,6 +142,32 @@ func test_spear_throw_hits() -> void:
 	deer.global_position += Vector3(2.0, 0.0, 0.0)
 	await _run(0.1)
 	check((spear.global_position - deer.global_position).distance_to(rel) < 0.3, "the stuck spear moves with the deer")
+	await _teardown(s)
+
+
+func test_one_spear_slows_a_deer_the_second_kills_it() -> void:
+	var s: GameSession = await _boot()
+	var p := s.player
+	var deer := _spawn(s, &"deer", Vector3(0, 0, -8))
+	deer.set_physics_process(false)
+	await tree.physics_frame
+	var fresh := deer.wound_factor()
+	var throw := func(side: Vector3) -> void:
+		var spear := ThrownSpear.new()
+		s.world.pickups_root.add_child(spear)
+		var target := deer.global_position + Vector3(0, 1.0, 0)  # the chest
+		var from := target + side * 6.0 + Vector3(0, 0.7, 0)  # aimed high enough for the drop over 6 m at 16 m/s
+		spear.launch(ItemStack.new(&"spear", 1, 80), from, (target - from).normalized() * 16.0, p)
+	throw.call(Vector3.BACK)
+	await _run(0.6)
+	eq(deer.spears_in, 1, "the spear is lodged in it")
+	check(not deer.is_dead(), "one spear does not drop it (%.0f hp)" % deer.health)
+	check(deer.wound_factor() < fresh * 0.6, "with a spear in it, it runs at about half pace (%.2f)" % deer.wound_factor())
+	check(deer._bleed_rate > 0.0, "the wound bleeds")
+	throw.call(Vector3.RIGHT)  # from the side, clear of the first shaft
+	await _run(0.6)
+	check(deer.is_dead(), "the second spear kills it")
+	eq(deer.killed_by, &"player", "the kill is the hunter's")
 	await _teardown(s)
 
 
@@ -387,6 +412,33 @@ func test_dangerous_animals_keep_to_their_grounds() -> void:
 		if Wildlife.is_dangerous(a.def):
 			dangerous += 1
 	check(dangerous == 0, "standing at camp does not raise a dangerous animal (%d)" % dangerous)
+	s.world.day_night.day = 2
+	for i in 6:
+		w.balance()
+	dangerous = 0
+	for a in w.living():
+		if Wildlife.is_dangerous(a.def):
+			dangerous += 1
+	check(dangerous == 0, "day 2 still keeps dangerous animals off the camp (%d)" % dangerous)
+	s.world.day_night.day = 3
+	var near := false
+	for i in 12:
+		w.balance()
+		for a in w.living():
+			if not Wildlife.is_dangerous(a.def):
+				continue
+			var d := a.global_position.distance_to(s.player.global_position)
+			check(d >= Wildlife.VISIT_MIN - 8.0 and d <= Wildlife.VISIT_MAX + 16.0, "day 3 brings one close (%.0f m)" % d)
+			check(bool(a.get_meta("roaming", false)), "the visitor follows the player, not a marked ground")
+			near = true
+			break
+		if near:
+			break
+	check(near, "from day 3 a dangerous animal appears near the player")
+	for a in w.living():
+		if Wildlife.is_dangerous(a.def):
+			a.queue_free()
+	await tree.process_frame
 	var den: Array = Wildlife.range_table()["wolf"][0]["at"]
 	s.player.global_position = s.world.ground_point(float(den[0]), float(den[1])) + Vector3.UP * 0.2
 	s.world.day_night.time_hours = 23.0

@@ -1,0 +1,23 @@
+{
+	"trees": ["gather", "hunt", "craft", "survive"],
+	"skills": [
+		{"id": "find_resources", "tree": "gather", "requires": []},
+		{"id": "find_resources_2", "tree": "gather", "requires": ["find_resources"]},
+		{"id": "skin_meat", "tree": "gather", "requires": []},
+		{"id": "skin_hide", "tree": "gather", "requires": ["skin_meat"]},
+		{"id": "reveal_land", "tree": "gather", "requires": []},
+		{"id": "reveal_land_2", "tree": "gather", "requires": ["reveal_land"]},
+		{"id": "animal_wounds", "tree": "hunt", "requires": []},
+		{"id": "animal_wounds_2", "tree": "hunt", "requires": ["animal_wounds"]},
+		{"id": "soft_fall", "tree": "hunt", "requires": []},
+		{"id": "steady_bow", "tree": "hunt", "requires": []},
+		{"id": "craft_arrows", "tree": "hunt", "requires": []},
+		{"id": "vicious_traps", "tree": "craft", "requires": []},
+		{"id": "food_boost", "tree": "craft", "requires": []},
+		{"id": "double_spear", "tree": "craft", "requires": []},
+		{"id": "double_club", "tree": "craft", "requires": []},
+		{"id": "thick_blood", "tree": "survive", "requires": []},
+		{"id": "long_wind", "tree": "survive", "requires": []},
+		{"id": "quiet_step", "tree": "survive", "requires": []}
+	]
+}

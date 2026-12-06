@@ -103,9 +103,11 @@ var _knock_v := Vector3.ZERO  # shove from a hit (m/s, horizontal), see take_hit
 var _reeling := 0.0  # >0: a blow just landed on you, the swing is broken and the next one waits
 ## Footprint under the crosshair (read by the HUD): {species, age, yaw} or {}.
 var look_track: Dictionary = {}
+var skills := SkillBook.new()
 
 
 func _ready() -> void:
+	skills.changed.connect(apply_skill_body)
 	collision_layer = 2
 	collision_mask = 1 | Animal.LAYER_CREATURE
 	add_to_group("player")
@@ -217,11 +219,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			cycle_weapon(-1)
 	if event.is_action_pressed("gesture"):
 		gesture()
+	if event.is_action_pressed("cycle_arrow") and _hand_is(&"bow") and not drawing and not build.active and not placement.active:
+		cycle_arrow()
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("sprint") and bool(Settings.get_value("gameplay", "toggle_sprint")):
 		_sprint_toggled = not _sprint_toggled
 	if event.is_action_pressed("crouch"):
 		if bool(Settings.get_value("gameplay", "toggle_crouch")):
 			_crouching = not _crouching
+	if is_carrying_body() and (event.is_action_pressed("primary_action") or event.is_action_pressed("secondary_action")):
+		return  # both hands are on the body
 	if event.is_action_pressed("primary_action"):
 		if build.active:
 			build.confirm()
@@ -261,6 +269,8 @@ func _look(rel: Vector2) -> void:
 # ---------------------------------------------------------------- physics
 
 var ladder_path: Array[Vector3] = []
+var _ladder_cool := 0.0
+var _ladder_exempt: Array[CollisionObject3D] = []
 
 
 func teleport_to(destination: Vector3) -> void:
@@ -291,7 +301,7 @@ func _physics_work(delta: float) -> void:
 		if not bool(Settings.get_value("gameplay", "toggle_crouch")):
 			_crouching = Input.is_action_pressed("crouch")
 	var sprint_held := _sprint_toggled if bool(Settings.get_value("gameplay", "toggle_sprint")) else Input.is_action_pressed("sprint")
-	var sprinting := active and sprint_held and move.y < -0.1 and not _crouching and stats.can_sprint() and is_on_floor()
+	var sprinting := active and sprint_held and move.y < -0.1 and not _crouching and stats.can_sprint() and is_on_floor() 		and not is_carrying_body()
 	if _sprint_toggled and (move.length() < 0.1 or not stats.can_sprint()):
 		_sprint_toggled = false
 
@@ -306,6 +316,8 @@ func _physics_work(delta: float) -> void:
 	speed *= inventory.weight_factor()
 	if stats.has_condition(&"fracture"):
 		speed *= 0.6
+	if is_carrying_body():
+		speed *= CARRY_SPEED
 	if swimming:
 		speed = minf(speed, 2.2)
 		if stats.stamina < 8.0 or stats.has_condition(&"hypothermia"):
@@ -346,6 +358,7 @@ func _physics_work(delta: float) -> void:
 			if _wake_t <= 0.0:
 				_wake_t = 0.42
 				_disturb_water(0.28)
+				Sfx.play(&"step_water", global_position, -8.0)
 	else:
 		diving = false
 		oxygen = minf(oxygen + delta * 0.5, 1.0)
@@ -360,6 +373,7 @@ func _physics_work(delta: float) -> void:
 		if _wake_t <= 0.0:
 			_wake_t = 0.5
 			_disturb_water(0.2)
+			Sfx.play(&"step_water", global_position, -10.0)
 	var moving := move.length() > 0.1
 	_move_noise = 0.05 if not moving else (1.0 if sprinting else (0.12 if _crouching else 0.45))
 	_noise_burst = maxf(_noise_burst - delta, 0.0)
@@ -380,6 +394,8 @@ func _physics_work(delta: float) -> void:
 	velocity.x += _knock_v.x
 	velocity.z += _knock_v.z
 	var was_on_floor := is_on_floor()
+	floor_max_angle = deg_to_rad(64.0 if _above_stairs() else 50.0)
+	_tick_ladder(delta, move, active)
 	if dead or is_sleeping:
 		ladder_path.clear()
 	if ladder_path.is_empty():
@@ -413,9 +429,122 @@ func _physics_work(delta: float) -> void:
 		_env.sprinting = (sprinting or swimming) and move.length() > 0.1
 		_env["soaked"] = 1.0 if water_depth > 0.3 else 0.0
 		stats.tick(delta, _env)
+		_spoil_t += delta
+		if _spoil_t >= 5.0:
+			_tick_spoil(_spoil_t)
+			_spoil_t = 0.0
 	_tick_torch(delta)
 	_swing_cd = maxf(_swing_cd - delta, 0.0)
 	_update_interaction(delta)
+
+
+## Minecraft ladder: overlap the rungs, hold forward to climb, back to descend, jump to let go.
+## A floor or roof directly overhead is ignored while climbing, then the body is set down on top of it.
+func _tick_ladder(delta: float, move: Vector2, active: bool) -> void:
+	_ladder_cool = maxf(_ladder_cool - delta, 0.0)
+	if not ladder_path.is_empty() or dead or is_sleeping or not active or _ladder_cool > 0.0:
+		_clear_ladder_exempt()
+		return
+	var ladder := _ladder_at(global_position)
+	if ladder == null:
+		_clear_ladder_exempt()
+		return
+	var up := move.y < -0.2
+	var down := move.y > 0.2
+	if Input.is_action_just_pressed("jump"):
+		var away := ladder.global_transform.basis.z
+		velocity = Vector3(away.x * 2.2 + _knock_v.x, JUMP_VELOCITY * 0.65, away.z * 2.2 + _knock_v.z)
+		_ladder_cool = 0.35
+		_clear_ladder_exempt()
+		return
+	var exempt: Array[CollisionObject3D] = []
+	var wall := world.get_piece(ladder.supported_by[0]) if not ladder.supported_by.is_empty() else null
+	if wall:
+		exempt.append(wall)
+	var deck := _deck_overhead(1.0)
+	if deck:
+		exempt.append(deck)
+	_set_ladder_exempt(exempt)
+	var local := ladder.global_transform.affine_inverse() * global_position
+	local.x = clampf(local.x + move.x * 1.4 * delta, -0.32, 0.32)
+	local.z = 0.42
+	var held := ladder.global_transform * local
+	global_position.x = held.x
+	global_position.z = held.z
+	floor_snap_length = 0.0
+	var climb := 2.3 if up else (-2.1 if down else 0.0)
+	velocity = Vector3(_knock_v.x, climb, _knock_v.z)
+	_fall_speed = 0.0
+	if deck and up and global_position.y > deck.deck_top_y() - 0.42:
+		var top := deck.deck_top_y() + 0.02
+		var onto := deck.global_position - global_position
+		onto.y = 0.0
+		if onto.length() > 0.2:
+			global_position += onto.normalized() * minf(onto.length(), 0.55)
+		global_position.y = top
+		velocity = Vector3(_knock_v.x, 0.0, _knock_v.z)
+		_ladder_cool = 0.25
+		_clear_ladder_exempt()
+
+
+func _ladder_at(pos: Vector3) -> BuildingPiece:
+	if world == null:
+		return null
+	for p: BuildingPiece in world.pieces_near(pos, 2.4):
+		if p.contains_climber(pos):
+			return p
+	return null
+
+
+func _above_stairs() -> bool:
+	if world == null:
+		return false
+	for p: BuildingPiece in world.pieces_near(global_position, 3.0):
+		if p.piece_id != &"stairs" or not p.built:
+			continue
+		var local := p.global_transform.affine_inverse() * global_position
+		if absf(local.x) < 0.8 and local.z > -1.3 and local.z < 1.3 \
+				and local.y > -BuildingPiece.WALL_H - 0.4 and local.y < BuildingVisuals.STORY_DECK + 1.2:
+			return true
+	return false
+
+
+## A walkable deck above the feet, close enough that the head meets it on the way up.
+func _deck_overhead(min_above: float) -> BuildingPiece:
+	var best: BuildingPiece = null
+	var best_d := INF
+	for p: BuildingPiece in world.pieces_near(global_position, 3.0):
+		if not p.built or (p.piece_id not in [&"foundation", &"platform"] and p.piece_class() != "roof"):
+			continue
+		var top := p.deck_top_y()
+		if top < global_position.y + min_above or top > global_position.y + 2.6:
+			continue
+		var local := p.global_transform.affine_inverse() * global_position
+		var half := BuildingVisuals.ROOF_HALF if p.piece_class() == "roof" else 1.05
+		if absf(local.x) > half or absf(local.z) > half:
+			continue
+		var d := top - global_position.y
+		if d < best_d:
+			best_d = d
+			best = p
+	return best
+
+
+func _set_ladder_exempt(bodies: Array[CollisionObject3D]) -> void:
+	for b in _ladder_exempt:
+		if is_instance_valid(b) and b not in bodies:
+			remove_collision_exception_with(b)
+	for b in bodies:
+		if b and is_instance_valid(b) and b not in _ladder_exempt:
+			add_collision_exception_with(b)
+	_ladder_exempt = bodies
+
+
+func _clear_ladder_exempt() -> void:
+	for b in _ladder_exempt:
+		if is_instance_valid(b):
+			remove_collision_exception_with(b)
+	_ladder_exempt.clear()
 
 
 ## Air, fire and shelter change slowly; probing them on every physics step only added up.
@@ -428,12 +557,13 @@ var _indoor_t := 0.0
 ## Environment for the survival model at the player's position (ambient, fire warmth, clothing + shelter).
 func survival_env(sleeping: bool = false, sprinting: bool = false) -> Dictionary:
 	if world == null:
-		return {"ambient_temp": 15.0, "warmth": 0.0, "insulation": INSULATION, "sleeping": sleeping, "sprinting": sprinting}
+		return {"ambient_temp": 15.0, "warmth": 0.0, "insulation": INSULATION + inventory.worn_insulation(),
+			"sleeping": sleeping, "sprinting": sprinting}
 	var pos := global_position + Vector3.UP * 0.5
 	return {
 		"ambient_temp": world.ambient_temperature_at(global_position),
 		"warmth": world.get_warmth_at(global_position),
-		"insulation": INSULATION + world.get_shelter_at(pos),
+		"insulation": INSULATION + inventory.worn_insulation() + world.get_shelter_at(pos),
 		"rain": world.weather.rain_at(pos) if world.weather else 0.0,
 		"soaked": 1.0 if water_depth > 0.3 else 0.0,
 		"sleeping": sleeping, "sprinting": sprinting,
@@ -502,7 +632,8 @@ func is_gesturing() -> bool:
 
 ## How audible the player is right now (0..1): movement + recent actions (chopping, gathering, jumping).
 func noise_level() -> float:
-	return clampf(maxf(_move_noise, _noise_burst), 0.0, 1.0)
+	var heard := clampf(maxf(_move_noise, _noise_burst), 0.0, 1.0)
+	return heard * (0.65 if skills.has(&"quiet_step") else 1.0)
 
 
 ## How visible the player is (multiplies animal sight range).
@@ -558,6 +689,8 @@ func take_hit(amount: float, cause: StringName, bleed_chance: float = 0.0, from_
 			if stats.stamina <= 0.5:
 				_set_blocking(false)
 				Events.toast(Loc.t("MSG_GUARD_BROKEN"), &"warn")
+	amount = _armor_absorb(amount)
+	bleed_chance *= 1.0 - inventory.armor() * 1.2
 	stats.damage(amount, cause)
 	var opened := randf() < bleed_chance
 	if opened:
@@ -587,6 +720,28 @@ func take_hit(amount: float, cause: StringName, bleed_chance: float = 0.0, from_
 	hurt.emit(amount)
 
 
+## Worn armour takes its share of a blow and wears for it (a heavy blow wears it more).
+## Returns the damage that gets through.
+func _armor_absorb(amount: float) -> float:
+	var a := inventory.armor()
+	if a <= 0.0 or amount <= 0.0:
+		return amount
+	var taken := amount * a
+	var worn_name := inventory.worn.get_data().display_name()
+	if inventory.wear_worn(maxi(1, ceili(taken / 4.0))):
+		Events.toast(Loc.t("MSG_ARMOR_BROKE", {"item": worn_name}), &"warn")
+	return amount - taken
+
+
+## What the crosshair is on (ground, a tree, an animal), or the point straight ahead at `reach`.
+func _aim_point(reach: float) -> Vector3:
+	var o := camera.global_position
+	var f := -camera.global_transform.basis.z
+	var q := PhysicsRayQueryParameters3D.create(o, o + f * reach, 1 | 4 | Animal.LAYER_CREATURE, [get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	return hit.position if not hit.is_empty() else o + f * reach
+
+
 func throw_spear() -> void:
 	if inventory.hand == null or inventory.hand.id != &"spear" or not stats.use_stamina(12.0):
 		return
@@ -597,8 +752,13 @@ func throw_spear() -> void:
 	var spear := ThrownSpear.new()
 	world.pickups_root.add_child(spear)
 	spear.flight_wobble = 0.035
-	var fwd := -camera.global_transform.basis.z
-	spear.launch(st, camera.global_position + fwd * 0.7, fwd * 24.0 + Vector3(velocity.x, 0, velocity.z), self)
+	spear.flight_gravity = SPEAR_GRAVITY
+	spear.ref_speed = SPEAR_SPEED
+	# From the throwing hand, at what the crosshair is on: the arc is solved so it lands there.
+	var cb := camera.global_transform.basis
+	var from := camera.global_position - cb.z * 0.6 + cb.x * 0.22 - cb.y * 0.1
+	var vel := ThrownSpear.aim_velocity(from, _aim_point(SPEAR_AIM_RANGE), SPEAR_SPEED, 9.8 * SPEAR_GRAVITY)
+	spear.launch(st, from, vel + Vector3(velocity.x, 0, velocity.z), self)
 	_noise_burst = maxf(_noise_burst, 0.6)
 	Sfx.play(&"whoosh", null, -4.0)
 
@@ -608,6 +768,13 @@ func throw_spear() -> void:
 ## Hold LMB to draw (needs an arrow), release to shoot. Power, speed and damage scale with the draw.
 const BOW_DRAW_TIME := 0.85
 const BOW_MIN_DRAW := 0.2  # releasing earlier just lets the string down, the arrow stays nocked in the quiver
+## Thrown spears and arrows fly game arcs, aimed at the crosshair's point (ThrownSpear.aim_velocity).
+## A spear is a hand throw: full gravity, and it is only aimed as far as that throw can reach.
+const SPEAR_SPEED := 16.0
+const SPEAR_GRAVITY := 1.0
+const SPEAR_AIM_RANGE := 18.0
+const ARROW_GRAVITY := 0.35
+const ARROW_AIM_RANGE := 120.0
 const ARROW_SPEED_MIN := 16.0
 const ARROW_SPEED_MAX := 46.0
 const BOW_HOLD_STAMINA := 5.0  # per second while holding a full draw
@@ -625,6 +792,27 @@ var _draw_w := 0.0  # eased draw (0..1): nock offset and bow blend shape
 var _nocked: Node3D
 var _bow_snap: Tween
 var _renock_t := 0.0
+const ARROW_TYPES: Array[StringName] = [&"arrow", &"arrow_fire", &"arrow_poison", &"arrow_heavy"]
+var selected_arrow: StringName = &"arrow"
+
+
+func current_arrow() -> StringName:
+	if inventory.count_of(selected_arrow) > 0:
+		return selected_arrow
+	for id: StringName in ARROW_TYPES:
+		if inventory.count_of(id) > 0:
+			return id
+	return selected_arrow
+
+
+func cycle_arrow() -> void:
+	var start := ARROW_TYPES.find(current_arrow())
+	for offset in range(1, ARROW_TYPES.size() + 1):
+		var id: StringName = ARROW_TYPES[(start + offset) % ARROW_TYPES.size()]
+		if inventory.count_of(id) > 0:
+			selected_arrow = id
+			Events.toast(ItemDB.get_item(id).display_name(), &"info")
+			return
 
 
 func _hand_is(id: StringName) -> bool:
@@ -639,10 +827,11 @@ func draw_ratio() -> float:
 func _begin_draw() -> void:
 	if drawing or dead or _swinging or blocking:
 		return
-	if inventory.count_of(&"arrow") <= 0:
+	if inventory.count_of(current_arrow()) <= 0:
 		Events.toast(Loc.t("MSG_NO_ARROWS"), &"warn")
 		return
 	drawing = true
+	Sfx.play(&"whoosh", null, -14.0, 0.04)
 	if _bow_snap:
 		_bow_snap.kill()
 	aiming = true
@@ -685,7 +874,8 @@ func _cancel_draw() -> void:
 func _release_draw() -> void:
 	var k := draw_ratio()
 	_cancel_draw()
-	if k < BOW_MIN_DRAW or not _hand_is(&"bow") or not inventory.remove_item(&"arrow", 1):
+	var arrow_id := current_arrow()
+	if k < BOW_MIN_DRAW or not _hand_is(&"bow") or not inventory.remove_item(arrow_id, 1):
 		return
 	if _nocked and is_instance_valid(_nocked):
 		_nocked.hide()  # the projectile has its own model
@@ -693,20 +883,22 @@ func _release_draw() -> void:
 	_renock_t = 0.45
 	var arrow := ThrownSpear.new()
 	world.pickups_root.add_child(arrow)
-	var data := ItemDB.get_item(&"arrow")
+	var data := ItemDB.get_item(arrow_id)
 	arrow.base_damage = data.damage if data else 30.0
 	arrow.ref_speed = ARROW_SPEED_MAX * 0.85
 	arrow.break_chance = ARROW_BREAK_CHANCE
 	arrow.stone_break_chance = ARROW_STONE_BREAK_CHANCE
 	arrow.drag = ARROW_DRAG
 	arrow.stick_speed = 11.0
-	var fwd := -camera.global_transform.basis.z
-	# A weak, hurried draw is less accurate.
-	var wobble := (1.0 - k) * 0.035
-	fwd = (fwd + camera.global_transform.basis.x * randf_range(-wobble, wobble)
-		+ camera.global_transform.basis.y * randf_range(-wobble, wobble)).normalized()
+	arrow.flight_gravity = ARROW_GRAVITY
+	var cb := camera.global_transform.basis
+	var from := camera.global_position - cb.z * 0.6 - cb.y * 0.04
 	var speed := lerpf(ARROW_SPEED_MIN, ARROW_SPEED_MAX, k)
-	arrow.launch(ItemStack.new(&"arrow", 1), camera.global_position + fwd * 0.6, fwd * speed + Vector3(velocity.x, 0, velocity.z), self)
+	var vel := ThrownSpear.aim_velocity(from, _aim_point(ARROW_AIM_RANGE), speed, 9.8 * ARROW_GRAVITY)
+	# A weak, hurried draw is less accurate.
+	var wobble := (1.0 - k) * (0.012 if skills.has(&"steady_bow") else 0.035)
+	vel = (vel.normalized() + cb.x * randf_range(-wobble, wobble) + cb.y * randf_range(-wobble, wobble)).normalized() * speed
+	arrow.launch(ItemStack.new(arrow_id, 1), from, vel + Vector3(velocity.x, 0, velocity.z), self)
 	_noise_burst = maxf(_noise_burst, 0.3)  # bows are quiet
 	Sfx.play(&"whoosh", null, -6.0, 0.15)
 	if inventory.wear_hand(1):
@@ -733,9 +925,13 @@ func _on_landed(speed: float) -> void:
 	_view.add_land(speed, float(HandModels.feel(_hand_item_id).mass))
 	if speed <= SAFE_FALL_SPEED:
 		return
-	stats.damage((speed - SAFE_FALL_SPEED) * 9.0, &"fall")
+	var fall := (speed - SAFE_FALL_SPEED) * 9.0
+	if skills.has(&"soft_fall"):
+		fall *= 0.55
+	stats.damage(fall, &"fall")
 	Sfx.play(&"hurt", null)
-	if speed > SAFE_FALL_SPEED + 4.0:
+	var hard := SAFE_FALL_SPEED + (7.0 if skills.has(&"soft_fall") else 4.0)
+	if speed > hard:
 		stats.add_condition(&"fracture", 600.0)
 		Events.toast(Loc.t("MSG_FRACTURE"), &"danger")
 
@@ -780,7 +976,10 @@ func _process(delta: float) -> void:
 		if _clip_ray.is_colliding():
 			var d := camera.global_position.distance_to(_clip_ray.get_collision_point())
 			hit_ratio = clampf(d / maxf(reach, 0.05), 0.0, 1.0)
-	_view.step(delta, float(feel.mass), float(feel.sway), float(feel.bob), float(feel.sprint), float(feel.breath),
+	var sway := float(feel.sway)
+	if (aiming or drawing) and _hand_is(&"bow") and skills.has(&"steady_bow"):
+		sway *= 0.45
+	_view.step(delta, float(feel.mass), sway, float(feel.bob), float(feel.sprint), float(feel.breath),
 		calm, aiming, _swinging or _charging or blocking, _planar_speed, _sprinting, _crouching,
 		water_depth > 0.22, not is_on_floor(), velocity.y, _bob_t, hit_ratio)
 	view_root.position = _view.pos
@@ -826,7 +1025,7 @@ func _place_bow(delta: float) -> void:
 	_aim_w = move_toward(_aim_w, 1.0 if aiming or drawing else 0.0, delta / 0.22)
 	# carried with an arrow on the string while there are arrows (as in Far Cry Primal)
 	_renock_t = maxf(_renock_t - delta, 0.0)
-	var has_arrow := inventory.count_of(&"arrow") > 0
+	var has_arrow := inventory.count_of(current_arrow()) > 0
 	if (_nocked == null or not is_instance_valid(_nocked)) and has_arrow and _renock_t <= 0.0:
 		_nocked = HandModels.nock_arrow(_hand_visual)
 	elif _nocked and is_instance_valid(_nocked) and not has_arrow and not drawing:
@@ -906,9 +1105,19 @@ func _update_interaction(delta: float) -> void:
 		_indoors = world != null and world.is_indoors(global_position)
 	if target == null and _indoors:
 		look_options = [{"action": &"interact", "text": Loc.t("ACT_SLEEP"), "hold": 0.0, "enabled": true, "op": &"sleep_here"}]
+	if is_carrying_body():  # with a body on the shoulder there are two things to do: burn it, or set it down
+		if target is Campfire and (target as Campfire).is_lit():
+			look_options = [{"action": &"interact", "text": Loc.t("ACT_BURN_BODY"), "hold": 1.0, "enabled": true, "op": &"burn_body"}]
+		else:
+			var sticks := inventory.count_of(&"stick")
+			look_options = [
+				{"action": &"interact", "text": Loc.t("ACT_RAISE_EFFIGY", {"n": sticks, "need": EFFIGY_STICKS}),
+					"hold": 2.0, "enabled": sticks >= EFFIGY_STICKS, "op": &"raise_effigy"},
+				{"action": &"alt_interact", "text": Loc.t("ACT_DROP_BODY"), "hold": 0.0, "enabled": true, "op": &"drop_body"}]
 	look_track = {}
-	if target == null and input_enabled and ray.is_colliding() and world and world.tracks \
-			and (ray.get_collider() as Node).is_in_group("terrain"):
+	var ground := ray.get_collider() as Node if ray.is_colliding() else null
+	if target == null and input_enabled and ground and world and world.tracks \
+			and ground.is_in_group("terrain"):
 		look_track = world.tracks.nearest(ray.get_collision_point(), 0.8)
 	var pressed_opt := {}
 	for opt: Dictionary in look_options:
@@ -928,6 +1137,8 @@ func _update_interaction(delta: float) -> void:
 			if Input.is_action_just_pressed(pressed_opt.action):
 				if pressed_opt.get("op", &"") == &"sleep_here":
 					sleep_at(self)
+				elif pressed_opt.get("op", &"") == &"drop_body":
+					drop_body()
 				elif target:
 					target.perform_interaction(self, pressed_opt.action)
 			return
@@ -936,6 +1147,14 @@ func _update_interaction(delta: float) -> void:
 	_hold_time += delta
 	hold_ratio = clampf(_hold_time / float(pressed_opt.hold), 0.0, 1.0)
 	if hold_ratio >= 1.0:
+		if pressed_opt.get("op", &"") == &"burn_body":
+			burn_body(target as Campfire)
+			_reset_hold()
+			return
+		if pressed_opt.get("op", &"") == &"raise_effigy":
+			raise_effigy()
+			_reset_hold()
+			return
 		target.perform_interaction(self, pressed_opt.action)
 		_noise_burst = maxf(_noise_burst, 0.5)
 		_hold_time = 0.0  # holding keeps repeating (e.g. gathering several times)
@@ -949,6 +1168,16 @@ func _reset_hold() -> void:
 
 
 ## Gives items to the player; anything that does not fit is dropped at their feet.
+func award_xp(kind: StringName) -> void:
+	if skills.add_xp(kind) > 0:
+		Events.toast(Loc.t("MSG_SKILL_POINT", {"n": skills.level}), &"good")
+
+
+func apply_skill_body() -> void:
+	stats.health_bonus = 30.0 if skills.has(&"thick_blood") else 0.0
+	stats.stamina_bonus = 30.0 if skills.has(&"long_wind") else 0.0
+
+
 func give_item(id: StringName, count: int, durability: int = -1) -> void:
 	var leftover := inventory.add_item(id, count, durability)
 	if leftover < count:
@@ -1024,6 +1253,10 @@ var _swing_tw: Tween
 var _contact_at := 0.0  # Time (s) the blade of the blow under way reaches the target
 var _glanced := false  # the blow under way was caught on a raised guard (it bounces off instead of biting)
 var _fatal := false  # the blow under way killed: the weapon stays in the body a beat longer
+## What the blow under way struck, for its follow-through: &"wood" (the blade bites and sticks, is wrenched free),
+## &"stone" (it does not bite: it jars and bounces back, the view snaps), &"flesh" (it sinks in; longer if it
+## killed), &"soft" (brush: it cuts through with little check), &"" (nothing: the arm carries through).
+var _hit_on: StringName = &""
 
 
 ## The move a blow uses with the item in hand.
@@ -1158,6 +1391,7 @@ func _after_impact(hit: bool, mv: Dictionary, recover: float) -> void:
 	var big := mv.has("through")
 	var tw := _new_swing_tween()
 	var lead := 0.0  # seconds before the recovery starts
+	var pace := -1.0  # the lead the swing cooldown counts from, when it differs from the animation's (see below)
 	if hit and _glanced:
 		# caught on the shaft of a raised guard: the blow rebounds the way it came, the arm jars, the view jolts back
 		_glanced = false
@@ -1168,6 +1402,24 @@ func _after_impact(hit: bool, mv: Dictionary, recover: float) -> void:
 		var k: Vector3 = mv.get("kick", Vector3(0.8, 0.0, 0.0))
 		_kick(Vector3(-absf(k.x) * 1.2, -k.y * 1.5, -k.z) * (1.4 if _heavy else 1.0))
 		recover *= 1.3  # thrown off: the next blow comes later
+	elif hit and _hit_on == &"stone":
+		# stone does not take the blade: the blow stops dead, jars the arm and bounces back off the face
+		var jar := _pose_lerp(strike, wind, 0.28)
+		_tween_pose(tw, jar, 0.06, Tween.TRANS_QUAD, Tween.EASE_OUT)
+		tw.tween_interval(0.05)
+		lead = 0.11
+		pace = 0.035 + (0.14 if _heavy else 0.09) + 0.12  # the same rhythm as a blow that bites: only the look differs
+		var kj: Vector3 = mv.get("kick", Vector3(0.8, 0.0, 0.0))
+		_kick(Vector3(-absf(kj.x) * 1.4, -kj.y * 1.2, kj.z + randf_range(-0.6, 0.6)) * (1.3 if _heavy else 1.0))
+		if not bool(Settings.get_value("accessibility", "reduce_motion")):
+			_shake = maxf(_shake, 0.4)
+	elif hit and _hit_on == &"soft":
+		# brush gives: the blade cuts on through with hardly a check
+		_tween_pose(tw, _pose_lerp(strike, wind, -0.18), 0.06, Tween.TRANS_SINE, Tween.EASE_OUT)
+		tw.tween_interval(0.03)
+		lead = 0.09
+		pace = 0.035 + (0.14 if _heavy else 0.09) + 0.12
+		_kick(mv.get("kick", Vector3(0.8, 0.0, 0.0)) * 0.35)
 	elif hit:
 		var bite := _pose_lerp(strike, wind, -0.1 if _fatal else -0.04)
 		_tween_pose(tw, bite, 0.035, Tween.TRANS_SINE, Tween.EASE_OUT)
@@ -1196,7 +1448,7 @@ func _after_impact(hit: bool, mv: Dictionary, recover: float) -> void:
 	tw.parallel().tween_callback(_clench.bind(false)).set_delay(recover * 0.4)
 	# the next blow may start halfway through the recovery
 	tw.parallel().tween_callback(func() -> void: _swinging = false).set_delay(recover * 0.55)
-	_swing_cd = lead + recover * 0.55
+	_swing_cd = (pace if pace >= 0.0 else lead) + recover * 0.55
 
 
 ## Empty hands: the right hand closes into a fist for a punch and opens again after it.
@@ -1213,6 +1465,26 @@ func _kick(jolt := Vector3(0.8, 0.0, 0.0)) -> void:
 	if not bool(Settings.get_value("accessibility", "reduce_motion")):
 		_shake = maxf(_shake, 0.25)
 		_cam_kick += jolt
+
+
+## The stuff a blow lands on (see _hit_on).
+func _material_of(hit: Object) -> StringName:
+	if hit == null:
+		return &""
+	if hit is Animal or hit is HumanNPC:
+		return &"flesh"
+	var target := _find_interactable(hit as Node) if hit is Node else null
+	var node: Object = target if target != null else hit
+	if node is ResourceNode:
+		var kind := String((node as ResourceNode).kind)
+		if node is TreeNode or kind.begins_with("tree") or kind in ["deadwood", "log", "stump", "sticks", "hazel"]:
+			return &"wood"
+		if kind in ["bush", "shrub", "wild_grass", "reeds", "fiber"]:
+			return &"soft"
+		return &"stone"   # rock, stone, flint, loose_stone, ore, clay banks…
+	if hit is Node and ((hit as Node).has_meta(&"wood") or hit is BuildingPiece or (hit as Node).get_parent() is BuildingPiece):
+		return &"wood"
+	return &"stone"   # terrain, cliffs, boulders
 
 
 ## Returns true when the swing hit something solid.
@@ -1234,6 +1506,7 @@ func _resolve_swing() -> bool:
 		return false
 	var hit := ray.get_collider()
 	var creature := (hit is Animal and not (hit as Animal).is_dead()) or hit is HumanNPC
+	_hit_on = _material_of(hit)
 	if creature:
 		_glanced = hit is HumanNPC and (hit as HumanNPC).is_guarding() \
 			and (hit as Node3D).global_transform.basis.z.dot(((global_position - (hit as Node3D).global_position) * Vector3(1, 0, 1)).normalized()) > 0.3
@@ -1377,6 +1650,10 @@ func use_slot(i: int) -> void:
 	var data := s.get_data()
 	if data.is_consumable():
 		consume_slot(i)
+	elif data.is_wearable():
+		if inventory.wear_slot(i):
+			Sfx.play(&"rustle", null, -6.0)
+			Events.toast(Loc.t("MSG_WORN", {"item": data.display_name()}), &"good")
 	elif data.is_equippable():
 		inventory.equip_slot(i)
 	elif data.category == &"placeable":
@@ -1395,6 +1672,9 @@ func consume_slot(i: int) -> void:
 	inventory.take_from_slot(i, 1)
 	Sfx.play(&"drink" if data.category == &"drink" else &"eat", null, -4.0)
 	var sick := stats.consume(data)
+	if skills.has(&"food_boost"):
+		stats.hunger = minf(stats.hunger + data.food * 0.5, SurvivalStats.MAX)
+		stats.thirst = minf(stats.thirst + data.water * 0.5, SurvivalStats.MAX)
 	if data.use_result != &"":
 		# Put the container back into the same slot when possible.
 		if inventory.get_slot(i) == null:
@@ -1417,6 +1697,15 @@ func drop_hand() -> void:
 		return
 	var st := inventory.hand
 	inventory.hand = null
+	inventory.changed.emit()
+	world.spawn_pickup(st, camera.global_position - camera.global_transform.basis.z * 0.8)
+
+
+func drop_worn() -> void:
+	if inventory.worn == null or world == null:
+		return
+	var st := inventory.worn
+	inventory.worn = null
 	inventory.changed.emit()
 	world.spawn_pickup(st, camera.global_position - camera.global_transform.basis.z * 0.8)
 
@@ -1549,6 +1838,19 @@ func _draw_hand_in(id: StringName) -> void:
 	_tween_pose(tw, REST_POSE, DRAW_IN, Tween.TRANS_CUBIC, Tween.EASE_OUT)
 
 
+var _spoil_t := 0.0
+
+
+## Carried meat and fish go off with time (dried meat keeps): a drying rack or a smoker is how food lasts.
+func _tick_spoil(seconds: float) -> void:
+	if world == null or world.day_night == null:
+		return
+	var turned := inventory.spoil(seconds, world.day_night.day_length_sec)
+	if not turned.is_empty():
+		Events.toast(Loc.t("MSG_FOOD_SPOILED"), &"warn")
+		world.add_journal("JOURNAL_SPOILED")
+
+
 func _tick_torch(delta: float) -> void:
 	if _hand_item_id != &"torch":
 		return
@@ -1558,6 +1860,99 @@ func _tick_torch(delta: float) -> void:
 		if inventory.wear_hand(1):
 			Events.toast(Loc.t("MSG_TORCH_OUT"), &"warn")
 	_torch_light.light_energy = 1.3 + sin(Time.get_ticks_msec() * 0.013) * 0.12
+
+
+# ---------------------------------------------------------------- carrying a body
+
+## A dead man over the shoulder (as in The Forest): slow, no fighting. Set him down (R) or throw him on a lit fire,
+## which is how the dead are got rid of before they rot by the camp (Corpses).
+const CARRY_SPEED := 0.62
+var carried_body: Dictionary = {}
+var _carry_visual: Node3D
+
+
+func is_carrying_body() -> bool:
+	return not carried_body.is_empty()
+
+
+func pick_up_body(info: Dictionary) -> void:
+	if is_carrying_body():
+		return
+	carried_body = info.duplicate()
+	carried_body["rot"] = float(info.get("rot", 0.0))
+	aiming = false
+	_charging = false
+	_set_blocking(false)
+	if drawing:
+		_cancel_draw()
+	_show_carry(true)
+	Sfx.play(&"rustle", null, -2.0)
+	Events.toast(Loc.t("MSG_CARRY_BODY", {"key": InputSetup.label(&"alt_interact")}), &"info")
+
+
+## Sets the body down in front of him (it goes on rotting where it lies).
+func drop_body() -> BodyBundle:
+	if not is_carrying_body() or world == null:
+		return null
+	var f := -global_transform.basis.z
+	f.y = 0.0
+	var at := global_position + (f.normalized() if f.length() > 0.01 else Vector3.FORWARD) * 1.1
+	var b := world.spawn_structure(&"body", Transform3D(Basis(Vector3.UP, rotation.y + PI * 0.5), world.ground_point(at.x, at.z)),
+		{"rot": float(carried_body.get("rot", 0.0)), "faction": str(carried_body.get("faction", ""))}) as BodyBundle
+	carried_body = {}
+	_show_carry(false)
+	Sfx.play(&"place", at, -4.0)
+	return b
+
+
+## Throws the body on a burning fire: gone, and the fire flares on it for a while.
+func burn_body(fire: Campfire) -> bool:
+	if not is_carrying_body() or fire == null or not fire.is_lit():
+		return false
+	carried_body = {}
+	_show_carry(false)
+	fire.add_fuel(90.0)
+	Sfx.play(&"fire_ignite", fire.global_position)
+	Events.toast(Loc.t("MSG_BODY_BURNED"), &"good")
+	if world:
+		world.add_journal("JOURNAL_BURNED")
+	return true
+
+
+## Lashes the carried body to a cross of stakes in front of him: an effigy (raiders fear it, more so burning).
+const EFFIGY_STICKS := 6
+
+
+func raise_effigy() -> Effigy:
+	if not is_carrying_body() or world == null or inventory.count_of(&"stick") < EFFIGY_STICKS:
+		return null
+	var f := -global_transform.basis.z
+	f.y = 0.0
+	var at := global_position + (f.normalized() if f.length() > 0.01 else Vector3.FORWARD) * 1.6
+	inventory.remove_item(&"stick", EFFIGY_STICKS)
+	var e := world.spawn_structure(&"effigy", Transform3D(Basis(Vector3.UP, rotation.y + PI), world.ground_point(at.x, at.z))) as Effigy
+	carried_body = {}
+	_show_carry(false)
+	Sfx.play(&"build", at)
+	Events.toast(Loc.t("MSG_EFFIGY_RAISED"), &"good")
+	world.add_journal("JOURNAL_EFFIGY")
+	return e
+
+
+## The body seen over the right shoulder: the hips and legs across the bottom of the view, the hand item put away.
+func _show_carry(on: bool) -> void:
+	if on and _carry_visual == null and camera:
+		_carry_visual = Node3D.new()
+		_carry_visual.name = "CarriedBody"
+		camera.add_child(_carry_visual)
+		var skin := Graybox.tex("Leather", Color(0.62, 0.48, 0.38), 1.4)
+		Graybox.part_mat(_carry_visual, Graybox.cylinder(0.17, 0.2, 0.9, 10), skin, Vector3(0.42, -0.36, -0.42), Vector3(0, 0, 78))
+		for z in [-0.5, -0.36]:
+			Graybox.part_mat(_carry_visual, Graybox.cylinder(0.07, 0.06, 0.8, 8), skin, Vector3(0.05, -0.52, z), Vector3(0, 0, 70))
+	if _carry_visual:
+		_carry_visual.visible = on
+	if hand_root:
+		hand_root.visible = not on
 
 
 # ---------------------------------------------------------------- sleep
@@ -1597,6 +1992,7 @@ func sleep_at(bed: Node3D) -> void:
 		var dt := minf(STEP, total - elapsed)
 		world.advance_time(dt)
 		stats.tick(dt, survival_env(true))
+		_tick_spoil(dt)
 		elapsed += dt
 		if stats.body_temp < 35.8:
 			woke_cold = true
@@ -1620,11 +2016,44 @@ func sleep_at(bed: Node3D) -> void:
 # ---------------------------------------------------------------- life & death
 
 func _on_died(cause: StringName) -> void:
+	drop_body()
 	dead = true
 	placement.cancel()
 	build.cancel()
 	died.emit(cause)
 	Events.player_died.emit(cause)
+
+
+## Comes to at `at` after a death, weak but alive. Tools, weapons and what is worn stay with him; the rest
+## of the pack (materials, food, medicine, kits) is left where he fell. Returns those stacks.
+func revive(at: Vector3) -> Array[ItemStack]:
+	var left: Array[ItemStack] = []
+	for i in inventory.size:
+		var st := inventory.get_slot(i)
+		if st == null or st.get_data() == null:
+			continue
+		if st.get_data().category in [&"tool", &"weapon", &"clothing"]:
+			continue
+		left.append(st)
+		inventory.slots[i] = null
+	inventory.changed.emit()
+	for c: StringName in stats.conditions.keys():
+		stats.remove_condition(c)
+	stats.dead = false
+	stats.death_cause = &""
+	stats.health = stats.max_health() * 0.6
+	stats.stamina = stats.max_stamina()
+	stats.hunger = maxf(stats.hunger, 35.0)
+	stats.thirst = maxf(stats.thirst, 35.0)
+	stats.rest = maxf(stats.rest, 50.0)
+	stats.body_temp = SurvivalStats.NORMAL_TEMP
+	stats.wetness = 0.0
+	dead = false
+	blocking = false
+	_reeling = 0.0
+	_knock_v = Vector3.ZERO
+	teleport_to(at)
+	return left
 
 
 func to_dict() -> Dictionary:
@@ -1633,6 +2062,7 @@ func to_dict() -> Dictionary:
 		"pos": [p.x, p.y, p.z], "yaw": rotation.y, "pitch": head.rotation.x,
 		"respawn": [respawn_point.x, respawn_point.y, respawn_point.z],
 		"crouch": _crouching, "stats": stats.to_dict(), "inventory": inventory.to_dict(),
+		"skills": skills.to_dict(), "carry": carried_body.duplicate(),
 	}
 
 
@@ -1646,4 +2076,10 @@ func from_dict(d: Dictionary) -> void:
 	_crouching = bool(d.get("crouch", false))
 	stats.from_dict(d.get("stats", {}))
 	inventory.from_dict(d.get("inventory", {}))
+	skills.from_dict(d.get("skills", {}))
+	apply_skill_body()
+	carried_body = (d.get("carry", {}) as Dictionary).duplicate()
+	_show_carry(is_carrying_body())
+	stats.health = minf(stats.health, stats.max_health())
+	stats.stamina = minf(stats.stamina, stats.max_stamina())
 	dead = stats.dead

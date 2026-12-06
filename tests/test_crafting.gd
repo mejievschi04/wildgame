@@ -52,3 +52,45 @@ func test_full_inventory_reports_leftover() -> void:
 	inv.add_item(&"fiber", 40)
 	res = Crafting.craft(ItemDB.get_recipe(&"bandage"), inv, [])
 	check(res.ok and int(res.leftover) == 1, "result reported as leftover when no room")
+
+
+func test_hunting_material_progression() -> void:
+	var inv := Inventory.new(12)
+	inv.add_item(&"hide", 1)
+	inv.add_item(&"herb", 2)
+	inv.add_item(&"flint_knife", 1)
+	var leather := ItemDB.get_recipe(&"leather")
+	check(Crafting.craft(leather, inv, []).ok, "hide and herbs make leather")
+	eq(inv.count_of(&"leather"), 1, "leather produced")
+	inv.add_item(&"sinew_cord", 1)
+	inv.add_item(&"bone_needle", 1)
+	check(Crafting.craft(ItemDB.get_recipe(&"waterskin"), inv, []).ok, "leather and sinew make a waterskin")
+	eq(inv.count_of(&"waterskin_empty"), 1, "waterskin produced")
+	eq(inv.count_of(&"leather"), 0, "leather consumed")
+	eq(inv.count_of(&"sinew_cord"), 0, "sinew cord consumed")
+
+
+func test_each_product_has_one_recipe() -> void:
+	var results := {}
+	for recipe: RecipeData in ItemDB.all_recipes():
+		check(not results.has(recipe.result), "one recipe for %s" % recipe.result)
+		results[recipe.result] = true
+
+
+func test_splint_treats_fracture() -> void:
+	var stats := SurvivalStats.new()
+	stats.add_condition(&"fracture")
+	stats.consume(ItemDB.get_item(&"splint"))
+	check(not stats.has_condition(&"fracture"), "splint treats fracture")
+
+
+func test_special_arrows_require_normal_arrows() -> void:
+	var inv := Inventory.new(12)
+	inv.add_item(&"arrow", 4)
+	inv.add_item(&"bone", 2)
+	inv.add_item(&"sinew_cord", 1)
+	inv.add_item(&"flint_knife", 1)
+	check(Crafting.craft(ItemDB.get_recipe(&"arrow_heavy"), inv, []).ok, "heavy arrows crafted")
+	eq(inv.count_of(&"arrow"), 0, "normal arrows consumed")
+	eq(inv.count_of(&"arrow_heavy"), 4, "heavy arrows produced")
+	check(ItemDB.get_item(&"arrow_heavy").damage > ItemDB.get_item(&"arrow").damage, "heavy arrows deal more damage")

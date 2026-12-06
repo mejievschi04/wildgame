@@ -15,21 +15,33 @@ const STATES := {
 	&"storm": {"cloud": 1.0, "rain": 1.0, "wind": 1.0, "temp": -5.0, "fog": 0.006},
 	&"cold_snap": {"cloud": 0.2, "rain": 0.0, "wind": 0.6, "temp": -7.0, "fog": 0.0},
 }
-## Transition weights from each state.
+## Transition weights from each state. Rain only ever comes out of a cloudy sky, and fair spells are long.
 const NEXT := {
-	&"clear": {&"clear": 3, &"cloudy": 3, &"fog": 1, &"cold_snap": 1},
-	&"cloudy": {&"clear": 2, &"cloudy": 1, &"rain": 3, &"fog": 1},
-	&"fog": {&"clear": 2, &"cloudy": 2},
-	&"rain": {&"cloudy": 3, &"rain": 1, &"storm": 1, &"clear": 1},
-	&"storm": {&"rain": 2, &"cloudy": 1},
+	&"clear": {&"clear": 5, &"cloudy": 2, &"fog": 1, &"cold_snap": 1},
+	&"cloudy": {&"clear": 3, &"cloudy": 2, &"rain": 2, &"fog": 1},
+	&"fog": {&"clear": 3, &"cloudy": 1},
+	&"rain": {&"cloudy": 4, &"rain": 1, &"storm": 1},
+	&"storm": {&"rain": 2, &"cloudy": 2},
 	&"cold_snap": {&"clear": 2, &"cloudy": 1},
 }
+## Hours each state holds (min, max).
+const HOURS := {&"clear": Vector2(5, 12), &"cloudy": Vector2(2, 5), &"fog": Vector2(2, 4), &"rain": Vector2(1.5, 4),
+	&"storm": Vector2(1, 2.5), &"cold_snap": Vector2(4, 9)}
+## After rain has gone, the next can't come for this many days (a dry spell): rain is some days, not every day.
+const DRY_SPELL_DAYS := Vector2(1.2, 3.0)
+## The sky changes slowly (in-game seconds to close most of the way): the cloud builds first and darkens,
+## the rain follows only once the sky is overcast, and stops before the cloud breaks.
 const BLEND_SECONDS := 90.0
+const CLOUD_BLEND_SECONDS := 150.0
 const STORM_DAMAGE_PER_HOUR := 3.0
 
 var world: ForestWorld
 var state: StringName = &"clear"
 var state_left := 0.0  # simulated seconds until next transition
+## How soaked the ground is, 0..1: it lags the rain (soaks in over a game hour or so, dries over a few after it
+## stops), so puddles stand after a shower instead of vanishing with the last drop.
+var ground_wet := 0.0
+var _sent_wet := -1.0
 ## Current blended parameters.
 var cloud := 0.1
 var rain := 0.0
@@ -59,6 +71,8 @@ var _expose_t := 0.0
 var _indoor := false
 var _snow_t := 0.0
 var _snow_k := 0.0
+## In-game seconds left of the dry spell after the last rain (no rain picked while > 0).
+var dry_left := 0.0
 
 
 func _ready() -> void:
@@ -73,9 +87,8 @@ func _ready() -> void:
 
 
 func _duration_for(s: StringName) -> float:
-	var hours := _rng.randf_range(2.0, 6.0)
-	if s == &"storm":
-		hours = _rng.randf_range(1.0, 2.5)
+	var h: Vector2 = HOURS.get(s, Vector2(2, 6))
+	var hours := _rng.randf_range(h.x, h.y)
 	return hours * world.day_night.day_length_sec / 24.0 if world else hours * 60.0
 
 
@@ -88,11 +101,16 @@ func _pick_next() -> StringName:
 	for s: StringName in opts.keys():
 		r -= int(opts[s])
 		if r <= 0:
+			if s in [&"rain", &"storm"] and state not in [&"rain", &"storm"] and dry_left > 0.0:
+				return &"cloudy"  # a grey day that does not break
 			return s
 	return &"clear"
 
 
 func set_state(s: StringName, instant: bool = false) -> void:
+	if state in [&"rain", &"storm"] and s not in [&"rain", &"storm"]:
+		var day := world.day_night.day_length_sec if world and world.day_night else 1440.0
+		dry_left = _rng.randf_range(DRY_SPELL_DAYS.x, DRY_SPELL_DAYS.y) * day
 	state = s
 	state_left = _duration_for(s)
 	if instant:
@@ -127,16 +145,21 @@ func simulate(seconds: float) -> void:
 		var step := minf(remaining, 10.0)
 		remaining -= step
 		state_left -= step
+		dry_left = maxf(dry_left - step, 0.0)
 		if state_left <= 0.0:
 			set_state(_pick_next())
 		var t: Dictionary = STATES[state]
 		var k := clampf(step / BLEND_SECONDS, 0.0, 1.0)
-		cloud = lerpf(cloud, t.cloud, k)
-		rain = lerpf(rain, t.rain, k)
+		cloud = lerpf(cloud, t.cloud, clampf(step / CLOUD_BLEND_SECONDS, 0.0, 1.0))
+		# no rain out of a broken sky: it waits for the overcast, and eases off as the cloud thins
+		var rain_to: float = float(t.rain) * smoothstep(0.62, 0.85, cloud)
+		rain = lerpf(rain, rain_to, k)
 		wind = lerpf(wind, t.wind, k)
 		temp_offset = lerpf(temp_offset, t.temp, k)
 		fog_extra = lerpf(fog_extra, t.fog, k)
 		wind_dir = wind_dir.rotated(_rng.randf_range(-0.02, 0.02) * step / 10.0).normalized()
+		var soak := clampf(rain * 1.3, 0.0, 1.0)
+		ground_wet = move_toward(ground_wet, soak, step / (90.0 if soak > ground_wet else 260.0))
 		_storm_damage(step)
 
 
@@ -207,7 +230,7 @@ func _flake_mesh(size: float, strength: float) -> QuadMesh:
 
 func _volume(amount: int, life: float, box: Vector3, speed_a: float, speed_b: float, spread: float, collide: bool) -> Dictionary:
 	var fx := GPUParticles3D.new()
-	fx.amount = amount
+	fx.amount = Settings.particle_amount(amount)
 	fx.lifetime = life
 	fx.preprocess = life
 	fx.local_coords = false
@@ -343,9 +366,11 @@ func _apply_visuals() -> void:
 	if absf(rain - _sent_rain) > 0.004:
 		_sent_rain = rain
 		RenderingServer.global_shader_parameter_set(&"rain_amount", rain)
-		if world:
-			world.set_ground_wetness(clampf(rain * 1.2, 0.0, 1.0))
 		slant = true
+	if absf(ground_wet - _sent_wet) > 0.004:
+		_sent_wet = ground_wet
+		if world:
+			world.set_ground_wetness(ground_wet)
 	if slant:
 		_aim_precip()
 	if world == null:
@@ -414,7 +439,7 @@ func _apply_visuals() -> void:
 
 func save_state() -> Dictionary:
 	return {"state": String(state), "left": state_left, "cloud": cloud, "rain": rain, "wind": wind,
-		"temp": temp_offset, "fog": fog_extra, "dir": [wind_dir.x, wind_dir.y], "rng": _rng.state}
+		"temp": temp_offset, "fog": fog_extra, "dir": [wind_dir.x, wind_dir.y], "rng": _rng.state, "dry": dry_left, "wet": ground_wet}
 
 
 func load_state(d: Dictionary) -> void:
@@ -424,6 +449,7 @@ func load_state(d: Dictionary) -> void:
 	state_left = float(d.get("left", 600.0))
 	cloud = float(d.get("cloud", 0.1))
 	rain = float(d.get("rain", 0.0))
+	ground_wet = float(d.get("wet", rain))
 	wind = float(d.get("wind", 0.2))
 	temp_offset = float(d.get("temp", 0.0))
 	fog_extra = float(d.get("fog", 0.0))
@@ -431,3 +457,4 @@ func load_state(d: Dictionary) -> void:
 	wind_dir = Vector2(float(dir[0]), float(dir[1])).normalized()
 	if d.has("rng"):
 		_rng.state = int(d.rng)
+	dry_left = float(d.get("dry", 0.0))

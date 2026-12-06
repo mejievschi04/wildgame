@@ -55,6 +55,19 @@ var _plan_day := -1  # the in-game day whose daylight raid is planned
 var _day_hour := -1.0  # hour of today's daylight raid (-1 = none today)
 var by_day := false  # the current raid came by daylight: no torch, and it does not end at dawn
 var _scarred := false
+## Their voices: calls answered across the forest as they close in, chatter while they circle, war cries.
+var _voice_t := 0.0
+var _said: Array = []  # [seconds left, raider, sound, range, volume]
+var _called_out := false
+## Their nerve: the man with the torch leads them; losing him, or two men in quick succession, or coming on the
+## player's effigies (Effigy) can turn the party back before the fight is decided.
+var leader: HumanNPC
+var _leader_mourned := false
+var _deaths: Array[float] = []  # _total_t of each death
+var _seen_dead := 0
+var broke := &""  # why they turned back early: "", effigy, leader, losses
+const LEADER_BREAK := 0.6
+const QUICK_LOSSES := 15.0  # two men down within this many seconds breaks a party of three or more
 var _count := 0
 var _tick := 0.0
 var rng := RandomNumberGenerator.new()
@@ -230,6 +243,7 @@ func _update(dt: float) -> void:
 	if not active():
 		for c in get_children():  # fallen raiders stay where they fell until the player is far away
 			if c is HumanNPC and c.global_position.distance_to((world.player as Node3D).global_position) > 180.0:
+				_leave_body(c as HumanNPC)
 				c.queue_free()
 		if not enabled:
 			return
@@ -238,6 +252,7 @@ func _update(dt: float) -> void:
 	_total_t += dt
 	_phase_t += dt
 	_direct(dt)
+	_voices(dt)
 
 
 func _pick_faction() -> StringName:
@@ -302,7 +317,13 @@ func start(f: StringName, size := -1, dist := SPAWN_DIST) -> Array[HumanNPC]:
 		n.look_at(Vector3(p.global_position.x, n.global_position.y, p.global_position.z), Vector3.UP, true)
 		if i == 0 and not by_day:
 			n.carry_torch()
+		if i == 0:
+			leader = n
 		party.append(n)
+	_leader_mourned = false
+	_deaths.clear()
+	_seen_dead = 0
+	broke = &""
 	_set_phase(&"approach")
 	if _player_fire() != Vector3.INF:
 		Events.notify.emit(Loc.t("MSG_RAID_FIRE"), &"danger")
@@ -315,20 +336,30 @@ func _set_phase(p: StringName) -> void:
 	match p:
 		&"approach":
 			_track_t = 0.0
+			_voice_t = rng.randf_range(2.0, 5.0)
 			for n in _alive():
 				n.raid_order(&"approach", _approach_target())
 		&"stalk":
+			_voice_t = rng.randf_range(0.5, 2.0)
 			_stalk_for = rng.randf_range(STALK_TIME.x, STALK_TIME.y)
 			_shift_t = rng.randf_range(7.0, 11.0)
 			_feint_t = rng.randf_range(5.0, 9.0)
 			_assign_stalk_spots()
 			_caption("CAPTION_RAID_STALK")
 		&"attack":
+			var i := 0
 			for n in _alive():
 				n.raid_order(&"attack", _player_pos())
+				say(n, &"raid_cry", 130.0, i * 0.35 + rng.randf_range(0.0, 0.3), 2.0)
+				i += 1
+			_voice_t = rng.randf_range(5.0, 8.0)
 			_caption("CAPTION_RAID_ATTACK")
 			_scar_the_camp(_player_pos())
 		&"withdraw":
+			if world.player.get("dead") != true and (party.size() > _alive().size() or broke == &"effigy"):
+				world.mark_day("raid")  # they came, some of them fell, and the camp still stands
+			if not _alive().is_empty():
+				say(_alive()[0], &"raid_call", 160.0, 0.4)
 			var away := _origin - _player_pos()
 			away.y = 0.0
 			var back := _player_pos() + away.normalized() * (GONE_DIST + 60.0)
@@ -365,6 +396,8 @@ func _direct(dt: float) -> void:
 		if _alive().is_empty() or _phase_t > 90.0:
 			_end()
 		return
+	if _nerve():
+		return
 	var down := party.size() - alive.size()
 	for n in alive:
 		if n.health < n.max_health * 0.4:
@@ -390,7 +423,13 @@ func _direct(dt: float) -> void:
 						_scar_the_camp(fire)
 						break
 			for n in alive:
+				if _effigy_near(n.global_position, 25.0, true):
+					_break(&"effigy")  # they walked right up to a burning one
+					return
+			for n in alive:
 				if n.global_position.distance_to(pp) < STALK_AT or n.awareness > 0.6 or n.state == HumanNPC.State.COMBAT:
+					if _effigy_dread():
+						return
 					_set_phase(&"stalk")
 					return
 		&"stalk":
@@ -413,10 +452,112 @@ func _direct(dt: float) -> void:
 					var to := (n.global_position - pp)
 					to.y = 0.0
 					n.raid_order(&"feint", pp + to.normalized() * rng.randf_range(5.0, 7.0))
+					say(n, &"raid_cry", 100.0, 0.1, 1.0)
 		&"attack":
 			for n in alive:
 				if n.raid_mode != &"attack":
 					n.raid_order(&"attack", pp)
+
+
+## Effigies of the player's within `radius` of `at` (only burning ones if `lit`).
+func _effigy_near(at: Vector3, radius: float, lit: bool) -> int:
+	var n := 0
+	for e: Node in get_tree().get_nodes_in_group("effigy"):
+		if e is Effigy and not e.is_queued_for_deletion() and (e as Effigy).global_position.distance_to(at) < radius:
+			if not lit or (e as Effigy).is_burning():
+				n += 1
+	return n
+
+
+## On closing in: a burning effigy by the camp turns them back outright; each cold one may (25 % apiece, at most
+## 60 %), and if they come on regardless they hang back longer before they rush in.
+func _effigy_dread() -> bool:
+	var pp := _player_pos()
+	if _effigy_near(pp, Effigy.DREAD_RADIUS, true) > 0:
+		_break(&"effigy")
+		return true
+	var cold := _effigy_near(pp, Effigy.DREAD_RADIUS, false)
+	if cold > 0 and rng.randf() < minf(0.25 * cold, 0.6):
+		_break(&"effigy")
+		return true
+	return false
+
+
+## Deaths in the party: the leader falling, or two men going down close together, may break them.
+func _nerve() -> bool:
+	var dead := party.size() - _alive().size()
+	while _seen_dead < dead:
+		_seen_dead += 1
+		_deaths.append(_total_t)
+	if phase not in [&"stalk", &"attack"]:
+		return false
+	if leader and (not is_instance_valid(leader) or leader.is_dead()) and not _leader_mourned:
+		_leader_mourned = true
+		if not _alive().is_empty() and rng.randf() < LEADER_BREAK:
+			_break(&"leader")
+			return true
+		for n in _alive():  # or they come on in a fury
+			say(n, &"raid_cry", 120.0, rng.randf_range(0.0, 0.6), 2.0)
+		if phase == &"stalk":
+			_set_phase(&"attack")
+		return false
+	if party.size() >= 3 and _deaths.size() >= 2 and _deaths[-1] - _deaths[-2] < QUICK_LOSSES and broke == &"":
+		_break(&"losses")
+		return true
+	return false
+
+
+func _break(why: StringName) -> void:
+	broke = why
+	var alive := _alive()
+	for i in alive.size():
+		say(alive[i], &"raid_scream" if why == &"effigy" else &"raid_call", 140.0, i * 0.3)
+	_caption("CAPTION_RAID_BREAK_%s" % String(why).to_upper())
+	_set_phase(&"withdraw")
+
+
+## Queues a raider's sound `delay` seconds from now (heard up to `range` metres).
+func say(n: HumanNPC, sound: StringName, range: float, delay := 0.0, volume := 0.0) -> void:
+	_said.append([delay, n, sound, range, volume])
+
+
+func _voices(dt: float) -> void:
+	for i in range(_said.size() - 1, -1, -1):
+		var s: Array = _said[i]
+		s[0] = float(s[0]) - dt
+		if float(s[0]) > 0.0:
+			continue
+		_said.remove_at(i)
+		var n: HumanNPC = s[1]
+		if is_instance_valid(n) and not n.is_dead():
+			Sfx.play_voice(s[2], n.global_position + Vector3.UP * 1.6, float(s[3]), float(s[4]), party.find(n))
+	var alive := _alive()
+	if alive.is_empty() or phase == &"withdraw":
+		return
+	_voice_t -= dt
+	if _voice_t > 0.0:
+		return
+	var pp := _player_pos()
+	var n: HumanNPC = alive[rng.randi() % alive.size()]
+	match phase:
+		&"approach":
+			# far off, one calls and another answers: the first the player hears of them (by day, only close in)
+			var d := n.global_position.distance_to(pp)
+			_voice_t = rng.randf_range(8.0, 15.0)
+			if d > (90.0 if by_day else 160.0):
+				return
+			say(n, &"raid_call", 180.0)
+			if alive.size() > 1:
+				say(alive[(alive.find(n) + 1) % alive.size()], &"raid_call", 180.0, rng.randf_range(0.9, 1.8))
+			if not _called_out:
+				_called_out = true
+				_caption("CAPTION_RAID_CALL")
+		&"stalk":
+			_voice_t = rng.randf_range(3.5, 7.0)
+			say(n, &"raid_chatter" if rng.randf() < 0.65 else &"raid_call", 80.0)
+		&"attack":
+			_voice_t = rng.randf_range(5.0, 9.0)
+			say(n, &"raid_cry" if rng.randf() < 0.6 else &"raid_chatter", 110.0, 0.0, 1.0)
 
 
 ## Spots on an arc around the player, on their side, each behind a tree trunk where one is close.
@@ -465,12 +606,33 @@ func _scar_the_camp(at: Vector3) -> void:
 	for p: BuildingPiece in world.pieces_near(at, 14.0):
 		if not p.built or p.health <= 0.0 or not ForestWorld.is_player_structure(p.structure_id):
 			continue
-		if p.piece_id in [&"snare", &"spike_trap"]:
+		if p.piece_class() == "trap" or p.piece_id == &"defensive_spikes":
 			continue
 		p.damage(minf(p.max_health * 0.4, 80.0))
 		_scarred = true
 		Events.notify.emit(Loc.t("MSG_CAMP_SCAR"), &"danger")
 		return
+
+
+## A raider who fell by the player's camp does not just vanish when the player walks off: he stays lying there
+## (a saved BodyBundle) and rots until he is burned.
+func _leave_body(n: HumanNPC) -> void:
+	if not n.is_dead() or n.is_queued_for_deletion():
+		return
+	var home := world.player_home()
+	if home == Vector3.INF or n.global_position.distance_to(home) > 45.0:
+		return
+	var at := world.ground_point(n.global_position.x, n.global_position.z)
+	var b := world.spawn_structure(&"body", Transform3D(Basis(Vector3.UP, n.rotation.y), at),
+		{"rot": n.rot, "faction": String(n.faction)})
+	if b:
+		b.set("looted", n.looted)
+
+
+## The player came to elsewhere after a death: the war party has what it came for and is gone.
+func call_off() -> void:
+	if active():
+		_end()
 
 
 func _end() -> void:
@@ -481,6 +643,9 @@ func _end() -> void:
 	phase = &""
 	faction = &""
 	_scarred = false
+	_said.clear()
+	_called_out = false
+	leader = null
 
 
 ## Time skip (sleep): a raid due in this span arrives now, close, and wakes the player.

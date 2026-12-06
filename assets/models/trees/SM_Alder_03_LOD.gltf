@@ -43,9 +43,18 @@
      "index": 3
     },
     "metallicFactor": 0,
-    "roughnessFactor": 0.8500000238418579
+    "roughnessFactor": 1,
+    "metallicRoughnessTexture": {
+     "index": 5
+    }
    },
-   "alphaCutoff": 0.4
+   "alphaCutoff": 0.4,
+   "normalTexture": {
+    "index": 4
+   },
+   "occlusionTexture": {
+    "index": 5
+   }
   }
  ],
  "meshes": [
@@ -89,6 +98,14 @@
   {
    "sampler": 0,
    "source": 3
+  },
+  {
+   "sampler": 0,
+   "source": 4
+  },
+  {
+   "sampler": 0,
+   "source": 5
   }
  ],
  "images": [
@@ -109,8 +126,18 @@
   },
   {
    "mimeType": "image/png",
-   "name": "T_LeavesCard_D",
-   "uri": "textures/T_LeavesCard_D.png"
+   "name": "T_AlderLeaves_D",
+   "uri": "textures/T_AlderLeaves_D.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_AlderLeaves_N",
+   "uri": "textures/T_AlderLeaves_N.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_AlderLeaves_ORM",
+   "uri": "textures/T_AlderLeaves_ORM.png"
   }
  ],
  "accessors": [

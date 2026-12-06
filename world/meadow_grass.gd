@@ -5,9 +5,9 @@ extends Node3D
 ## vertex shader (grass_cards.gdshader). 6 triangles per clump; nothing is rebuilt while walking — only the list
 ## of bare spots (fires, buildings) is refreshed every second.
 
-const SPACING := {0: 0.62, 1: 0.52, 2: 0.44}   # clump grid spacing by video quality (low / medium / high)
-const RADIUS := {0: 15.0, 1: 20.0, 2: 26.0}
-const BARE_SLOTS := 12
+const SPACING := {0: 0.62, 1: 0.52, 2: 0.44, 3: 0.4}   # clump grid spacing by Settings veg_q (low .. ultra)
+const RADIUS := {0: 15.0, 1: 20.0, 2: 26.0, 3: 32.0}
+const BARE_SLOTS := 32
 const MOVER_SLOTS := 8
 ## Grass masks sample every 4th bake sample (~8 m); they are filtered linearly in the shader.
 const MASK_STRIDE := 4
@@ -123,7 +123,7 @@ static func _grass_mask(heights: PackedFloat32Array, forest: Image, thin: float,
 
 
 func _rebuild() -> void:
-	var q := clampi(int(Settings.get_value("video", "quality")), 0, 2)
+	var q := clampi(int(Settings.quality().grass_level), 0, 3)
 	if q == _quality:
 		return
 	_quality = q
@@ -131,8 +131,11 @@ func _rebuild() -> void:
 		if is_instance_valid(n):
 			n.queue_free()
 	var radius: float = RADIUS[q]
+	RenderingServer.global_shader_parameter_set(&"grass_radius", radius)
 	_material.set_shader_parameter("radius", radius)
 	_floor_material.set_shader_parameter("radius", radius)
+	_material.set_shader_parameter("spacing", float(SPACING[q]))
+	_floor_material.set_shader_parameter("spacing", float(SPACING[q]) * 1.25)
 	_grass = _field(_cluster_mesh(), float(SPACING[q]), radius, _material)
 	_floor = _field(_cluster_mesh(), float(SPACING[q]) * 1.25, radius, _floor_material)
 
@@ -200,26 +203,55 @@ func _process_work(delta: float) -> void:
 		return
 	_bare_t = 1.0
 	_collect_walkers(at)
-	var spots: Array = []
+	# Floors share one circle, so a house of many planks does not push its own floor out of the
+	# bare list and let the meadow grow back through it. Walls fill whatever slots are left.
+	var floors: Array = []
+	var rest: Array = []
 	for n: Node3D in get_tree().get_nodes_in_group("roofed"):
 		var half: Vector2 = n.get_meta("flora_half", Vector2.ZERO)
 		if half != Vector2.ZERO:
-			spots.append([n.global_position, half.length() + 0.6])
+			_absorb_bare(floors, n.global_position, half.length() + 0.6)
 	for n: Node3D in get_tree().get_nodes_in_group("campfire"):
-		spots.append([n.global_position, 1.4])
+		rest.append([n.global_position, 1.4])
 	for n: BuildingPiece in get_tree().get_nodes_in_group("building"):
-		if n.built and n.piece_id in [&"hut", &"house", &"longhouse", &"canopy"]:
+		if not n.built:
+			continue
+		if n.piece_id in [&"hut", &"house", &"longhouse", &"canopy", &"lookout"]:
 			var fp: Array = n.def.get("footprint", [4.0, 1.0, 4.0])
-			spots.append([n.global_position, Vector2(float(fp[0]), float(fp[2])).length() * 0.5 + 0.6])
-		elif n.built:
-			spots.append([n.global_position, 1.8])
-	spots = spots.filter(func(s: Array) -> bool: return (s[0] as Vector3).distance_to(at) < RADIUS[2] + 6.0)
-	spots.sort_custom(func(a: Array, b: Array) -> bool: return (a[0] as Vector3).distance_to(at) < (b[0] as Vector3).distance_to(at))
+			_absorb_bare(floors, n.global_position, Vector2(float(fp[0]), float(fp[2])).length() * 0.5 + 0.6)
+		elif n.piece_class() == "roof":
+			_absorb_bare(floors, n.global_position, BuildingVisuals.ROOF_HALF + 0.5)
+		elif n.piece_id == &"foundation":
+			_absorb_bare(floors, n.global_position, BuildingPiece.GRID * 0.85)
+		elif n.piece_id == &"platform":
+			var deck_y := n.global_position.y + BuildingVisuals.STORY_DECK
+			if deck_y - world.height_at(n.global_position.x, n.global_position.z) <= 2.8:
+				_absorb_bare(floors, n.global_position, BuildingPiece.GRID * 0.85)
+		else:
+			rest.append([n.global_position, 1.8])
+	var reach := RADIUS[2] + 6.0
+	var near := func(s: Array) -> bool: return (s[0] as Vector3).distance_to(at) < reach
+	floors = floors.filter(near)
+	rest = rest.filter(near)
+	var by_cam := func(a: Array, b: Array) -> bool: return (a[0] as Vector3).distance_to(at) < (b[0] as Vector3).distance_to(at)
+	floors.sort_custom(by_cam)
+	rest.sort_custom(by_cam)
+	var chosen: Array = []
+	for s in floors:
+		if chosen.size() >= BARE_SLOTS:
+			break
+		chosen.append(s)
+	for s in rest:
+		if chosen.size() >= BARE_SLOTS:
+			break
+		if _inside_bare(chosen, s[0]):
+			continue
+		chosen.append(s)
 	var arr := PackedVector4Array()
 	arr.resize(BARE_SLOTS)
-	for i in mini(spots.size(), BARE_SLOTS):
-		var p: Vector3 = spots[i][0]
-		arr[i] = Vector4(p.x, p.z, spots[i][1], 0.0)
+	for i in chosen.size():
+		var p: Vector3 = chosen[i][0]
+		arr[i] = Vector4(p.x, p.z, chosen[i][1], 0.0)
 	_material.set_shader_parameter("bare", arr)
 	_floor_material.set_shader_parameter("bare", arr)
 	if world.weather:
@@ -227,6 +259,47 @@ func _process_work(delta: float) -> void:
 		for m: ShaderMaterial in [_material, _floor_material]:
 			m.set_shader_parameter("wind_dir", wd.normalized())
 			m.set_shader_parameter("wind_strength", clampf(world.weather.wind, 0.0, 1.0))
+
+
+## Grow an existing bare circle so it covers this floor as well. Adjacent planks become one spot.
+func _absorb_bare(spots: Array, pos: Vector3, radius: float) -> void:
+	var p2 := Vector2(pos.x, pos.z)
+	var best := -1
+	var best_d := INF
+	for i in spots.size():
+		var spot: Array = spots[i]
+		var c := spot[0] as Vector3
+		var r := float(spot[1])
+		var d := Vector2(c.x, c.z).distance_to(p2)
+		if d <= r + radius and d < best_d:
+			best = i
+			best_d = d
+	if best < 0:
+		spots.append([pos, radius])
+		return
+	var kept: Array = spots[best]
+	var c := kept[0] as Vector3
+	var r := float(kept[1])
+	if best_d + radius <= r + 0.05:
+		return
+	if best_d + r <= radius + 0.05:
+		spots[best] = [pos, radius]
+		return
+	var c2 := Vector2(c.x, c.z)
+	var dir := (p2 - c2) / best_d if best_d > 0.001 else Vector2.ZERO
+	var new_r := (r + best_d + radius) * 0.5
+	var new_c := c2 + dir * (new_r - r)
+	spots[best] = [Vector3(new_c.x, pos.y, new_c.y), new_r]
+
+
+func _inside_bare(spots: Array, pos: Vector3) -> bool:
+	var p2 := Vector2(pos.x, pos.z)
+	for s in spots:
+		var spot: Array = s
+		var c := spot[0] as Vector3
+		if Vector2(c.x, c.z).distance_to(p2) <= float(spot[1]):
+			return true
+	return false
 
 
 ## The player and the visible creatures closest to the camera (refreshed every second).

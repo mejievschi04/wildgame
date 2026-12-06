@@ -15,8 +15,13 @@ func test_tables_valid() -> void:
 
 func test_mvp_recipes_present() -> void:
 	# GDD §8 MVP recipes implemented in Phase 1.
-	for id in [&"stone_axe", &"flint_knife", &"spear", &"torch", &"bandage", &"campfire_kit", &"leaf_bed_kit", &"waterskin"]:
+	for id in [&"stone_axe", &"flint_knife", &"spear", &"torch", &"bandage", &"waterskin"]:
 		check(ItemDB.get_recipe(id) != null, "recipe %s exists" % id)
+
+
+func test_craft_results_have_icons() -> void:
+	for recipe: RecipeData in ItemDB.all_recipes():
+		check(ResourceLoader.exists(AssetLib.item_icon_path(recipe.result)), "icon for %s" % recipe.result)
 
 
 func test_item_translations() -> void:
@@ -42,6 +47,8 @@ func test_literal_keys_translated() -> void:
 				var key := m.get_string(1)
 				if key in ignore or key.ends_with("_"):
 					continue
+				if text.substr(maxi(m.get_start() - 18, 0), 18).ends_with("get_environment("):
+					continue  # an environment variable name, not a UI string
 				check(Loc.has_key(key), "%s: untranslated key %s" % [f, key])
 
 
@@ -51,7 +58,7 @@ func test_dynamic_keys_translated() -> void:
 		keys.append("ACTION_%s" % String(a).to_upper())
 	for c in HUD.CONDITION_KEYS:
 		keys.append("COND_%s" % String(c).to_upper())
-	for cat in ["resource", "tool", "weapon", "food", "drink", "medical", "placeable"]:
+	for cat in ["resource", "tool", "weapon", "food", "drink", "medical", "placeable", "clothing"]:
 		keys.append("CAT_%s" % cat.to_upper())
 	for kind: StringName in ItemDB.node_kinds.keys():
 		var k: Dictionary = ItemDB.get_node_kind(kind)

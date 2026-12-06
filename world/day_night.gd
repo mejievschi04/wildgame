@@ -68,6 +68,11 @@ func _ready() -> void:
 	RenderingServer.global_shader_parameter_set(&"cloud_noise", cn)
 	var sky := Sky.new()
 	sky.sky_material = sky_material
+	# The clouds drift every frame, so the sky's radiance (the ambient light and reflections it gives) would be
+	# re-rendered and re-filtered every frame. Spread that over several frames at a smaller size: ambient sky light is
+	# soft, and nobody can tell 128 from 256 in it.
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
 	environment = Environment.new()
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
@@ -75,10 +80,12 @@ func _ready() -> void:
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
 	environment.tonemap_exposure = 1.0
-	environment.tonemap_agx_contrast = 1.36  # richer mid-tones than the neutral AgX curve (1.45 crushed forest shade to black)
+	# A little over neutral AgX. With the grade's own contrast on top, 1.36 still put the shade under a spruce and its
+	# trunk at black; shade in daylight is lit by the whole sky and should read (a natural, not a crushed, image).
+	environment.tonemap_agx_contrast = 1.24
 	environment.ssao_enabled = true
 	environment.ssao_radius = 0.85
-	environment.ssao_intensity = 1.7
+	environment.ssao_intensity = 1.25
 	environment.ssao_light_affect = 0.22  # contact shadows also in sunlight: grass roots, rocks and trunks sit in the ground
 	environment.ssao_detail = 0.38
 	# Bounced light stays off. SSAO is the one screen pass the quality preset turns on (medium and high).
@@ -91,7 +98,7 @@ func _ready() -> void:
 	environment.sdfgi_energy = 1.2  # light bounced off the sunlit ground and trunks fills the shade under a canopy
 	# Film-like grade (as in Far Cry Primal / The Forest): warm sunlit highlights, cool teal shadows, lush greens.
 	environment.adjustment_enabled = true
-	environment.adjustment_contrast = 1.1
+	environment.adjustment_contrast = 1.03
 	environment.adjustment_saturation = 1.1  # 1.16 turned the meadows a toxic yellow-green
 	environment.adjustment_color_correction = _grade_lut()
 	environment.volumetric_fog_enabled = true
@@ -112,6 +119,8 @@ func _ready() -> void:
 	environment.fog_height = ForestWorld.WATER_LEVEL + 2.0
 	environment.fog_height_density = 0.0
 	var we := WorldEnvironment.new()
+	_camera_attributes = CameraAttributesPractical.new()
+	we.camera_attributes = _camera_attributes
 	we.environment = environment
 	add_child(we)
 
@@ -158,7 +167,38 @@ static func _grade_lut(n := 32) -> ImageTexture3D:
 	return tex
 
 
+## 0 night … 1 full sun, for systems that only matter in the dark (FireFX shadows).
+static var daylight := 0.0
+var _camera_attributes: CameraAttributesPractical
+var _grain: CanvasLayer
+
+
+## Optional depth of field (far ridges soften a little, never what you are looking at near by) and film grain.
+func _apply_post() -> void:
+	var dof := bool(Settings.get_value("video", "dof"))
+	if _camera_attributes:
+		_camera_attributes.dof_blur_far_enabled = dof
+		_camera_attributes.dof_blur_far_distance = 180.0
+		_camera_attributes.dof_blur_far_transition = 260.0
+		_camera_attributes.dof_blur_amount = 0.05
+	var grain := bool(Settings.get_value("video", "grain"))
+	if grain and _grain == null and DisplayServer.get_name() != "headless":
+		_grain = CanvasLayer.new()
+		_grain.layer = 0  # over the 3D view, under the HUD (layer 1)
+		var r := ColorRect.new()
+		r.set_anchors_preset(Control.PRESET_FULL_RECT)
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://world/shaders/film_grain.gdshader")
+		r.material = m
+		_grain.add_child(r)
+		add_child(_grain)
+	if _grain:
+		_grain.visible = grain
+
+
 func _apply_settings() -> void:
+	_apply_post()
 	day_length_sec = maxf(float(Settings.get_value("gameplay", "day_length_min")), 4.0) * 60.0
 	sun.shadow_enabled = bool(Settings.get_value("video", "shadows"))
 	var q := Settings.quality()
@@ -171,6 +211,19 @@ func _apply_settings() -> void:
 	environment.ssao_enabled = q.ssao
 	environment.ssil_enabled = bool(q.get("ssil", false))
 	environment.sdfgi_enabled = bool(q.get("sdfgi", false))
+	# Occlusion pass quality by preset: half resolution up to medium (most of the look for half the cost), full above.
+	var lvl := Settings.quality_level()
+	RenderingServer.environment_set_ssao_quality(
+		[RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, RenderingServer.ENV_SSAO_QUALITY_LOW,
+			RenderingServer.ENV_SSAO_QUALITY_MEDIUM, RenderingServer.ENV_SSAO_QUALITY_HIGH][lvl],
+		lvl <= 1, 0.5, 2, 50.0, 300.0)
+	environment.ssr_enabled = bool(q.get("ssr", false))
+	environment.ssr_max_steps = 48
+	environment.ssr_fade_in = 0.2
+	environment.ssr_fade_out = 2.5
+	environment.ssr_depth_tolerance = 0.4
+	# a penumbra from the sun's disc on high / ultra: branch shadows sharp at the foot, soft further from it
+	sun.light_angular_distance = float(q.get("soft", 0.0))
 
 
 func _process(delta: float) -> void:
@@ -384,11 +437,12 @@ func update_visuals(step := 1.0) -> void:
 	var elev_deg := maxf(elev, 0.02) * 62.0
 	sun.rotation = Vector3(deg_to_rad(-elev_deg), deg_to_rad(lerpf(100.0, -100.0, t)), 0.0)
 	var day_k := smoothstep(-0.08, 0.3, elev)  # 0 night … 1 day
+	daylight = day_k * (1.0 - 0.6 * smoothstep(0.55, 0.95, cloud_cover))
 	sun.visible = elev > -0.05
 	# A low sun is still daylight, but its shadow map stretches across the whole forest and the frame dies
 	# well before night. The light stays; the map shrinks, then switches off near the horizon.
 	var shadow_k := smoothstep(0.15, 0.4, elev)
-	sun.shadow_enabled = bool(Settings.get_value("video", "shadows")) and shadow_k > 0.08
+	sun.shadow_enabled = bool(Settings.get_value("video", "shadows")) and shadow_k > 0.08 and not PerfMonitor.is_off(&"shadows")
 	sun.directional_shadow_max_distance = _shadow_dist * maxf(shadow_k, 0.08)
 	# High sun is near-white, so meadow green stays green. The gold arrives as the sun drops.
 	sun.light_energy = lerpf(2.65, 2.05, clampf(elev, 0.0, 1.0)) * day_k * (1.0 - 0.75 * cloud)
@@ -412,8 +466,10 @@ func update_visuals(step := 1.0) -> void:
 	var warm := smoothstep(-0.22, 0.04, elev)
 	var blue_hor := Color(0.28, 0.36, 0.58).lerp(Color(0.75, 0.48, 0.32), warm * 0.35)
 	night_hor = night_hor.lerp(blue_hor, blue)
-	var day_top := Color(0.10, 0.28, 0.66)   # cobalt overhead
-	var day_hor := Color(0.50, 0.70, 0.93)   # clear blue at the horizon, never grey
+	# Overhead a clear, deep sky blue; the horizon a pale, milky blue (the long path through the air scatters every
+	# colour, so the low sky is nearly white-blue). Cobalt overhead and saturated blue at the rim read as a poster.
+	var day_top := Color(0.17, 0.35, 0.66)
+	var day_hor := Color(0.63, 0.75, 0.88)
 	# Late day: the low sky goes peach while the zenith stays blue. A flat orange wash turned the mountains mauve.
 	var gold := smoothstep(0.58, 0.02, elev) * day_k
 	day_top = day_top.lerp(Color(0.18, 0.24, 0.52), gold * 0.32)
@@ -426,8 +482,13 @@ func update_visuals(step := 1.0) -> void:
 	night_hor = night_hor.lerp(_b_night_hor, bk * 0.55)
 	sun.light_color = sun.light_color.lerp(_b_sun, bk * day_k)
 	sun.light_energy *= lerpf(1.0, _b_sun_e, bk)
-	day_top = day_top.lerp(Color(0.42, 0.45, 0.48), cloud * 0.8)
-	day_hor = day_hor.lerp(Color(0.55, 0.57, 0.58), cloud * 0.8)
+	# Overcast: a flat grey lid, darker the heavier it hangs (rain cloud is slate, not white).
+	var overcast := smoothstep(0.55, 0.95, cloud)
+	day_top = day_top.lerp(Color(0.42, 0.45, 0.48), cloud * 0.8).lerp(Color(0.33, 0.35, 0.37), overcast * 0.9)
+	day_hor = day_hor.lerp(Color(0.55, 0.57, 0.58), cloud * 0.8).lerp(Color(0.47, 0.49, 0.5), overcast * 0.9)
+	sky_material.set_shader_parameter("overcast", overcast)
+	sky_material.set_shader_parameter("cloud_lit", Color(1.0, 0.98, 0.94).lerp(Color(0.6, 0.62, 0.64), overcast))
+	sun.shadow_opacity = lerpf(1.0, 0.35, overcast)  # under a lid of cloud the shadows go soft and faint
 	sky_material.set_shader_parameter("top_color", night_top.lerp(day_top, day_k))
 	var hor := night_hor.lerp(day_hor, day_k)
 	sky_material.set_shader_parameter("horizon_color", hor)
@@ -448,10 +509,12 @@ func update_visuals(step := 1.0) -> void:
 	sky_material.set_shader_parameter("cloud_shade", Color(0.52, 0.58, 0.68).lerp(Color(0.42, 0.45, 0.5), cloud))
 	# Overcast days lose the sun but gain sky light.
 	# (0.62 by day: under a dense spruce canopy the shade otherwise went near black)
-	environment.ambient_light_energy = lerpf(0.62, 0.84, day_k) * (1.0 + 0.4 * cloud) * lerpf(1.0, _b_amb, _b_k)
+	environment.ambient_light_energy = lerpf(0.62, 0.95, day_k) * (1.0 + 0.4 * cloud - 0.3 * overcast) * lerpf(1.0, _b_amb, _b_k)
 	# Distance takes the sky's blue (aerial perspective). Near sunset that far air warms with the low sun.
-	var far_air := day_top.lerp(Color(0.98, 0.66, 0.42), gold * 0.45)
-	environment.fog_light_color = hor.lerp(far_air, 0.65 * day_k).darkened(0.03).lerp(_b_fog, _b_k * 0.55)
+	# Aerial perspective: a distant ridge goes paler and greyer-blue (the air between lights it), toward the horizon's
+	# milky blue, never toward the zenith's deep blue (that turned the ranges a saturated cobalt).
+	var far_air := hor.lerp(Color(0.66, 0.72, 0.80), 0.35).lerp(Color(0.98, 0.70, 0.48), gold * 0.45)
+	environment.fog_light_color = hor.lerp(far_air, 0.65 * day_k).lerp(_b_fog, _b_k * 0.55)
 	environment.fog_sun_scatter = lerpf(0.32, 0.7, gold)
 	# The river takes the same sky as the ridges: blue in the body, the horizon on the glint.
 	var zenith := night_top.lerp(day_top, day_k)

@@ -96,7 +96,7 @@ func _emit(at: Vector3, size: float) -> void:
 	_next = (_next + 1) % POOL
 	p.global_position = at + Vector3.UP * 0.1
 	p.emission_sphere_radius = 0.15 + 0.35 * s
-	p.amount = 6 + int(10.0 * s)
+	p.amount = Settings.particle_amount(6 + int(10.0 * s))
 	p.initial_velocity_min = 0.4 + 0.4 * s
 	p.initial_velocity_max = 1.0 + 1.2 * s
 	p.scale_amount_min = 0.35 + 0.35 * s

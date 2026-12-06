@@ -69,6 +69,7 @@ var _douse := 0.0
 var _rain := 0.0
 var _tick := 0.0
 var _burn_t := 0.0
+var selected_fuel: StringName = &""
 
 var fx: FireFX
 var _food_root: Node3D
@@ -87,7 +88,8 @@ func _ready() -> void:
 
 func _build() -> void:
 	var pit := AssetLib.instance(AssetLib.PROPS[&"fire_pit"])
-	pit.scale = Vector3.ONE * 0.85
+	var scale_factor := 1.7 if structure_type == &"bonfire" else 1.0
+	pit.scale = Vector3.ONE * 0.85 * scale_factor
 	add_child(pit)
 	fx = FireFX.new()
 	fx.name = "Fire"
@@ -98,13 +100,13 @@ func _build() -> void:
 	_food_root = Node3D.new()
 	_food_root.position = Vector3(0, 0.35, 0)
 	add_child(_food_root)
-	Graybox.add_shape(self, Graybox.cyl_shape(0.7, 0.4), Vector3(0, 0.2, 0))
+	Graybox.add_shape(self, Graybox.cyl_shape(0.7 * scale_factor, 0.4), Vector3(0, 0.2, 0))
 
 
 ## The old particle flames, kept for the opening cinematic's beacon fires.
 static func make_flames() -> CPUParticles3D:
 	var flames := CPUParticles3D.new()
-	flames.amount = 70
+	flames.amount = Settings.particle_amount(70)
 	flames.lifetime = 0.7
 	flames.position = Vector3(0, 0.18, 0)
 	flames.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
@@ -280,8 +282,8 @@ func _push_fx() -> void:
 	fx.ember_heat = ember_heat if state != FireState.EXTINGUISHED else 0.0
 	fx.wetness = wetness
 	fx.steam = _rain if (lit or ember_heat > 0.1) else 0.0
-	fx.char_amount = clampf(0.25 + (1.0 - fuel / MAX_FUEL) * 0.75, 0.0, 1.0) if fuel > 0.0 or ember_heat > 0.0 else 0.25
-	fx.logs_shown = clampi(ceili(fuel / MAX_FUEL * 4.0 + 0.5), 1, 4) if fuel > 0.0 else (2 if ember_heat > 0.2 else 0)
+	fx.char_amount = clampf(0.25 + (1.0 - fuel / fuel_capacity()) * 0.75, 0.0, 1.0) if fuel > 0.0 or ember_heat > 0.0 else 0.25
+	fx.logs_shown = clampi(ceili(fuel / fuel_capacity() * 4.0 + 0.5), 1, 4) if fuel > 0.0 else (2 if ember_heat > 0.2 else 0)
 
 
 ## Standing in the flames burns.
@@ -292,7 +294,7 @@ func _burn_check(dt: float) -> void:
 	if p == null or not is_instance_valid(p) or bool(p.get("dead")):
 		return
 	var d := p.global_position - global_position
-	if Vector2(d.x, d.z).length() > BURN_RADIUS or d.y > 1.2 or d.y < -0.5:
+	if Vector2(d.x, d.z).length() > BURN_RADIUS * (1.7 if structure_type == &"bonfire" else 1.0) or d.y > 1.2 or d.y < -0.5:
 		_burn_t = 0.0
 		return
 	_burn_t += dt
@@ -329,14 +331,14 @@ func warmth_at(pos: Vector3) -> float:
 	if h <= 0.0:
 		return 0.0
 	var d := pos.distance_to(global_position)
-	var reach := 0.6 + 0.4 * clampf(h, 0.0, 1.2)  # a bigger fire warms further out
+	var reach := (0.6 + 0.4 * clampf(h, 0.0, 1.2)) * (1.6 if structure_type == &"bonfire" else 1.0)
 	if d <= WARM_RADIUS * reach:
 		return WARMTH * h
 	return WARMTH * h * (1.0 - smoothstep(WARM_RADIUS * reach, WARM_FALLOFF * reach, d))
 
 
 func get_display_name() -> String:
-	return Loc.t("STRUCT_CAMPFIRE")
+	return Loc.t("STRUCT_BONFIRE" if structure_type == &"bonfire" else "STRUCT_CAMPFIRE")
 
 
 func get_status_text() -> String:
@@ -363,13 +365,34 @@ func _can_cook() -> bool:
 	return lit or (state == FireState.EMBERS and ember_heat > 0.25)
 
 
+func available_fuels(inv: Inventory) -> Array[StringName]:
+	var ids: Array[StringName] = []
+	for stack: ItemStack in inv.slots:
+		if stack != null and stack.get_data() and stack.get_data().is_fuel() and not ids.has(stack.id):
+			ids.append(stack.id)
+	return ids
+
+
+func current_fuel(inv: Inventory) -> StringName:
+	var fuels := available_fuels(inv)
+	if selected_fuel in fuels:
+		return selected_fuel
+	return fuels[0] if not fuels.is_empty() else &""
+
+
+func _fuel_choices(opts: Array, inv: Inventory) -> Array:
+	if available_fuels(inv).size() > 1 and fuel < fuel_capacity() - 30.0:
+		opts.append({"action": &"cycle_fuel", "text": Loc.t("ACT_SELECT_FUEL"), "hold": 0.0, "enabled": true, "op": &"cycle_fuel"})
+	return opts
+
+
 func get_interactions(player: Node) -> Array:
 	var inv: Inventory = player.inventory
 	var opts: Array = []
-	var fuel_slot := inv.find_slot(func(d: ItemData) -> bool: return d.is_fuel())
+	var fuel_id := current_fuel(inv)
 	var fuel_opt := {}
-	if fuel_slot >= 0 and fuel < MAX_FUEL - 30.0:
-		var fd := inv.get_slot(fuel_slot).get_data()
+	if fuel_id != &"" and fuel < fuel_capacity() - 30.0:
+		var fd := ItemDB.get_item(fuel_id)
 		fuel_opt = {"text": Loc.t("ACT_ADD_FUEL", {"item": fd.display_name()}), "hold": 0.0, "enabled": true}
 	var cook_slot := inv.find_slot(func(d: ItemData) -> bool: return d.is_cookable())
 	var cook_opt := {}
@@ -386,7 +409,7 @@ func get_interactions(player: Node) -> Array:
 			opts.append(_with(cook_opt, &"alt_interact", &"cook"))
 		elif not fuel_opt.is_empty():
 			opts.append(_with(fuel_opt, &"alt_interact", &"fuel"))
-		return opts
+		return _fuel_choices(opts, inv)
 	if not lit:
 		if fuel > 0.0 and state != FireState.EMBERS:
 			opts.append({"action": &"interact", "text": Loc.t("ACT_IGNITE"), "hold": IGNITE_HOLD,
@@ -401,14 +424,14 @@ func get_interactions(player: Node) -> Array:
 			opts.append(_with(cook_opt, &"interact", &"cook"))
 		else:
 			opts.append({"action": &"interact", "text": Loc.t("NEED_FUEL"), "hold": 0.0, "enabled": false})
-		return opts
+		return _fuel_choices(opts, inv)
 	if not fuel_opt.is_empty():
 		opts.append(_with(fuel_opt, &"interact", &"fuel"))
 	if not cook_opt.is_empty():
 		opts.append(_with(cook_opt, &"alt_interact", &"cook"))
 	if opts.is_empty():
 		opts.append({"action": &"interact", "text": Loc.t("NEED_FUEL"), "hold": 0.0, "enabled": false})
-	return opts
+	return _fuel_choices(opts, inv)
 
 
 func _with(opt: Dictionary, action: StringName, op: StringName) -> Dictionary:
@@ -435,11 +458,15 @@ func perform_interaction(player: Node, action: StringName) -> void:
 			Sfx.play(&"fire_ignite", global_position)
 			player.world.add_journal("JOURNAL_FIRE")
 		&"fuel":
-			var s := inv.find_slot(func(d: ItemData) -> bool: return d.is_fuel())
+			var s := inv.first_slot_of(current_fuel(inv))
 			if s >= 0:
 				var st := inv.take_from_slot(s, 1)
 				add_fuel(st.get_data().fuel_seconds)
 				Sfx.play(&"rustle", global_position, -6.0)
+		&"cycle_fuel":
+			var fuels := available_fuels(inv)
+			if fuels.size() > 1:
+				selected_fuel = fuels[(fuels.find(current_fuel(inv)) + 1) % fuels.size()]
 		&"cook":
 			var s := inv.find_slot(func(d: ItemData) -> bool: return d.is_cookable())
 			if s >= 0:
@@ -449,9 +476,13 @@ func perform_interaction(player: Node, action: StringName) -> void:
 
 
 ## Fuel laid on in the rain goes on wet (smokes, burns lower until it dries).
+func fuel_capacity() -> float:
+	return MAX_FUEL * 2.0 if structure_type == &"bonfire" else MAX_FUEL
+
+
 func add_fuel(seconds: float) -> void:
 	var before := fuel
-	fuel = minf(fuel + seconds, MAX_FUEL)
+	fuel = minf(fuel + seconds, fuel_capacity())
 	if _rain > 0.1 and fuel > before:
 		wetness = clampf(wetness + 0.25 * _rain * (fuel - before) / maxf(fuel, 1.0) * 4.0, 0.0, 1.0)
 	if state == FireState.DYING and fuel > 0.0:

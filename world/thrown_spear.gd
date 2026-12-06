@@ -11,7 +11,7 @@ extends WorldPickup
 ##   little in a crosswind; a hit while still side-on bites less.
 ## Arrows reuse it with their own damage, speed, drag and break chances (player.gd _release_draw).
 
-const BASE_DAMAGE := 48.0
+const BASE_DAMAGE := 72.0
 const WEAR := 8
 const MAX_FLIGHT := 12.0  # seconds; anything still flying then (fell off the world) is dropped
 ## Penetration depth (m) at full speed head-on, per material.
@@ -47,6 +47,12 @@ var break_chance := 0.0
 var stone_break_chance := 0.0
 ## Spears are hurled with a little wobble; it shows in a slow nose oscillation round the velocity.
 var flight_wobble := 0.0
+## Share of real gravity the flight feels. Game feel over ballistics (as in the action survival games): a thrown
+## spear or a shot arrow flies a flat, readable arc, and the throw is aimed at what the crosshair is on (aim_velocity).
+var flight_gravity := 1.0
+## Hits are swept with a small sphere, not a hairline: a point that brushes a body bites it.
+const HIT_RADIUS := 0.05
+var _trail: MeshInstance3D
 
 var _vel := Vector3.ZERO
 var _fletched := false
@@ -87,7 +93,14 @@ func launch(p_stack: ItemStack, from: Vector3, vel: Vector3, by: Node3D) -> void
 		_exclude.append((by as CollisionObject3D).get_rid())
 	_vel = vel
 	_axis = vel.normalized() if vel.length() > 0.01 else Vector3.FORWARD
-	_fletched = stack.id == &"arrow"
+	_fletched = data != null and data.has_tag(&"arrow")
+	if stack.id == &"arrow_fire":
+		var glow := OmniLight3D.new()
+		glow.name = "ArrowGlow"
+		glow.light_color = Color(1.0, 0.38, 0.08)
+		glow.light_energy = 1.4
+		glow.omni_range = 3.0
+		add_child(glow)
 	if _fletched:
 		if absf(_axis.y) < 0.98:
 			_axis = _axis.rotated(Vector3.UP, PARADOX * randf_range(0.6, 1.0) * (1.0 if randf() < 0.5 else -1.0))
@@ -95,6 +108,7 @@ func launch(p_stack: ItemStack, from: Vector3, vel: Vector3, by: Node3D) -> void
 		add_to_group(&"spent_arrow")
 		_trim_spent()
 	_weather = get_tree().get_first_node_in_group("weather") as Weather
+	_add_trail()
 	global_position = from
 	_orient(1.0)
 	_prev_tip = from  # the first sweep starts at the hand, so nothing right in front is skipped
@@ -103,6 +117,9 @@ func launch(p_stack: ItemStack, from: Vector3, vel: Vector3, by: Node3D) -> void
 
 
 func _physics_process(delta: float) -> void:
+	if not flying and _trail:
+		_trail.queue_free()
+		_trail = null
 	if flying:
 		_fly(delta)
 	elif _host != null:
@@ -118,7 +135,7 @@ func _fly(delta: float) -> void:
 	if _age > MAX_FLIGHT:
 		_release(Vector3.ZERO, Vector3.ZERO)
 		return
-	var g := Vector3.DOWN * float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
+	var g := Vector3.DOWN * float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)) * flight_gravity
 	var k := drag * (30.0 if _in_water else 1.0)
 	var air := _vel - _wind()  # drag works against the air, so a crosswind carries it a little
 	_vel += (g - air * air.length() * k) * delta
@@ -139,6 +156,47 @@ func _wind() -> Vector3:
 		return Vector3.ZERO
 	var w := _weather.wind_dir * _weather.wind * WIND_SPEED
 	return Vector3(w.x, 0.0, w.y)
+
+
+## Velocity that carries a projectile from `from` to `target` at `speed` under gravity g (the flatter of the two
+## arcs). Out of reach it goes at 45°, the farthest it can. Drag is left out: over the ranges this is used for it moves
+## the point of impact by centimetres.
+static func aim_velocity(from: Vector3, target: Vector3, speed: float, g: float) -> Vector3:
+	var d := target - from
+	var flat := Vector3(d.x, 0.0, d.z)
+	var x := flat.length()
+	if x < 0.05 or g <= 0.0:
+		return d.normalized() * speed
+	var h := flat / x
+	var v2 := speed * speed
+	var disc := v2 * v2 - g * (g * x * x + 2.0 * d.y * v2)
+	var angle := PI * 0.25
+	if disc >= 0.0:
+		angle = atan((v2 - sqrt(disc)) / (g * x))
+	return (h * cos(angle) + Vector3.UP * sin(angle)) * speed
+
+
+## A faint streak behind it in flight, so you see where it went.
+func _add_trail() -> void:
+	var length := 1.4 if _fletched else 0.9
+	var m := CylinderMesh.new()
+	m.top_radius = 0.003
+	m.bottom_radius = 0.012 if _fletched else 0.018
+	m.height = length
+	m.radial_segments = 6
+	m.rings = 1
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1.0, 0.97, 0.9, 0.22)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_trail = MeshInstance3D.new()
+	_trail.mesh = m
+	_trail.material_override = mat
+	_trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_trail.rotation_degrees.x = -90.0  # its +Y (thin end) toward the tail, along -Z
+	_trail.position = Vector3(0, 0, -_tip * 0.8 - length * 0.5)
+	add_child(_trail)
 
 
 ## Point along the velocity (fletching and a forward balance keep it there), with a hurled spear's slow wobble.
@@ -187,6 +245,9 @@ func _sweep(a: Vector3, b: Vector3) -> void:
 		var w := space.intersect_ray(wq)
 		if not w.is_empty():
 			_in_water = true
+			var glow := get_node_or_null("ArrowGlow")
+			if glow:
+				glow.queue_free()
 			_vel *= 0.45
 			Sfx.play(&"step_water", w.position, -4.0)
 			var fx := get_tree().get_first_node_in_group("water_fx")
@@ -201,6 +262,8 @@ func _sweep(a: Vector3, b: Vector3) -> void:
 	for i in 8:
 		var q := PhysicsRayQueryParameters3D.create(a, b, mask, _exclude)
 		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			hit = _sphere_sweep(space, a, b, mask)
 		if not shaft.is_empty() and (hit.is_empty() or a.distance_to(shaft[0]) < a.distance_to(hit.position)):
 			_glance_off_shaft(shaft[0], shaft[1])
 			return
@@ -217,6 +280,32 @@ func _sweep(a: Vector3, b: Vector3) -> void:
 			continue
 		_impact(body, hit.position, hit.normal)
 		return
+
+
+## The same step swept with a small sphere (a near miss on a body is a hit): {collider, position, normal, rid} or {}.
+func _sphere_sweep(space: PhysicsDirectSpaceState3D, a: Vector3, b: Vector3, mask: int) -> Dictionary:
+	if a.distance_squared_to(b) < 0.000001:
+		return {}
+	var p := PhysicsShapeQueryParameters3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = HIT_RADIUS
+	p.shape = sphere
+	p.transform = Transform3D(Basis(), a)
+	p.motion = b - a
+	p.collision_mask = mask & ~1  # the ground is hit by the point itself (the ray), not a near miss
+	p.exclude = _exclude
+	var frac := space.cast_motion(p)
+	if frac.size() < 2 or frac[1] >= 1.0:
+		return {}
+	p.transform = Transform3D(Basis(), a + (b - a) * frac[1])
+	p.motion = Vector3.ZERO
+	var info := space.get_rest_info(p)
+	if info.is_empty():
+		return {}
+	var body := instance_from_id(int(info.collider_id))
+	if body == null:
+		return {}
+	return {"collider": body, "position": info.point, "normal": info.normal, "rid": info.rid}
 
 
 ## Where this step's path a→b strikes the shaft of a spear someone holds: [point, outward normal], or []. Only a
@@ -275,6 +364,7 @@ func _impact(body: Node, point: Vector3, normal: Vector3) -> void:
 	var head_on := clampf(dir.dot(-normal), 0.0, 1.0)  # 1 = straight in, 0 = grazing
 	var mat := _material(body, normal)
 	var data := stack.get_data()
+	var special := stack.id in [&"arrow_fire", &"arrow_poison"]
 	if mat == &"flesh" and not _is_dead_body(body):
 		var dmg := base_damage * clampf(pow(speed / ref_speed, 1.5), 0.3, 1.3) * lerpf(0.6, 1.0, head_on)
 		if body is HumanNPC:
@@ -285,6 +375,10 @@ func _impact(body: Node, point: Vector3, normal: Vector3) -> void:
 			body.take_hit(dmg, &"human", 0.5, point - dir * 3.0, thrower)
 		if is_instance_valid(body) and body.has_method("hit_impulse"):
 			body.hit_impulse(HitPhysics.projectile_impulse(mass, speed), dir)
+		if special and is_instance_valid(body) and not _is_dead_body(body) and not (_in_water and stack.id == &"arrow_fire"):
+			var effect := preload("res://world/arrow_effect.gd").new()
+			effect.configure(stack.id, thrower)
+			body.add_child(effect)
 		Sfx.play(&"chop", point, -4.0)
 	elif mat == &"flesh":
 		Sfx.play(&"chop", point, -8.0)
@@ -294,6 +388,11 @@ func _impact(body: Node, point: Vector3, normal: Vector3) -> void:
 		Sfx.play(&"stone_knock", point, -6.0, 0.2)
 	else:
 		Sfx.play(&"step_grass", point, -6.0, 0.2)
+	if stack.id == &"arrow_fire" and not _in_water:
+		StructureFire.ignite(body)
+	if special:
+		queue_free()
+		return
 	if _wear_out(mat):
 		return
 	var along := speed * head_on
@@ -347,6 +446,8 @@ func _stick(body: Node, at: Vector3, dir: Vector3, point: Vector3) -> void:
 	collision_mask = 0
 	_host = body as Node3D
 	_host_bone = -1
+	if body is Animal:
+		(body as Animal).lodge(stack.get_data().has_tag(&"spear"), thrower)  # it runs on with it in: slower, and the wound stays open
 	if body is Animal or body is HumanNPC:
 		var skel := _skeleton_of(body)
 		if skel:

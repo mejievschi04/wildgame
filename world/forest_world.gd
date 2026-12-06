@@ -48,8 +48,11 @@ static var REGIONS := {
 }
 const STRUCTURE_SCRIPTS := {
 	&"campfire": preload("res://world/campfire.gd"),
+	&"bonfire": preload("res://world/campfire.gd"),
 	&"bed": preload("res://world/bed.gd"),
 	&"piece": preload("res://world/building_piece.gd"),
+	&"body": preload("res://world/body_bundle.gd"),
+	&"effigy": preload("res://world/effigy.gd"),
 }
 
 ## true when used as the main-menu backdrop: no gameplay simulation.
@@ -62,6 +65,7 @@ var wildlife: Wildlife
 var factions: Factions
 var camps: Camps
 var raids: Raids
+var corpses: Corpses
 var npc_nav: NpcNav
 var meadow_grass: MeadowGrass
 var far_forest: FarForest
@@ -75,6 +79,8 @@ var days_done: Array[String] = []
 ## The player walked away from their own camp. The second-week list asks them to come back and find it standing.
 var camp_left := false
 const WEEK_STEPS := ["cure", "fish", "plant", "sleep", "return"]
+## Third tier, once the second week is done: hold the camp (gear up, wall it, find what the caves hide, beat a raid).
+const HOLD_STEPS := ["armor", "bow", "wall", "cave", "raid"]
 ## World map: explored cells (MapData fog), the player's waypoint, the painted map (ready when map_task finishes).
 var map_fog := MapData.new_fog()
 var map_fog_rev := 0  # climbs only when a new cell is revealed, so the minimap skips idle redraws
@@ -188,6 +194,10 @@ func _ready() -> void:
 		raids.name = "Raids"
 		raids.world = self
 		add_child(raids)
+		corpses = Corpses.new()
+		corpses.name = "Corpses"
+		corpses.world = self
+		add_child(corpses)
 	var veg := Vegetation.new()
 	veg.name = "Vegetation"
 	add_child(veg)
@@ -292,7 +302,11 @@ func _process_work(delta: float) -> void:
 	if _map_t >= 0.5 and player:
 		_map_t = 0.0
 		var pp := (player as Node3D).global_position
-		reveal_map(pp.x, pp.z, MapData.REVEAL_RADIUS)
+		var reach := MapData.REVEAL_RADIUS
+		var book := SkillBook.of(player)
+		if book:
+			reach = book.map_radius(reach)
+		reveal_map(pp.x, pp.z, reach)
 	_sim_accum += delta
 	if _sim_accum >= 1.0:
 		for n in get_tree().get_nodes_in_group("slow_sim"):
@@ -433,6 +447,49 @@ static func _load_bake() -> void:
 		push_error("ForestWorld: %s is missing or damaged (run tools/bake_reference_world.py)" % TERRAIN_BIN)
 		_bake.resize(BAKE_N * BAKE_N)
 		_bake.fill(30.0)
+	_cut_river_heads()
+	bake_hash ^= RIVER_HEAD_REV  # caches built from the ground (far forest, map) see the cut heads
+
+
+## The river heads, as tools/bake_reference_world.py's cut_features() means them: every river's channel runs
+## from its source (where its Waterfall drops in) at bed -1.65 below the water line. The shipped height.bin does
+## not hold that at MainRiver: there the bed at the source sits 0 to +7 m high and ~15 m west of the river's line
+## for its first ~80 m (the river's water and the waterfall's plunge pool were buried in the hillside; the other
+## two rivers are cut as meant). The channel's cross-profile (bank, the same sine wobble, the rolled-off rise) is
+## applied here over the head only, lowering ground and never raising it, then blended back into the bake
+## between 10 and 38 m out from the bank (and over the last 50 m downstream) so the valley's sides are kept.
+const RIVER_HEAD_REV := 0x52480001
+const RIVER_HEAD_UP := 40.0      # m upstream of the source (the rounded end of the channel)
+const RIVER_HEAD_DOWN := 160.0   # m downstream, past where the bake's own channel is whole again
+
+
+static func _cut_river_heads() -> void:
+	for river: Dictionary in Layout.data.rivers:
+		var points: Array = river.points
+		var z0 := float(points[0][0])
+		var half_bed := float(river.width) * 0.44
+		var reach := half_bed + 40.0
+		var iz0 := clampi(int(floor((z0 - RIVER_HEAD_UP + HALF) / BAKE_CELL)), 0, BAKE_N - 1)
+		var iz1 := clampi(int(ceil((z0 + RIVER_HEAD_DOWN + HALF) / BAKE_CELL)), 0, BAKE_N - 1)
+		for iz in range(iz0, iz1 + 1):
+			var z := -HALF + iz * BAKE_CELL
+			var sector := maxf(z, z0)
+			var fade_z := smoothstep(z0 + RIVER_HEAD_DOWN - 50.0, z0 + RIVER_HEAD_DOWN, z)
+			var cx := Layout.river_x(river, sector)
+			var ix0 := clampi(int(floor((cx - reach + HALF) / BAKE_CELL)), 0, BAKE_N - 1)
+			var ix1 := clampi(int(ceil((cx + reach + HALF) / BAKE_CELL)), 0, BAKE_N - 1)
+			for ix in range(ix0, ix1 + 1):
+				var x := -HALF + ix * BAKE_CELL
+				var d := Vector2(x - cx, z - sector).length()
+				var bank := maxf(0.0, d - half_bed + 1.6 * sin(z * 0.052 + x * 0.032))
+				var profile := -1.65 + 4.5 * (1.0 - exp(-bank / 16.0)) + 0.035 * bank
+				var i := iz * BAKE_N + ix
+				# a ceiling that depends only on the river (never on the ground it cuts), so cutting twice is
+				# cutting once: the bed profile, rising away from the bank and lifted clear of the ground where
+				# the cut fades out downstream
+				var target := profile + 25.0 * smoothstep(8.0, 40.0, bank) + 40.0 * fade_z
+				if target < _bake[i]:
+					_bake[i] = target
 
 
 func _load_creeks() -> void:
@@ -564,6 +621,35 @@ func _build_caves() -> void:
 			var p := cave.entry + cave.dir * t
 			_occupy(p.x, p.y, 6.0)
 			t += 3.0
+		_place_cave_cache(cave)
+
+
+## What someone hid in the dark at the back of a cave, worth the walk in with a torch.
+const CAVE_CACHES := {
+	"kharum_cave": {&"rope": 3, &"bone": 6, &"arrow": 6, &"hide": 2, &"bandage": 2, &"meat_dried": 2, &"bone_needle": 1},
+	"varkai_grotto": {&"flint": 6, &"sinew": 4, &"leather_strips": 3, &"arrow": 4, &"stitched_bandage": 1, &"hide_armor": 1},
+}
+const CAVE_CACHE_DEFAULT := {&"rope": 2, &"bone": 4, &"flint": 3, &"bandage": 1, &"meat_dried": 1}
+
+
+func _place_cave_cache(cave: Cave) -> void:
+	var spot: Dictionary = {}
+	for r: Dictionary in cave.rings:  # the deepest ring that still has room to stand
+		if float(r.hw) >= 1.8 and float(r.h) >= 2.0:
+			spot = r
+	if spot.is_empty():
+		return
+	var stash := Stash.new()
+	stash.name = "CaveCache_%s" % cave.id
+	stash.save_id = "cave_cache_%s" % cave.id
+	stash.journal_key = "JOURNAL_CAVE_CACHE"
+	stash.contents = CAVE_CACHES.get(cave.id, CAVE_CACHE_DEFAULT).duplicate()
+	add_child(stash)
+	var side_off := cave.side * (float(spot.hw) - 1.0)
+	var at := Vector2(float(spot.x) + side_off.x, float(spot.z) + side_off.y)
+	stash.global_position = Vector3(at.x, maxf(float(spot.floor), height_at(at.x, at.y)), at.y)
+	stash.rotation.y = float(absi(hash(cave.id)) % 628) / 100.0
+	_nodes[stash.save_id] = stash
 
 
 ## True over a cave's cut (its approach, trench and roof), widened by `margin`.
@@ -1036,6 +1122,10 @@ func spawn_region_resource(root: Node3D, id: String, kind: StringName, at: Vecto
 
 
 func spawn_scattered_resource(root: Node3D, id: String, kind: StringName, mesh: Mesh, xf: Transform3D) -> void:
+	# Chunks rebuild from the same seed. A bush or shrub that was cleared for a floor must not
+	# be planted again the next time the player walks back.
+	if kind in [&"bush", &"shrub", &"wild_grass"] and blocks_flora(xf.origin.x, xf.origin.z):
+		return
 	var n := ResourceNode.new()
 	n.setup_scattered(id, kind, mesh, xf)
 	_register_resource(root, n)
@@ -1048,6 +1138,29 @@ func _register_resource(root: Node3D, n: ResourceNode) -> void:
 	if _pending_region_states.has(id):
 		n.load_state(_pending_region_states[id])
 		_pending_region_states.erase(id)
+
+
+## A floor bush parked as a MultiMesh instance. Its gather state stays here so it still regrows,
+## and the next time the player walks up the real node comes back with that state.
+func scattered_state(id: String) -> Dictionary:
+	return _pending_region_states.get(id, {})
+
+
+func resource_by_id(id: String) -> ResourceNode:
+	var n: Variant = _nodes.get(id)
+	if n is ResourceNode and is_instance_valid(n):
+		return n
+	return null
+
+
+func shelve_scattered(n: ResourceNode) -> void:
+	if n.is_modified():
+		_pending_region_states[n.node_id] = n.save_state()
+	else:
+		_pending_region_states.erase(n.node_id)
+	_nodes.erase(n.node_id)
+	n.visible = false
+	n.queue_free()
 
 
 func unload_region_resources(root: Node3D) -> void:
@@ -1089,7 +1202,9 @@ func _limit_view_distance(n: Node) -> void:
 	g.visibility_range_end_margin = 60.0
 
 
-func _scatter_kind(kind: StringName, count: int, radius: float, accept: Callable, attempts_per: int = 12) -> void:
+## every: spawn only each n-th placed site (the others are still drawn and occupied, so the seeded sequence of
+## everything scattered after it, and its save ids, stay where they were).
+func _scatter_kind(kind: StringName, count: int, radius: float, accept: Callable, attempts_per: int = 12, every: int = 1) -> void:
 	var placed := 0
 	var attempts := 0
 	while placed < count and attempts < count * attempts_per:
@@ -1104,7 +1219,9 @@ func _scatter_kind(kind: StringName, count: int, radius: float, accept: Callable
 		if not accept.call(x, z, h) or not is_scatter_site_free(x, z, radius):
 			continue
 		_occupy(x, z, radius)
-		_spawn_node(kind, x, z, _rng.randf_range(0.85, 1.2))
+		var sc := _rng.randf_range(0.85, 1.2)
+		if placed % every == 0:
+			_spawn_node(kind, x, z, sc)
 		placed += 1
 
 
@@ -1146,7 +1263,7 @@ func _scatter() -> void:
 		return away_from_spawn.call(x, z, h) and river_distance(x, z) < 45.0)
 	_scatter_kind(&"rock", 16, 2.5, anywhere)
 	_scatter_kind(&"flint", 10, 2.0, on_bank)
-	_scatter_kind(&"bush", 70, 1.4, anywhere)
+	_scatter_kind(&"bush", 70, 1.4, anywhere, 12, 3)  # a third of them: the valley was a hedge of berry bushes
 	_scatter_kind(&"sticks", 50, 1.0, anywhere)
 	_scatter_kind(&"stones", 40, 1.0, anywhere)
 	_scatter_kind(&"mushroom", 30, 0.6, anywhere)
@@ -1361,7 +1478,11 @@ func mark_day(id: String) -> void:
 	if id in days_done:
 		return
 	days_done.append(id)
-	var label := "WEEK_%s" % id.to_upper() if id in WEEK_STEPS else "DAY_%s" % id.to_upper()
+	var label := "DAY_%s" % id.to_upper()
+	if id in WEEK_STEPS:
+		label = "WEEK_%s" % id.to_upper()
+	elif id in HOLD_STEPS:
+		label = "HOLD_%s" % id.to_upper()
 	Events.notify.emit("%s  ·  %s" % [Loc.t("DAY_DONE"), Loc.t(label)], &"good")
 	match id:
 		"cure": add_journal("JOURNAL_CURE")
@@ -1369,6 +1490,13 @@ func mark_day(id: String) -> void:
 		"plant": add_journal("JOURNAL_PLANT")
 		"sleep": add_journal("JOURNAL_SLEEP")
 		"return": add_journal("JOURNAL_RETURN")
+
+
+func week_done() -> bool:
+	for id: String in WEEK_STEPS:
+		if not days_done.has(id):
+			return false
+	return true
 
 
 func first_days_done() -> bool:
@@ -1457,6 +1585,9 @@ func spawn_structure(type: StringName, xform: Transform3D, state: Dictionary = {
 		push_error("ForestWorld: unknown structure type %s" % type)
 		return null
 	var s: Node3D = STRUCTURE_SCRIPTS[type].new()
+	if type == &"bonfire":
+		s.set("structure_type", type)
+		s.set("fx_size", 1.7)
 	if id == "":
 		_structure_counter += 1
 		id = "s_%d" % _structure_counter
@@ -1541,7 +1672,7 @@ func _flora_lists() -> void:
 			_flora_roofs.append(n)
 	_flora_dwellings.clear()
 	for p: BuildingPiece in get_tree().get_nodes_in_group("building"):
-		if p.built and p.is_inside_tree() and p.piece_id in [&"hut", &"house", &"longhouse", &"canopy"]:
+		if p.built and p.is_inside_tree() and (p.piece_class() == "roof" or p.piece_id in [&"hut", &"house", &"longhouse", &"canopy", &"lookout", &"foundation", &"platform"]):
 			_flora_dwellings.append(p)
 
 
@@ -1569,14 +1700,116 @@ func blocks_flora(x: float, z: float) -> bool:
 	for p in _flora_dwellings:
 		if not is_instance_valid(p) or not p.is_inside_tree():
 			continue
-		if p.global_position.distance_squared_to(pos) > 256.0:
+		if Vector2(p.global_position.x, p.global_position.z).distance_squared_to(Vector2(x, z)) > 256.0:
 			continue
-		var fp: Array = p.def.get("footprint", [4.0, 1.0, 4.0])
-		var half := Vector2(float(fp[0]), float(fp[2])) * 0.5
+		# A high platform is a ceiling, not this patch of ground. A deck near the dirt owns it.
+		if p.piece_id == &"platform":
+			var deck_y := p.global_position.y + BuildingVisuals.STORY_DECK
+			if deck_y - height_at(x, z) > 2.8:
+				continue
+		var half := _block_half(p)
 		var local := p.global_transform.affine_inverse() * pos
 		if absf(local.x) < half.x + 1.6 and absf(local.z) < half.y + 1.6:
 			return true
 	return false
+
+
+func _block_half(p: BuildingPiece) -> Vector2:
+	if p.piece_class() == "roof":
+		return Vector2(BuildingVisuals.ROOF_HALF, BuildingVisuals.ROOF_HALF)
+	if p.piece_id == &"foundation" or p.piece_id == &"platform":
+		return Vector2(BuildingPiece.GRID, BuildingPiece.GRID) * 0.5
+	var fp: Array = p.def.get("footprint", [4.0, 1.0, 4.0])
+	return Vector2(float(fp[0]), float(fp[2])) * 0.5
+
+
+## Flatten the bake under a building. Samples that still shape the interior (one cell past the footprint)
+## go to `height`; a short ring outside blends back so the pad is not a cliff.
+func level_ground(xform: Transform3D, half: Vector2, height: float) -> void:
+	if _bake.size() != BAKE_N * BAKE_N:
+		return
+	var hard := BAKE_CELL
+	var feather := 2.6
+	var reach := maxf(half.x, half.y) + hard + feather + BAKE_CELL
+	var o := xform.origin
+	var ix0 := clampi(int(floor((o.x - reach + HALF) / BAKE_CELL)), 0, BAKE_N - 1)
+	var ix1 := clampi(int(ceil((o.x + reach + HALF) / BAKE_CELL)), 0, BAKE_N - 1)
+	var iz0 := clampi(int(floor((o.z - reach + HALF) / BAKE_CELL)), 0, BAKE_N - 1)
+	var iz1 := clampi(int(ceil((o.z + reach + HALF) / BAKE_CELL)), 0, BAKE_N - 1)
+	var inv := xform.affine_inverse()
+	var changed := false
+	for iz in range(iz0, iz1 + 1):
+		for ix in range(ix0, ix1 + 1):
+			var wx := -HALF + ix * BAKE_CELL
+			var wz := -HALF + iz * BAKE_CELL
+			var local := inv * Vector3(wx, o.y, wz)
+			var dx := maxf(absf(local.x) - half.x, 0.0)
+			var dz := maxf(absf(local.z) - half.y, 0.0)
+			var dist := Vector2(dx, dz).length()
+			if dist >= hard + feather:
+				continue
+			var target := height if dist <= hard else lerpf(height, _bake[iz * BAKE_N + ix], (dist - hard) / feather)
+			var i := iz * BAKE_N + ix
+			if absf(_bake[i] - target) > 0.004:
+				_bake[i] = target
+				changed = true
+	if changed:
+		_sync_heightmap(o)
+
+
+func _sync_heightmap(at: Vector3) -> void:
+	var body := get_node_or_null("TerrainBody") as StaticBody3D
+	if body:
+		for c in body.get_children():
+			if c is CollisionShape3D and (c as CollisionShape3D).shape is HeightMapShape3D:
+				((c as CollisionShape3D).shape as HeightMapShape3D).map_data = _bake.duplicate()
+	if terrain_lod:
+		terrain_lod.rebuild_around(at)
+
+
+## Remove plants, trees, animals and people standing on a finished building's footprint.
+func clear_life(xform: Transform3D, half: Vector2, top_y: float, min_y: float = -1.0e8, crush: bool = true) -> void:
+	var origin := xform.origin
+	var reach2 := (half.length() + 1.6) * (half.length() + 1.6)
+	var drop: Array[ResourceNode] = []
+	for n in _nodes.values():
+		if not (n is ResourceNode) or not is_instance_valid(n):
+			continue
+		var rn := n as ResourceNode
+		if rn.is_queued_for_deletion():
+			continue
+		var p := rn.global_position
+		if Vector2(p.x, p.z).distance_squared_to(Vector2(origin.x, origin.z)) > reach2:
+			continue
+		var local := xform.affine_inverse() * p
+		if absf(local.x) <= half.x + 0.45 and absf(local.z) <= half.y + 0.45 and p.y < top_y and p.y >= min_y:
+			drop.append(rn)
+	for rn in drop:
+		_nodes.erase(rn.node_id)
+		_pending_region_states.erase(rn.node_id)
+		rn.queue_free()
+	if crush and is_inside_tree():
+		for body in get_tree().get_nodes_in_group("animal"):
+			_crush_body(body, xform, half, top_y)
+		for body in get_tree().get_nodes_in_group("npc"):
+			_crush_body(body, xform, half, top_y)
+	var veg := get_node_or_null("Vegetation") as Vegetation
+	if veg:
+		veg.cull_pad(xform, half, min_y, top_y)
+
+
+func _crush_body(body: Node, xform: Transform3D, half: Vector2, top_y: float) -> void:
+	if not body is Node3D or not is_instance_valid(body):
+		return
+	var n := body as Node3D
+	var p := n.global_position
+	var local := xform.affine_inverse() * p
+	if absf(local.x) > half.x + 0.35 or absf(local.z) > half.y + 0.35 or p.y > top_y or p.y < xform.origin.y - 1.5:
+		return
+	if body is Animal and not (body as Animal).is_dead():
+		(body as Animal).die(&"building")
+	elif body is HumanNPC and not (body as HumanNPC).is_dead():
+		(body as HumanNPC).die(false)
 
 
 ## The player is standing in a closed hut, house or hall (not under an open canopy).
@@ -1611,7 +1844,7 @@ func get_shelter_at(pos: Vector3) -> float:
 		var local := p.global_transform.affine_inverse() * pos
 		if _inside_dwelling(p.piece_id, local):
 			best = maxf(best, p.shelter_value())
-		elif p.piece_id == &"foundation" and absf(local.x) <= 1.05 and absf(local.z) <= 1.05 \
+		elif p.piece_id in [&"foundation", &"platform"] and absf(local.x) <= 1.05 and absf(local.z) <= 1.05 \
 				and local.y > 0.0 and local.y < BuildingPiece.WALL_H + 0.5:
 			var supports := dependents_of(p)
 			var walls := 0
@@ -1623,7 +1856,7 @@ func get_shelter_at(pos: Vector3) -> float:
 					walls += 1
 					extra += sp.warmth()
 				for r in dependents_of(sp):
-					if r.built and r.piece_class() == "roof" and not r in roofs:
+					if r.built and r.piece_class() in ["roof", "story", "stair"] and not r in roofs:
 						roofed = true
 						roofs.append(r)
 			for r in roofs:
@@ -1774,6 +2007,10 @@ func apply_save(d: Dictionary) -> void:
 	if camps and current:
 		camps.build_regional_bases(d.get("regional_bases", []))
 		camps.build_city_services(d.get("city_services", []))
+	if is_inside_tree():
+		for n in get_tree().get_nodes_in_group("building"):
+			if n is BuildingPiece and (n as BuildingPiece).built:
+				(n as BuildingPiece).reclear_plants()
 
 
 func uses_current_layout(save: Dictionary) -> bool:

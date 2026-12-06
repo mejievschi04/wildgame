@@ -123,3 +123,25 @@ func test_weather_persists() -> void:
 	eq(s2.world.weather.state, &"fog", "weather state restored")
 	near(s2.world.weather.state_left, 123.0, 0.5, "remaining duration restored")
 	await _teardown(s2)
+
+
+func test_rain_is_some_days_and_the_sky_closes_first() -> void:
+	var s: GameSession = await _boot()
+	var w := s.world.weather
+	var day := s.world.day_night.day_length_sec
+	w.set_state(&"clear", true)
+	var wet_days := 0
+	var rain_in_broken_sky := 0
+	for d in 30:
+		var rained := false
+		for i in int(day / 10.0):
+			w.simulate(10.0)
+			if w.rain > 0.1:
+				rained = true
+				if w.cloud < 0.62:
+					rain_in_broken_sky += 1
+		if rained:
+			wet_days += 1
+	check(wet_days >= 3 and wet_days <= 15, "it rains on some days, not every day (%d of 30)" % wet_days)
+	eq(rain_in_broken_sky, 0, "rain only falls once the sky has clouded over")
+	await _teardown(s)
