@@ -559,5 +559,8 @@
 	{"id": "hide_armor", "category": "clothing", "weight": 2.5, "max_stack": 1, "max_durability": 140, "armor": 0.25, "insulation": 3, "icon": "#8a6440"},
 	{"id": "bone_armor", "category": "clothing", "weight": 5, "max_stack": 1, "max_durability": 220, "armor": 0.45, "insulation": 1, "icon": "#d8ccb0"},
 	{"id": "fur_cloak", "category": "clothing", "weight": 2, "max_stack": 1, "max_durability": 260, "armor": 0.1, "insulation": 9, "icon": "#6e5038"},
-	{"id": "meat_spoiled", "category": "food", "weight": 0.4, "max_stack": 10, "food": 4, "sickness_chance": 0.85, "icon": "#6f7a4a"}
+	{"id": "meat_spoiled", "category": "food", "weight": 0.4, "max_stack": 10, "food": 4, "sickness_chance": 0.85, "icon": "#6f7a4a"},
+	{"id": "ochre", "category": "resource", "weight": 0.3, "max_stack": 20, "icon": "#8a2e14"},
+	{"id": "calcite", "category": "resource", "weight": 0.4, "max_stack": 20, "icon": "#d9d2c0"},
+	{"id": "ivory", "category": "resource", "weight": 0.8, "max_stack": 10, "icon": "#c9b98f"}
 ]

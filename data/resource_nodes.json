@@ -182,5 +182,8 @@
 		"hold": 0.8,
 		"regrow": 1800,
 		"blocking": false
-	}
+	},
+	"ochre_vein": {"hand_yield": {"ochre": 1}, "capacity": 3, "hold": 1.2, "regrow": 0, "blocking": false},
+	"calcite": {"hit_tag": "tool_hammer", "hit_yield": {"calcite": 1}, "capacity": 3, "regrow": 0, "blocking": true},
+	"tusk": {"hand_yield": {"ivory": 3}, "capacity": 1, "hold": 2.5, "regrow": 0, "blocking": true}
 }

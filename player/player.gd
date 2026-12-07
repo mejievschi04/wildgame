@@ -83,6 +83,10 @@ var _hand_item_id: StringName = &"-"  # nothing drawn yet ("" = empty hands)
 var _hand_visual: Node3D
 var _hand_models: Dictionary = {}  # owned by hand_root for this play session
 var _torch_light: OmniLight3D
+var _body_shape: CollisionShape3D
+var _low := false            # the capsule is shrunk to a crouch (stays so while there is no room to stand)
+var _terrain_ghost := false  # passing through the heightmap: in a cave, or in one of its openings
+var _torch_wet_warned := false
 var _torch_wear_accum := 0.0
 var _noise_burst := 0.0
 var _move_noise := 0.05
@@ -120,6 +124,7 @@ func _ready() -> void:
 	cs.shape = capsule
 	cs.position.y = 0.9
 	add_child(cs)
+	_body_shape = cs
 	head = Node3D.new()
 	head.name = "Head"
 	head.position.y = EYE_STAND
@@ -347,7 +352,7 @@ func _physics_work(delta: float) -> void:
 			velocity.y = lerpf(velocity.y, lift * 2.0, 1.0 - exp(-3.5 * delta))
 			oxygen = minf(oxygen + delta / 3.5, 1.0)
 			diving = false
-		var cur := world.water_current(global_position.x, global_position.z)
+		var cur := world.water_current(global_position.x, global_position.z, global_position.y + 0.5)
 		velocity.x += cur.x * delta * 2.0
 		velocity.z += cur.y * delta * 2.0
 		if active and Input.is_action_just_pressed("jump") and not diving:
@@ -395,6 +400,7 @@ func _physics_work(delta: float) -> void:
 	velocity.z += _knock_v.z
 	var was_on_floor := is_on_floor()
 	floor_max_angle = deg_to_rad(64.0 if _above_stairs() else 50.0)
+	_tick_cave(delta)
 	_tick_ladder(delta, move, active)
 	if dead or is_sleeping:
 		ladder_path.clear()
@@ -458,7 +464,8 @@ func _tick_ladder(delta: float, move: Vector2, active: bool) -> void:
 		_clear_ladder_exempt()
 		return
 	var exempt: Array[CollisionObject3D] = []
-	var wall := world.get_piece(ladder.supported_by[0]) if not ladder.supported_by.is_empty() else null
+	var sup: Array = ladder.get("supported_by")
+	var wall := world.get_piece(sup[0]) if not sup.is_empty() else null
 	if wall:
 		exempt.append(wall)
 	var deck := _deck_overhead(1.0)
@@ -467,14 +474,23 @@ func _tick_ladder(delta: float, move: Vector2, active: bool) -> void:
 	_set_ladder_exempt(exempt)
 	var local := ladder.global_transform.affine_inverse() * global_position
 	local.x = clampf(local.x + move.x * 1.4 * delta, -0.32, 0.32)
-	local.z = 0.42
+	local.z = ladder.hold_offset() if ladder.has_method("hold_offset") else 0.42
 	var held := ladder.global_transform * local
 	global_position.x = held.x
 	global_position.z = held.z
 	floor_snap_length = 0.0
 	var climb := 2.3 if up else (-2.1 if down else 0.0)
+	if ladder is CaveRope:
+		climb *= 0.6  # hand over hand
 	velocity = Vector3(_knock_v.x, climb, _knock_v.z)
 	_fall_speed = 0.0
+	if ladder is CaveRope and up and global_position.y > (ladder as CaveRope).top_y - 0.55:
+		# over the lip: knees on the rock, then up onto the floor above
+		global_position = (ladder as CaveRope).exit_point + Vector3.UP * 0.05
+		velocity = Vector3.ZERO
+		_ladder_cool = 0.4
+		_clear_ladder_exempt()
+		return
 	if deck and up and global_position.y > deck.deck_top_y() - 0.42:
 		var top := deck.deck_top_y() + 0.02
 		var onto := deck.global_position - global_position
@@ -487,12 +503,15 @@ func _tick_ladder(delta: float, move: Vector2, active: bool) -> void:
 		_clear_ladder_exempt()
 
 
-func _ladder_at(pos: Vector3) -> BuildingPiece:
+func _ladder_at(pos: Vector3) -> Node3D:
 	if world == null:
 		return null
 	for p: BuildingPiece in world.pieces_near(pos, 2.4):
 		if p.contains_climber(pos):
 			return p
+	for r: Node3D in get_tree().get_nodes_in_group("climbable"):  # a rope in a cave
+		if r.global_position.distance_squared_to(pos) < 16.0 and r.call("contains_climber", pos):
+			return r
 	return null
 
 
@@ -1851,9 +1870,73 @@ func _tick_spoil(seconds: float) -> void:
 		world.add_journal("JOURNAL_SPOILED")
 
 
+## Caves (world/cave): the heightmap is not solid over an opening nor anywhere inside, where the cave's own rock is
+## the ground. A crouched body takes less room, and stays crouched where there is no headroom to stand up.
+func _tick_cave(_delta: float) -> void:
+	var cs := world.cave_system if world else null
+	var ghost := cs != null and cs.terrain_ghost(global_position)
+	if ghost != _terrain_ghost:
+		_terrain_ghost = ghost
+		var tb := world.get_node_or_null("TerrainBody") as CollisionObject3D
+		if tb:
+			if ghost:
+				add_collision_exception_with(tb)
+				ray.add_exception(tb)
+			else:
+				remove_collision_exception_with(tb)
+				ray.remove_exception(tb)
+	var want_low := _crouching or (swimming and diving)
+	if want_low != _low:
+		if want_low:
+			_set_low(true)
+		elif _room_to_stand():
+			_set_low(false)
+	if _low and not _crouching and not _room_to_stand():
+		_crouching = true  # no room overhead: stay down (the eye follows _crouching)
+
+
+func _set_low(low: bool) -> void:
+	_low = low
+	var cap := _body_shape.shape as CapsuleShape3D
+	cap.height = 1.15 if low else 1.8
+	_body_shape.position.y = cap.height * 0.5
+
+
+func _room_to_stand() -> bool:
+	var q := PhysicsShapeQueryParameters3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.33
+	cap.height = 1.75
+	q.shape = cap
+	q.transform = Transform3D(Basis(), global_position + Vector3.UP * 0.91)
+	q.collision_mask = 1
+	var ex: Array[RID] = [get_rid()]
+	if _terrain_ghost:
+		var tb := world.get_node_or_null("TerrainBody") as CollisionObject3D
+		if tb:
+			ex.append(tb.get_rid())
+	q.exclude = ex
+	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
+
+
 func _tick_torch(delta: float) -> void:
 	if _hand_item_id != &"torch":
 		return
+	# under the hill the torch is the only light: let it throw shadows there (one omni shadow, cheap enough)
+	var ug: float = world.day_night.underground if world and world.day_night else 0.0
+	_torch_light.shadow_enabled = ug > 0.25
+	_torch_light.omni_range = lerpf(9.0, 11.0, ug)
+	# water puts it out: the head of the torch is about at the shoulder
+	if world and world.submersion_depth(_torch_light.global_position) > 0.02:
+		inventory.wear_hand(100000)
+		Events.toast(Loc.t("MSG_TORCH_DOUSED"), &"warn")
+		Sfx.play(&"fire_hiss" if Sfx.stream(&"fire_hiss") else &"step_water", global_position, -4.0)
+		return
+	if water_depth > 0.9 and not _torch_wet_warned:
+		_torch_wet_warned = true
+		Events.toast(Loc.t("MSG_TORCH_WATER"), &"warn")
+	elif water_depth < 0.4:
+		_torch_wet_warned = false
 	_torch_wear_accum += delta
 	if _torch_wear_accum >= 1.0:
 		_torch_wear_accum -= 1.0

@@ -95,6 +95,8 @@ var _landform := FastNoiseLite.new()
 var _detail := FastNoiseLite.new()
 var terrain_lod: TerrainLod
 var caves: Array[Cave] = []
+## The baked underground caves (world/cave/): streamed meshes, rooms, water, light and sound under the hill.
+var cave_system: CaveSystem
 var landmarks: Landmarks
 var _nodes: Dictionary = {}  # id -> Node
 var _pending_region_states: Dictionary = {}
@@ -556,7 +558,11 @@ func creek_level_at(x: float, z: float, within_surface := false) -> float:
 
 
 ## Downstream push (m/s) in the river or a creek. Zero on still water. Cheap: one river span and the creek hash.
-func water_current(x: float, z: float) -> Vector2:
+func water_current(x: float, z: float, y: float = NAN) -> Vector2:
+	if cave_system and not is_nan(y):
+		var p := Vector3(x, y, z)
+		if not is_nan(cave_system.water_depth(p)):
+			return cave_system.water_current(p)
 	var best_d := 1.0e9
 	var flow := Vector2.ZERO
 	for river: Dictionary in Layout.data.rivers:
@@ -622,6 +628,10 @@ func _build_caves() -> void:
 			_occupy(p.x, p.y, 6.0)
 			t += 3.0
 		_place_cave_cache(cave)
+	if not menu_mode:
+		cave_system = CaveSystem.new()
+		add_child(cave_system)
+		cave_system.build(self)
 
 
 ## What someone hid in the dark at the back of a cave, worth the walk in with a torch.
@@ -657,7 +667,7 @@ func in_cave_cut(x: float, z: float, margin: float = 0.0) -> bool:
 	for cave in caves:
 		if cave.covers(x, z, margin):
 			return true
-	return false
+	return cave_system != null and cave_system.near_opening(x, z, margin + 2.0)
 
 
 ## The cave around `pos`, or null.
@@ -721,6 +731,15 @@ func normal_at(x: float, z: float) -> Vector3:
 	var dx := height_at(x + e, z) - height_at(x - e, z)
 	var dz := height_at(x, z + e) - height_at(x, z - e)
 	return Vector3(-dx, 2.0 * e, -dz).normalized()
+
+
+## The ground under p: a cave's floor when p is in a cave's air, otherwise the heightmap.
+func ground_y(p: Vector3) -> float:
+	if cave_system:
+		var f := cave_system.floor_at(p)
+		if not is_nan(f):
+			return f
+	return height_at(p.x, p.z)
 
 
 func ground_point(x: float, z: float) -> Vector3:
@@ -816,6 +835,10 @@ func _water_color(kind: float, flow: Vector2, speed: float) -> Color:
 
 ## Fog follows the active camera, including during cinematics. Ground separates water from caves below it.
 func submersion_depth(p: Vector3) -> float:
+	if cave_system:
+		var cd := cave_system.water_depth(p)
+		if not is_nan(cd):
+			return cd
 	if p.y < height_at(p.x, p.z):
 		return 0.0
 	var depth := WATER_LEVEL + 0.025 - p.y
@@ -1146,6 +1169,25 @@ func scattered_state(id: String) -> Dictionary:
 	return _pending_region_states.get(id, {})
 
 
+## A persistent node that streams in with its region (a cave's finds): it takes the state the save left for it.
+## Its id must begin with "region_", so apply_save keeps that state while the node is not loaded.
+func register_streamed(n: Node) -> void:
+	var id: String = n.get_save_id()
+	_nodes[id] = n
+	if _pending_region_states.has(id):
+		n.load_state(_pending_region_states[id])
+		_pending_region_states.erase(id)
+
+
+## The region streams out: park the node's state until it comes back.
+func shelve_streamed(n: Node) -> void:
+	var id: String = n.get_save_id()
+	if n.is_modified():
+		_pending_region_states[id] = n.save_state()
+	if _nodes.get(id) == n:
+		_nodes.erase(id)
+
+
 func resource_by_id(id: String) -> ResourceNode:
 	var n: Variant = _nodes.get(id)
 	if n is ResourceNode and is_instance_valid(n):
@@ -1451,6 +1493,10 @@ func ambient_temperature_at(pos: Vector3) -> float:
 	# climate bands: the tundra is ~10 °C colder (taiga a little), the southern jungle ~8 °C warmer
 	t += 8.0 * jungle_at(pos.x, pos.z) - 10.0 * tundra_at(pos.x, pos.z) - 3.0 * (1.0 - smoothstep(-1200.0, -800.0, pos.z))
 	t -= 16.0 * taiga_at(pos.x, pos.z)
+	if cave_system:
+		var ct := cave_system.temperature_at(pos + Vector3.UP * 0.9, t + (weather.temp_offset if weather else 0.0))
+		if not is_nan(ct):  # under the hill: the rock's steady cold, no wind
+			return ct - (4.0 if submersion_depth(pos) > 0.3 else 0.0)
 	if weather:
 		t += weather.temp_offset + weather.wind_chill_at(pos)
 	if submersion_depth(pos) > 0.3:
@@ -1534,6 +1580,8 @@ func player_home() -> Vector3:
 
 
 func has_roof_at(pos: Vector3) -> bool:
+	if cave_system and cave_system.roofed(pos):
+		return true
 	for p: BuildingPiece in pieces_near(pos, 8.0):
 		if not p.built or not is_player_structure(p.structure_id):
 			continue
@@ -1838,6 +1886,8 @@ func get_shelter_at(pos: Vector3) -> float:
 	var best := 10.0 if is_indoors(pos) else 0.0
 	for cave in caves:
 		best = maxf(best, cave.shelter_at(pos))
+	if cave_system:
+		best = maxf(best, cave_system.shelter_at(pos + Vector3.UP * 0.9))
 	for p: BuildingPiece in pieces_near(pos, 7.0):
 		if not p.built:
 			continue
@@ -1940,6 +1990,7 @@ func collect_save() -> Dictionary:
 		"city_services": Camps.REGIONAL_BASES.keys() if camps else [],
 		"weather": weather.save_state(), "carcasses": wildlife.save_state(), "wildlife": wildlife.save_director(),
 		"factions": factions.save_state() if factions else {}, "npcs": camps.save_state() if camps else {},
+		"caves": cave_system.save_state() if cave_system else {},
 	}
 
 
@@ -1971,6 +2022,8 @@ func apply_save(d: Dictionary) -> void:
 	waypoint = Vector3(float(wp[0]), float(wp[1]), float(wp[2])) if wp.size() == 3 else Vector3.INF
 	for k: Variant in d.get("journal", []):
 		journal.append(str(k))
+	if cave_system:
+		cave_system.load_state(d.get("caves", {}))
 	var nodes: Dictionary = d.get("nodes", {})
 	_pending_region_states.clear()
 	for id: String in nodes.keys() if current else []:

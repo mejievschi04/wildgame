@@ -159,7 +159,7 @@ func creek_level_at(_x: float, _z: float, _within_surface := false) -> float:
 	return -INF
 
 
-func water_current(_x: float, _z: float) -> Vector2:
+func water_current(_x: float, _z: float, _y: float = NAN) -> Vector2:
 	return Vector2.ZERO
 
 

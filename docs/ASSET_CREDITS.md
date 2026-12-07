@@ -15,7 +15,7 @@ Raw downloads live in `art_source/` (git-ignored); processed game-ready versions
 | Celandine 01 (`celandine_01`) | model 1k | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/celandine_01 |
 | Cliff Side (`cliff_side`) | texture 2k | James Ray Cock, Jenelle van Heerden, Dario Barresi | https://polyhaven.com/a/cliff_side |
 | Coastal Cliff 04 (`coastal_cliff_04`) | model 2k | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/coastal_cliff_04 |
-| Dark Rock 02 (`dark_rock_02`) | texture 1k | Amal Kumar | https://polyhaven.com/a/dark_rock_02 |
+| Dark Rock 02 (`dark_rock_02`) | texture 1k, 2k (cave wet dark rock) | Amal Kumar | https://polyhaven.com/a/dark_rock_02 |
 | Dead Tree Trunk (`dead_tree_trunk`) | model 1k | Rob Tuytel | https://polyhaven.com/a/dead_tree_trunk |
 | Dead Tree Trunk 02 (`dead_tree_trunk_02`) | model 1k | Jenelle van Heerden, Rico Cilliers | https://polyhaven.com/a/dead_tree_trunk_02 |
 | Dry Branches Medium 01 (`dry_branches_medium_01`) | model 1k | Rico Cilliers | https://polyhaven.com/a/dry_branches_medium_01 |
@@ -60,6 +60,12 @@ Raw downloads live in `art_source/` (git-ignored); processed game-ready versions
 | Tree Stump 02 (`tree_stump_02`) | model 1k | Rob Tuytel | https://polyhaven.com/a/tree_stump_02 |
 | Weed Plant 02 (`weed_plant_02`) | model 1k | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/weed_plant_02 |
 | Wicker Basket 01 (`wicker_basket_01`) | model 1k | Kuutti Siitonen | https://polyhaven.com/a/wicker_basket_01 |
+| Brown Mud 02 (`brown_mud_02`) | texture 2k (cave mud) | Rob Tuytel | https://polyhaven.com/a/brown_mud_02 |
+| Dense Sand (`dense_sand`) | texture 2k (cave sediment) | Dimitrios Savva | https://polyhaven.com/a/dense_sand |
+| Marble Cliff 05 (`marble_cliff_05`) | texture 2k (cave limestone) | Amal Kumar | https://polyhaven.com/a/marble_cliff_05 |
+| River Small Rocks (`river_small_rocks`) | texture 2k (cave gravel) | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/river_small_rocks |
+| Rock Boulder Dry (`rock_boulder_dry`) | texture 2k (cave calcite, flowstone) | Dimitrios Savva, Rico Cilliers | https://polyhaven.com/a/rock_boulder_dry |
+| Worn Rock Natural 01 (`worn_rock_natural_01`) | texture 2k (cave sedimentary rock) | Rob Tuytel, Dimitrios Savva | https://polyhaven.com/a/worn_rock_natural_01 |
 
 ## Kenney
 

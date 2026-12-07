@@ -320,6 +320,18 @@ func _clear(dir: Vector3) -> bool:
 		return true
 	if absf(ahead.x) > ForestWorld.PLAYABLE - 2.0 or absf(ahead.z) > ForestWorld.PLAYABLE - 2.0:
 		return false
+	var cs := a.world.cave_system
+	if cs and cs.cave_at(a.global_position + Vector3.UP * 0.5):
+		# under the hill: a floor ahead, not far above or below, and room for the body to pass
+		var probe := Vector3(ahead.x, a.global_position.y + 0.5, ahead.z)
+		var cave := cs.cave_at(probe)
+		if cave == null:
+			return false
+		var f := cave.floor_at(probe)
+		if is_nan(f) or absf(f - a.global_position.y) > 1.2:
+			return false
+		var room := cave.clearance_at(probe)
+		return is_nan(room) or room > float(a.def.get("height", 1.0)) * 0.9
 	var h := a.world.height_at(ahead.x, ahead.z)
 	if h < ForestWorld.WATER_LEVEL + 0.25:
 		return false
@@ -344,7 +356,8 @@ func sampled_normal() -> Vector3:
 		return _ground_n
 	var feet := Vector2(a.global_position.x, a.global_position.z)
 	if feet.distance_squared_to(_ground_at) > 0.16:
-		_ground_n = HitPhysics.ground_normal(a.world, feet.x, feet.y)
+		var in_cave := a.world.cave_system != null and a.world.cave_system.cave_at(a.global_position + Vector3.UP * 0.5) != null
+		_ground_n = Vector3.UP if in_cave else HitPhysics.ground_normal(a.world, feet.x, feet.y)
 		_ground_at = feet
 	return _ground_n
 
@@ -354,7 +367,7 @@ func snap_ground() -> void:
 		return
 	var feet := Vector2(a.global_position.x, a.global_position.z)
 	if feet.distance_squared_to(_snap_at) > 0.0004:  # still feet stay on the height they already have
-		_snap_y = a.world.height_at(feet.x, feet.y)
+		_snap_y = a.world.ground_y(Vector3(feet.x, a.global_position.y + 0.6 - a._air, feet.y))
 		_snap_at = feet
 	a.global_position.y = _snap_y + a._air + (a.lion.height if a.lion else 0.0)
 	a.velocity.y = 0.0

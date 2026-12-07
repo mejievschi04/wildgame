@@ -1,6 +1,7 @@
 .godot/
 *.import
 !assets/textures/terrain/T_Terrain_*.jpg.import
+!assets/textures/cave/T_Cave_*.jpg.import
 .DS_Store
 export/
 /android/

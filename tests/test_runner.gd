@@ -41,6 +41,7 @@ func _ready() -> void:
 	var total := 0
 	var failed := 0
 	var only := OS.get_environment("TEST_ONLY")  # e.g. TEST_ONLY=wildlife runs test_wildlife.gd only
+	var only_method := OS.get_environment("TEST_METHOD")  # e.g. TEST_METHOD=waterfalls runs matching tests only
 	for path: String in SUITES:
 		if only != "" and not path.contains(only):
 			continue
@@ -54,7 +55,7 @@ func _ready() -> void:
 		suite.tree = get_tree()
 		for m: Dictionary in suite.get_method_list():
 			var mname: String = m.name
-			if not mname.begins_with("test_"):
+			if not mname.begins_with("test_") or (only_method != "" and not mname.contains(only_method)):
 				continue
 			total += 1
 			suite.failures.clear()

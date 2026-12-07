@@ -377,6 +377,10 @@ func _line_of_sight(target_pos: Vector3) -> bool:
 	if world == null:
 		return true
 	var from := global_position + Vector3.UP * float(def.get("height", 1.0))
+	if world.cave_system:
+		var cave_los := world.cave_system.line_of_sight(from, target_pos)
+		if cave_los >= 0:
+			return cave_los == 1
 	for i in 4:
 		var p := from.lerp(target_pos, float(i + 1) / 5.0)
 		if world.height_at(p.x, p.z) > p.y + 0.4:
@@ -917,9 +921,17 @@ func _set_state(s: State) -> void:
 				_goal = lead.global_position + Vector3(cos(a), 0, sin(a)) * rng.randf_range(3.0, 8.0)
 			else:
 				var radius := 60.0 if is_predator() else 22.0
-				for attempt in 5:   # not back to where it met danger
+				var denned := has_meta("cave_den") and world and world.cave_system
+				if denned:
+					radius = 6.0  # a bear at home in its den keeps to it
+				for attempt in 8:   # not back to where it met danger
 					var a := rng.randf() * TAU
 					_goal = home + Vector3(cos(a), 0, sin(a)) * rng.randf_range(radius * 0.3, radius)
+					if denned:
+						_goal.y = home.y
+						if world.cave_system.cave_at(_goal + Vector3.UP * 0.5) == null:
+							_goal = home
+							continue
 					if not mind.near_danger(_goal, _uptime):
 						break
 		State.DRINK:

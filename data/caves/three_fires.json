@@ -1,0 +1,1470 @@
+{
+ "_doc": "Authored skeleton of the Cave of Three Fires (tools/gen_cave.py bakes it into assets/caves/three_fires/). Coordinates are world metres. Tunnel points: [x, floor_y, z, half_width, height]. Rooms: centre [x, floor_y, z], size [half_x, height, half_z], yaw in degrees. Families: 0 limestone, 1 dark wet rock, 2 sedimentary. Floors: 0 mud, 1 gravel, 2 sand/silt. The procedural detail (warp, strata, noise, formations) comes from the seed.",
+ "id": "three_fires",
+ "seed": 73110,
+ "voxel": 0.5,
+ "chunk": 32,
+ "elements": [
+  {
+   "id": "mouth_a",
+   "kind": "tunnel",
+   "zone": "entrance",
+   "family": 0,
+   "floor": 1,
+   "wet": 0.1,
+   "calcite": 0.0,
+   "drip": 0.0,
+   "roots": 1.0,
+   "points": [
+    [
+     -3657,
+     49.6,
+     -611.5,
+     3.4,
+     4.8
+    ],
+    [
+     -3666,
+     50.6,
+     -611,
+     3.2,
+     4.6
+    ],
+    [
+     -3676,
+     51.0,
+     -610,
+     3.0,
+     4.2
+    ],
+    [
+     -3688,
+     50.5,
+     -608.5,
+     2.9,
+     3.9
+    ]
+   ]
+  },
+  {
+   "id": "twilight",
+   "kind": "tunnel",
+   "zone": "twilight",
+   "family": 0,
+   "floor": 1,
+   "wet": 0.25,
+   "calcite": 0.15,
+   "drip": 0.3,
+   "points": [
+    [
+     -3688,
+     50.5,
+     -608.5,
+     2.9,
+     3.9
+    ],
+    [
+     -3699,
+     49.6,
+     -606,
+     2.6,
+     3.6
+    ],
+    [
+     -3710,
+     48.4,
+     -603.5,
+     2.8,
+     3.8
+    ],
+    [
+     -3718,
+     47.6,
+     -602.5,
+     3.2,
+     4.2
+    ]
+   ]
+  },
+  {
+   "id": "junction",
+   "kind": "room",
+   "zone": "junction",
+   "family": 0,
+   "floor": 1,
+   "wet": 0.3,
+   "calcite": 0.35,
+   "drip": 0.8,
+   "center": [
+    -3724,
+    47.0,
+    -601
+   ],
+   "size": [
+    8.5,
+    6.2,
+    7.5
+   ],
+   "yaw": 15
+  },
+  {
+   "id": "den_way",
+   "kind": "tunnel",
+   "zone": "den",
+   "family": 1,
+   "floor": 0,
+   "wet": 0.35,
+   "calcite": 0.0,
+   "drip": 0.1,
+   "points": [
+    [
+     -3724,
+     47.0,
+     -595,
+     1.9,
+     2.9
+    ],
+    [
+     -3727,
+     46.8,
+     -586,
+     1.5,
+     2.6
+    ],
+    [
+     -3731,
+     46.4,
+     -577,
+     1.4,
+     2.5
+    ],
+    [
+     -3735,
+     46.0,
+     -569,
+     1.6,
+     2.7
+    ]
+   ]
+  },
+  {
+   "id": "den",
+   "kind": "room",
+   "zone": "den",
+   "family": 1,
+   "floor": 0,
+   "wet": 0.25,
+   "calcite": 0.0,
+   "drip": 0.2,
+   "center": [
+    -3738,
+    45.8,
+    -563
+   ],
+   "size": [
+    6.0,
+    3.6,
+    5.0
+   ],
+   "yaw": -20
+  },
+  {
+   "id": "crawl",
+   "kind": "tunnel",
+   "zone": "crawl",
+   "family": 0,
+   "floor": 2,
+   "wet": 0.2,
+   "calcite": 0.1,
+   "drip": 0.0,
+   "points": [
+    [
+     -3726,
+     46.8,
+     -607,
+     1.6,
+     2.8
+    ],
+    [
+     -3730,
+     46.6,
+     -615,
+     1.3,
+     1.45
+    ],
+    [
+     -3734,
+     46.3,
+     -622,
+     1.2,
+     1.32
+    ],
+    [
+     -3739,
+     46.0,
+     -630,
+     1.3,
+     1.45
+    ],
+    [
+     -3744,
+     45.8,
+     -636,
+     1.7,
+     2.6
+    ]
+   ]
+  },
+  {
+   "id": "sanctuary",
+   "kind": "room",
+   "zone": "sanctuary",
+   "family": 0,
+   "floor": 2,
+   "wet": 0.05,
+   "calcite": 0.25,
+   "drip": 0.25,
+   "pale": 1.0,
+   "center": [
+    -3752,
+    45.5,
+    -645
+   ],
+   "size": [
+    8.0,
+    4.6,
+    6.8
+   ],
+   "yaw": 30
+  },
+  {
+   "id": "burial",
+   "kind": "room",
+   "zone": "sanctuary",
+   "family": 0,
+   "floor": 2,
+   "wet": 0.05,
+   "calcite": 0.4,
+   "drip": 0.1,
+   "pale": 1.0,
+   "center": [
+    -3762,
+    45.9,
+    -653
+   ],
+   "size": [
+    2.6,
+    2.0,
+    2.0
+   ],
+   "yaw": 30
+  },
+  {
+   "id": "ochre_pocket",
+   "kind": "room",
+   "zone": "sanctuary",
+   "family": 2,
+   "floor": 0,
+   "wet": 0.3,
+   "calcite": 0.0,
+   "drip": 0.0,
+   "center": [
+    -3747,
+    45.7,
+    -655
+   ],
+   "size": [
+    2.4,
+    2.2,
+    2.0
+   ],
+   "yaw": -40
+  },
+  {
+   "id": "descent",
+   "kind": "tunnel",
+   "zone": "descent",
+   "family": 0,
+   "floor": 0,
+   "wet": 0.45,
+   "calcite": 0.45,
+   "drip": 0.9,
+   "points": [
+    [
+     -3729,
+     46.8,
+     -599,
+     3.0,
+     4.5
+    ],
+    [
+     -3737,
+     45.9,
+     -597.5,
+     2.7,
+     4.2
+    ],
+    [
+     -3744,
+     45.5,
+     -596.5,
+     2.5,
+     4.4
+    ]
+   ]
+  },
+  {
+   "id": "ledge",
+   "kind": "tunnel",
+   "zone": "descent",
+   "family": 0,
+   "floor": 0,
+   "wet": 0.5,
+   "calcite": 0.5,
+   "drip": 0.9,
+   "step": true,
+   "points": [
+    [
+     -3744,
+     45.5,
+     -596.5,
+     2.5,
+     4.4
+    ],
+    [
+     -3747.5,
+     43.0,
+     -595.5,
+     2.6,
+     6.8
+    ],
+    [
+     -3753,
+     42.6,
+     -594,
+     2.8,
+     5.0
+    ]
+   ]
+  },
+  {
+   "id": "lower_way",
+   "kind": "tunnel",
+   "zone": "descent",
+   "family": 0,
+   "floor": 0,
+   "wet": 0.6,
+   "calcite": 0.4,
+   "drip": 0.7,
+   "points": [
+    [
+     -3753,
+     42.6,
+     -594,
+     2.8,
+     5.0
+    ],
+    [
+     -3760,
+     40.6,
+     -590,
+     3.0,
+     4.6
+    ],
+    [
+     -3766,
+     38.6,
+     -586,
+     3.4,
+     4.8
+    ],
+    [
+     -3771,
+     36.6,
+     -582.5,
+     4.2,
+     5.2
+    ]
+   ]
+  },
+  {
+   "id": "flooded",
+   "kind": "tunnel",
+   "zone": "flooded",
+   "family": 1,
+   "floor": 2,
+   "wet": 1.0,
+   "calcite": 0.1,
+   "drip": 0.4,
+   "points": [
+    [
+     -3771,
+     36.6,
+     -582.5,
+     4.2,
+     5.2
+    ],
+    [
+     -3776,
+     33.0,
+     -579.5,
+     3.8,
+     5.6
+    ],
+    [
+     -3781,
+     32.6,
+     -577,
+     3.0,
+     3.75
+    ],
+    [
+     -3785,
+     32.6,
+     -575,
+     3.0,
+     3.65
+    ],
+    [
+     -3790,
+     32.6,
+     -573,
+     4.0,
+     5.0
+    ]
+   ]
+  },
+  {
+   "id": "cavern",
+   "kind": "room",
+   "zone": "cavern",
+   "family": 0,
+   "floor": 1,
+   "wet": 0.55,
+   "calcite": 0.6,
+   "drip": 1.0,
+   "monumental": true,
+   "center": [
+    -3810,
+    33.0,
+    -568
+   ],
+   "size": [
+    23.0,
+    22.0,
+    19.0
+   ],
+   "yaw": 10,
+   "floor_tilt": [
+    0.08,
+    0.17
+   ],
+   "floor_noise": 1.4
+  },
+  {
+   "id": "cavern_north",
+   "kind": "room",
+   "zone": "cavern",
+   "family": 0,
+   "floor": 1,
+   "wet": 0.4,
+   "calcite": 0.7,
+   "drip": 1.0,
+   "center": [
+    -3803,
+    36.5,
+    -552
+   ],
+   "size": [
+    14.0,
+    13.0,
+    8.5
+   ],
+   "yaw": 25
+  },
+  {
+   "id": "fall_way",
+   "kind": "tunnel",
+   "zone": "falls",
+   "family": 1,
+   "floor": 1,
+   "wet": 1.0,
+   "calcite": 0.2,
+   "drip": 0.5,
+   "points": [
+    [
+     -3829,
+     47.0,
+     -566,
+     2.0,
+     3.2
+    ],
+    [
+     -3838,
+     47.4,
+     -565,
+     2.2,
+     3.0
+    ],
+    [
+     -3847,
+     47.9,
+     -563,
+     1.9,
+     2.8
+    ],
+    [
+     -3853,
+     48.2,
+     -561,
+     1.6,
+     2.4
+    ]
+   ]
+  },
+  {
+   "id": "chimney",
+   "kind": "shaft",
+   "zone": "cavern",
+   "family": 0,
+   "floor": 1,
+   "wet": 0.6,
+   "calcite": 0.2,
+   "drip": 0.0,
+   "points": [
+    [
+     -3806,
+     50.0,
+     -571,
+     4.2
+    ],
+    [
+     -3803.5,
+     62.0,
+     -573,
+     3.3
+    ],
+    [
+     -3801,
+     74.0,
+     -574.5,
+     2.7
+    ],
+    [
+     -3799.5,
+     84.0,
+     -575.5,
+     2.6
+    ],
+    [
+     -3799,
+     92.0,
+     -576,
+     3.0
+    ]
+   ]
+  },
+  {
+   "id": "climb",
+   "kind": "tunnel",
+   "zone": "climb",
+   "family": 2,
+   "floor": 1,
+   "wet": 0.3,
+   "calcite": 0.1,
+   "drip": 0.3,
+   "points": [
+    [
+     -3800,
+     37.0,
+     -546,
+     3.0,
+     4.5
+    ],
+    [
+     -3791,
+     38.6,
+     -535,
+     2.6,
+     4.0
+    ],
+    [
+     -3782,
+     40.6,
+     -527,
+     2.4,
+     3.8
+    ]
+   ]
+  },
+  {
+   "id": "squeeze",
+   "kind": "tunnel",
+   "zone": "squeeze",
+   "family": 2,
+   "floor": 1,
+   "wet": 0.2,
+   "calcite": 0.0,
+   "drip": 0.0,
+   "points": [
+    [
+     -3782,
+     40.6,
+     -527,
+     2.4,
+     3.8
+    ],
+    [
+     -3776,
+     42.0,
+     -522,
+     0.62,
+     2.4
+    ],
+    [
+     -3770,
+     43.4,
+     -517,
+     0.6,
+     2.3
+    ],
+    [
+     -3764,
+     44.8,
+     -512,
+     1.8,
+     3.4
+    ]
+   ]
+  },
+  {
+   "id": "upper_way",
+   "kind": "tunnel",
+   "zone": "upper",
+   "family": 2,
+   "floor": 1,
+   "wet": 0.2,
+   "calcite": 0.15,
+   "drip": 0.4,
+   "points": [
+    [
+     -3764,
+     44.8,
+     -512,
+     1.8,
+     3.4
+    ],
+    [
+     -3752,
+     48.2,
+     -502,
+     2.5,
+     3.6
+    ],
+    [
+     -3740,
+     51.8,
+     -493,
+     2.6,
+     3.7
+    ],
+    [
+     -3728,
+     55.4,
+     -486,
+     2.7,
+     3.8
+    ],
+    [
+     -3718,
+     58.2,
+     -481,
+     2.9,
+     4.0
+    ]
+   ]
+  },
+  {
+   "id": "mouth_b",
+   "kind": "tunnel",
+   "zone": "entrance",
+   "family": 2,
+   "floor": 1,
+   "wet": 0.1,
+   "calcite": 0.0,
+   "drip": 0.0,
+   "roots": 1.0,
+   "points": [
+    [
+     -3718,
+     58.2,
+     -481,
+     2.9,
+     4.0
+    ],
+    [
+     -3709,
+     59.6,
+     -477,
+     2.8,
+     4.0
+    ],
+    [
+     -3700,
+     59.4,
+     -473,
+     3.0,
+     4.4
+    ]
+   ]
+  }
+ ],
+ "solids": [
+  {
+   "id": "column_1",
+   "kind": "column",
+   "at": [
+    -3797,
+    -560
+   ],
+   "radius": 2.2,
+   "waist": 0.55,
+   "y0": 33.0,
+   "y1": 60.0
+  },
+  {
+   "id": "column_2",
+   "kind": "column",
+   "at": [
+    -3815,
+    -553
+   ],
+   "radius": 1.6,
+   "waist": 0.5,
+   "y0": 34.0,
+   "y1": 58.0
+  },
+  {
+   "id": "column_3",
+   "kind": "column",
+   "at": [
+    -3824,
+    -578
+   ],
+   "radius": 1.3,
+   "waist": 0.45,
+   "y0": 30.0,
+   "y1": 55.0
+  },
+  {
+   "id": "ledge_step_1",
+   "kind": "boulder",
+   "at": [
+    -3748.2,
+    42.9,
+    -597.6
+   ],
+   "radius": [
+    1.0,
+    0.95,
+    0.9
+   ]
+  },
+  {
+   "id": "ledge_step_2",
+   "kind": "boulder",
+   "at": [
+    -3746.6,
+    43.8,
+    -598.2
+   ],
+   "radius": [
+    0.9,
+    0.85,
+    0.8
+   ]
+  },
+  {
+   "id": "breakdown_1",
+   "kind": "boulder",
+   "at": [
+    -3792,
+    35.6,
+    -556
+   ],
+   "radius": [
+    3.2,
+    2.4,
+    2.6
+   ]
+  },
+  {
+   "id": "breakdown_2",
+   "kind": "boulder",
+   "at": [
+    -3820,
+    34.5,
+    -548
+   ],
+   "radius": [
+    2.5,
+    2.0,
+    3.4
+   ]
+  },
+  {
+   "id": "breakdown_3",
+   "kind": "boulder",
+   "at": [
+    -3786,
+    36.8,
+    -563
+   ],
+   "radius": [
+    1.8,
+    1.3,
+    1.6
+   ]
+  },
+  {
+   "id": "den_block",
+   "kind": "boulder",
+   "at": [
+    -3742,
+    46.0,
+    -558
+   ],
+   "radius": [
+    1.6,
+    1.1,
+    1.3
+   ]
+  }
+ ],
+ "outcrops": [
+  {
+   "id": "crag_a",
+   "center": [
+    -3678,
+    51.5,
+    -611
+   ],
+   "radius": [
+    8.5,
+    9.5,
+    13.5
+   ],
+   "rough": 1.4
+  },
+  {
+   "id": "crag_a2",
+   "center": [
+    -3672,
+    55.0,
+    -621
+   ],
+   "radius": [
+    5.5,
+    5.0,
+    6.0
+   ],
+   "rough": 1.2
+  },
+  {
+   "id": "crag_b",
+   "center": [
+    -3712,
+    60.0,
+    -478
+   ],
+   "radius": [
+    7.0,
+    6.5,
+    10.0
+   ],
+   "rough": 1.2
+  },
+  {
+   "id": "aven_rim",
+   "center": [
+    -3799,
+    89.5,
+    -576
+   ],
+   "radius": [
+    6.0,
+    2.6,
+    6.0
+   ],
+   "rough": 0.9
+  }
+ ],
+ "water": [
+  {
+   "id": "lake",
+   "level": 35.4,
+   "rooms": [
+    "cavern",
+    "cavern_north",
+    "flooded"
+   ],
+   "box": [
+    -3836,
+    -3770,
+    -592,
+    -540
+   ],
+   "flow": [
+    [
+     -3830,
+     -566,
+     0.6,
+     0.0,
+     0.35
+    ],
+    [
+     -3815,
+     -570,
+     0.9,
+     -0.2,
+     0.15
+    ],
+    [
+     -3790,
+     -573,
+     1.0,
+     -0.4,
+     0.25
+    ],
+    [
+     -3778,
+     -578,
+     1.0,
+     -0.6,
+     0.45
+    ]
+   ]
+  },
+  {
+   "id": "upper_stream",
+   "profile": [
+    [
+     -3855,
+     -560.5,
+     48.45
+    ],
+    [
+     -3847,
+     -563,
+     48.15
+    ],
+    [
+     -3838,
+     -565,
+     47.65
+    ],
+    [
+     -3830,
+     -566,
+     47.3
+    ]
+   ],
+   "rooms": [
+    "fall_way"
+   ],
+   "box": [
+    -3857,
+    -3829.2,
+    -570,
+    -556
+   ],
+   "flow": [
+    [
+     -3850,
+     -562,
+     1.0,
+     -0.25,
+     0.7
+    ],
+    [
+     -3833,
+     -566,
+     1.0,
+     -0.1,
+     0.9
+    ]
+   ]
+  }
+ ],
+ "falls": [
+  {
+   "id": "great_fall",
+   "lip": [
+    -3829.6,
+    47.3,
+    -566.0
+   ],
+   "dir": [
+    1.0,
+    0.0
+   ],
+   "width": 2.4,
+   "pool_level": 35.4
+  }
+ ],
+ "sumps": [
+  {
+   "id": "upstream_sump",
+   "at": [
+    -3853,
+    47.0,
+    -561
+   ]
+  },
+  {
+   "id": "downstream_sump",
+   "at": [
+    -3774,
+    33.4,
+    -581
+   ]
+  }
+ ],
+ "rooms_meta": {
+  "entrance": {
+   "temp": 2.0,
+   "reverb": [
+    0.25,
+    0.5,
+    0.12
+   ]
+  },
+  "twilight": {
+   "temp": 5.0,
+   "reverb": [
+    0.35,
+    0.45,
+    0.18
+   ]
+  },
+  "junction": {
+   "temp": 7.0,
+   "reverb": [
+    0.5,
+    0.4,
+    0.25
+   ]
+  },
+  "den": {
+   "temp": 8.0,
+   "reverb": [
+    0.3,
+    0.6,
+    0.15
+   ]
+  },
+  "crawl": {
+   "temp": 8.0,
+   "reverb": [
+    0.15,
+    0.7,
+    0.1
+   ]
+  },
+  "sanctuary": {
+   "temp": 8.5,
+   "reverb": [
+    0.45,
+    0.45,
+    0.22
+   ]
+  },
+  "descent": {
+   "temp": 7.5,
+   "reverb": [
+    0.45,
+    0.35,
+    0.25
+   ]
+  },
+  "flooded": {
+   "temp": 6.5,
+   "reverb": [
+    0.55,
+    0.25,
+    0.32
+   ]
+  },
+  "cavern": {
+   "temp": 7.0,
+   "reverb": [
+    0.95,
+    0.2,
+    0.45
+   ]
+  },
+  "falls": {
+   "temp": 6.5,
+   "reverb": [
+    0.5,
+    0.3,
+    0.3
+   ]
+  },
+  "climb": {
+   "temp": 7.5,
+   "reverb": [
+    0.4,
+    0.45,
+    0.2
+   ]
+  },
+  "squeeze": {
+   "temp": 8.0,
+   "reverb": [
+    0.15,
+    0.7,
+    0.1
+   ]
+  },
+  "upper": {
+   "temp": 7.0,
+   "reverb": [
+    0.35,
+    0.45,
+    0.18
+   ]
+  }
+ },
+ "route": [
+  "mouth_a",
+  "twilight",
+  "junction",
+  "descent",
+  "ledge",
+  "lower_way",
+  "flooded",
+  "cavern",
+  "cavern_north",
+  "climb",
+  "squeeze",
+  "upper_way",
+  "mouth_b"
+ ],
+ "side_routes": [
+  [
+   "junction",
+   "den_way",
+   "den"
+  ],
+  [
+   "junction",
+   "crawl",
+   "sanctuary",
+   "burial"
+  ],
+  [
+   "sanctuary",
+   "ochre_pocket"
+  ],
+  [
+   "cavern",
+   "fall_way"
+  ]
+ ],
+ "props": [
+  {
+   "type": "hearth",
+   "room": "sanctuary",
+   "at": [
+    -3751.0,
+    -644.0
+   ]
+  },
+  {
+   "type": "bedding",
+   "room": "sanctuary",
+   "at": [
+    -3756.5,
+    -640.0
+   ],
+   "yaw": 40
+  },
+  {
+   "type": "bedding",
+   "room": "sanctuary",
+   "at": [
+    -3747.0,
+    -649.5
+   ],
+   "yaw": -20
+  },
+  {
+   "type": "tools",
+   "room": "sanctuary",
+   "at": [
+    -3753.6,
+    -646.8
+   ]
+  },
+  {
+   "type": "stash",
+   "room": "sanctuary",
+   "at": [
+    -3747.8,
+    -641.8
+   ],
+   "id": "aruun_cache"
+  },
+  {
+   "type": "burial",
+   "room": "burial",
+   "at": [
+    -3762.3,
+    -653.2
+   ],
+   "yaw": 30
+  },
+  {
+   "type": "painting",
+   "room": "sanctuary",
+   "image": "signal",
+   "from": [
+    -3752,
+    47.0,
+    -645
+   ],
+   "angle": 200,
+   "size": 2.6
+  },
+  {
+   "type": "painting",
+   "room": "sanctuary",
+   "image": "flight",
+   "from": [
+    -3752,
+    47.0,
+    -645
+   ],
+   "angle": 245,
+   "size": 2.8
+  },
+  {
+   "type": "painting",
+   "room": "sanctuary",
+   "image": "herd",
+   "from": [
+    -3752,
+    47.2,
+    -645
+   ],
+   "angle": 110,
+   "size": 3.0
+  },
+  {
+   "type": "painting",
+   "room": "sanctuary",
+   "image": "hands",
+   "from": [
+    -3752,
+    46.6,
+    -645
+   ],
+   "angle": 155,
+   "size": 1.8
+  },
+  {
+   "type": "painting",
+   "room": "junction",
+   "image": "dots",
+   "from": [
+    -3724,
+    47.6,
+    -601
+   ],
+   "angle": 238,
+   "size": 1.1
+  },
+  {
+   "type": "painting",
+   "room": "upper_way",
+   "image": "arrow",
+   "from": [
+    -3752,
+    49.8,
+    -502
+   ],
+   "angle": -60,
+   "size": 0.9
+  },
+  {
+   "type": "painting",
+   "room": "den",
+   "image": "claws",
+   "from": [
+    -3738,
+    46.8,
+    -563
+   ],
+   "angle": 150,
+   "size": 1.2
+  },
+  {
+   "type": "bones",
+   "room": "den",
+   "at": [
+    -3738.0,
+    -563.0
+   ],
+   "radius": 3.8,
+   "count": 18
+  },
+  {
+   "type": "skull",
+   "room": "den",
+   "at": [
+    -3741.0,
+    -561.2
+   ],
+   "species": "bear"
+  },
+  {
+   "type": "tusk",
+   "room": "den",
+   "at": [
+    -3734.6,
+    -566.0
+   ],
+   "yaw": 70
+  },
+  {
+   "type": "bones",
+   "room": "cavern_north",
+   "at": [
+    -3796.0,
+    -549.0
+   ],
+   "radius": 1.6,
+   "count": 6
+  },
+  {
+   "type": "resource",
+   "kind": "flint",
+   "room": "descent",
+   "at": [
+    -3739.0,
+    -599.6
+   ]
+  },
+  {
+   "type": "resource",
+   "kind": "flint",
+   "room": "lower_way",
+   "at": [
+    -3760.8,
+    -591.2
+   ]
+  },
+  {
+   "type": "resource",
+   "kind": "ochre",
+   "room": "ochre_pocket",
+   "at": [
+    -3747.6,
+    -655.6
+   ]
+  },
+  {
+   "type": "resource",
+   "kind": "ochre",
+   "room": "ochre_pocket",
+   "at": [
+    -3745.8,
+    -654.2
+   ]
+  },
+  {
+   "type": "resource",
+   "kind": "calcite",
+   "room": "cavern_north",
+   "at": [
+    -3809.0,
+    -547.5
+   ]
+  },
+  {
+   "type": "resource",
+   "kind": "calcite",
+   "room": "cavern_north",
+   "at": [
+    -3798.5,
+    -552.5
+   ]
+  },
+  {
+   "type": "resource",
+   "kind": "calcite",
+   "room": "junction",
+   "at": [
+    -3729.5,
+    -596.0
+   ]
+  },
+  {
+   "type": "torch_stub",
+   "room": "upper_way",
+   "at": [
+    -3741.0,
+    -493.6
+   ]
+  },
+  {
+   "type": "torch_stub",
+   "room": "climb",
+   "at": [
+    -3790.0,
+    -534.5
+   ]
+  },
+  {
+   "type": "rope",
+   "room": "ledge",
+   "at": [
+    -3746.3,
+    -594.6
+   ],
+   "top": [
+    -3742.3,
+    -595.6
+   ],
+   "bottom": [
+    -3746.2,
+    -595.4
+   ],
+   "top_y": 45.3,
+   "bottom_y": 43.1
+  }
+ ],
+ "lights": [
+  {
+   "type": "skylight",
+   "shaft": "chimney"
+  },
+  {
+   "type": "mouth",
+   "room": "mouth_a",
+   "at": [
+    -3676,
+    -610.5
+   ]
+  },
+  {
+   "type": "mouth",
+   "room": "mouth_b",
+   "at": [
+    -3709,
+    -477
+   ]
+  }
+ ]
+}

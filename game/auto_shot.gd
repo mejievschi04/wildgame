@@ -279,6 +279,21 @@ func _ready() -> void:
 		if _env("alt") != "":  # SHOT_ALT=m: hover that high above the ground (player physics frozen) for relief views
 			p.global_position.y += float(_env("alt"))
 			p.set_physics_process(false)
+	if _env("cave") != "":  # SHOT_CAVE=x,y,z[,yaw_deg[,pitch]]: stand inside a cave (all of it loaded first)
+		var a := _env("cave").split(",")
+		var cs := session.world.cave_system
+		if cs:
+			for c in cs.caves:
+				c.load_now()
+		p.global_position = Vector3(float(a[0]), float(a[1]), float(a[2]))
+		p.velocity = Vector3.ZERO
+		p.rotation.y = deg_to_rad(float(a[3])) if a.size() > 3 else 0.0
+		p.head.rotation.x = deg_to_rad(float(a[4])) if a.size() > 4 else -0.05
+		if _env("torch") != "":
+			p.give_item(&"torch", 1)
+			p.equip_id(&"torch")
+		if _env("freeze") != "":
+			p.set_physics_process(false)
 	if scenario == "blood":
 		session.world.wildlife.enabled = false
 		p.set_physics_process(false)

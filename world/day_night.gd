@@ -27,6 +27,11 @@ var moon: DirectionalLight3D
 var environment: Environment
 var sky_material: ShaderMaterial
 var cloud_cover := 0.1  # set by Weather
+## CaveSystem: how deep under the hill the camera is (0 under the sky … 1 deep in, smoothed), the eye's adaptation
+## to the dark (exposure multiplier), and whether the room it is in has any opening to the sky in sight.
+var underground := 0.0
+var cave_exposure := 1.0
+var cave_sees_sky := true
 var _cloud_offset := Vector2.ZERO
 var _moon_disc: MeshInstance3D
 var _moon_mat: ShaderMaterial
@@ -544,7 +549,31 @@ func update_visuals(step := 1.0) -> void:
 	var morning := clampf(1.0 - absf(time_hours - 6.5) / 3.0, 0.0, 1.0)
 	var evening := clampf(1.0 - absf(time_hours - 20.0) / 2.5, 0.0, 1.0)
 	environment.fog_height_density = 0.06 * maxf(morning, evening * 0.6) + fog_extra * 3.0 + _b_mist * _b_k
+	_apply_underground()
 
+
+## Under the hill: the sky's light does not reach (ambient and reflections go), the sun only where an opening is in
+## sight (the rock shader masks it per surface), the fog is still air lit by nothing, and the eyes open up.
+func _apply_underground() -> void:
+	var ug := underground
+	if ug <= 0.001 and cave_exposure <= 1.001:
+		environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+		if _camera_attributes:
+			_camera_attributes.exposure_multiplier = 1.0
+		return
+	environment.ambient_light_energy *= lerpf(1.0, 0.025, ug)
+	environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED if ug > 0.6 else Environment.REFLECTION_SOURCE_SKY
+	environment.fog_density *= lerpf(1.0, 0.25, ug)
+	environment.fog_height_density *= 1.0 - ug
+	environment.fog_light_color = environment.fog_light_color.lerp(Color(0.02, 0.02, 0.02), ug)
+	environment.fog_sun_scatter *= 1.0 - ug
+	if ug > 0.3:
+		environment.volumetric_fog_enabled = false
+	if not cave_sees_sky:
+		sun.visible = false
+		moon.visible = false
+	if _camera_attributes:
+		_camera_attributes.exposure_multiplier = cave_exposure
 
 # ---------------------------------------------------------------- night sky
 

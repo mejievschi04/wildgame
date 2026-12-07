@@ -213,6 +213,8 @@ func _process_work(delta: float) -> void:
 			_absorb_bare(floors, n.global_position, half.length() + 0.6)
 	for n: Node3D in get_tree().get_nodes_in_group("campfire"):
 		rest.append([n.global_position, 1.4])
+	for n: Node3D in get_tree().get_nodes_in_group("grass_bare"):  # cave openings
+		_absorb_bare(floors, n.global_position, float(n.get_meta("bare_radius", 2.0)))
 	for n: BuildingPiece in get_tree().get_nodes_in_group("building"):
 		if not n.built:
 			continue
