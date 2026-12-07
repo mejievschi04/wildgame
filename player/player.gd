@@ -401,6 +401,8 @@ func _physics_work(delta: float) -> void:
 	var was_on_floor := is_on_floor()
 	floor_max_angle = deg_to_rad(64.0 if _above_stairs() else 50.0)
 	_tick_cave(delta)
+	if active and ladder_path.is_empty() and not dead and not is_sleeping:
+		_try_mantle(move)
 	_tick_ladder(delta, move, active)
 	if dead or is_sleeping:
 		ladder_path.clear()
@@ -485,8 +487,9 @@ func _tick_ladder(delta: float, move: Vector2, active: bool) -> void:
 	velocity = Vector3(_knock_v.x, climb, _knock_v.z)
 	_fall_speed = 0.0
 	if ladder is CaveRope and up and global_position.y > (ladder as CaveRope).top_y - 0.55:
-		# over the lip: knees on the rock, then up onto the floor above
-		global_position = (ladder as CaveRope).exit_point + Vector3.UP * 0.05
+		# over the lip: knees on the rock, then up onto the floor above (moved there, not popped)
+		var exit_at := (ladder as CaveRope).exit_point + Vector3.UP * 0.05
+		ladder_path = [Vector3(global_position.x, exit_at.y, global_position.z), exit_at]
 		velocity = Vector3.ZERO
 		_ladder_cool = 0.4
 		_clear_ladder_exempt()
@@ -501,6 +504,98 @@ func _tick_ladder(delta: float, move: Vector2, active: bool) -> void:
 		velocity = Vector3(_knock_v.x, 0.0, _knock_v.z)
 		_ladder_cool = 0.25
 		_clear_ladder_exempt()
+
+
+## Pulling up onto a ledge: holding jump and forward against rock (or a wall, a deck) whose top is within reach, the
+## body rises straight up beside the face and then over the lip (moved along ladder_path, with no collision, so
+## every point on the way is checked free first: the eye never passes through the rock). Out of the water too.
+const MANTLE_MIN := 0.55
+const MANTLE_MAX := 1.95
+const MANTLE_COST := 14.0
+var _mantle_cool := 0.0
+
+
+func _try_mantle(move: Vector2) -> void:
+	_mantle_cool = maxf(_mantle_cool - get_physics_process_delta_time(), 0.0)
+	if _mantle_cool > 0.0 or move.y > -0.3 or not Input.is_action_pressed("jump") or is_carrying_body():
+		return
+	if is_on_floor() and not Input.is_action_just_pressed("jump") and not is_on_wall():
+		return
+	var ledge := find_ledge()
+	if ledge.is_empty() or not stats.use_stamina(MANTLE_COST):
+		_mantle_cool = 0.25
+		return
+	start_mantle(ledge)
+
+
+## Goes up a ledge found by find_ledge().
+func start_mantle(ledge: Dictionary) -> void:
+	var rise: Vector3 = ledge.rise
+	var top: Vector3 = ledge.top
+	if bool(ledge.low):
+		_crouching = true
+		_set_low(true)
+	ladder_path = [rise, top]
+	velocity = Vector3.ZERO
+	_fall_speed = 0.0
+	_mantle_cool = 0.6
+	_noise_burst = maxf(_noise_burst, 0.3)
+	_view.add_land(4.0, 1.0)  # the arms take the weight: a small dip of the view
+	Sfx.play(&"stone_knock", top, -14.0, 0.2, 0.7)
+
+
+## The ledge in front of the body: {rise, top, low} (where the body goes straight up to, where it ends on top, and
+## whether it must stay crouched there), or {} when there is none within reach.
+func find_ledge() -> Dictionary:
+	var space := get_world_3d().direct_space_state
+	var fwd := -global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var feet := global_position
+	var ex: Array[RID] = [get_rid()]
+	# a face in front, at the chest
+	var q := PhysicsRayQueryParameters3D.create(feet + Vector3.UP * 0.9, feet + Vector3.UP * 0.9 + fwd * 0.85, 1)
+	q.exclude = ex
+	var face := space.intersect_ray(q)
+	if face.is_empty() or absf((face.normal as Vector3).y) > 0.5:
+		return {}
+	# its top, a little beyond the face
+	var over := (face.position as Vector3) + fwd * 0.4
+	q = PhysicsRayQueryParameters3D.create(Vector3(over.x, feet.y + MANTLE_MAX + 0.4, over.z), Vector3(over.x, feet.y + MANTLE_MIN - 0.05, over.z), 1)
+	q.exclude = ex
+	var lip := space.intersect_ray(q)
+	if lip.is_empty() or (lip.normal as Vector3).y < 0.75:
+		return {}
+	var h: float = (lip.position as Vector3).y - feet.y
+	if h < MANTLE_MIN or h > MANTLE_MAX:
+		return {}
+	var top := (lip.position as Vector3) + Vector3.UP * 0.04
+	var rise := Vector3(feet.x, top.y, feet.z)
+	# the whole way must be free for a crouched body (no pass through rock); standing on top if there is room
+	var low_free := _capsule_free(rise, 1.15, ex) and _capsule_free(top, 1.15, ex) and _capsule_free(rise.lerp(top, 0.5), 1.15, ex)
+	if not low_free:
+		return {}
+	# the rise itself, beside the face: from the feet up to the lip
+	if not _capsule_free(Vector3(feet.x, (feet.y + top.y) * 0.5, feet.z), 1.15, ex):
+		return {}
+	return {"rise": rise, "top": top, "low": not _capsule_free(top, 1.78, ex)}
+
+
+func _capsule_free(feet: Vector3, height: float, ex: Array[RID]) -> bool:
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.3
+	cap.height = height
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = cap
+	q.transform = Transform3D(Basis(), feet + Vector3.UP * (height * 0.5 + 0.03))
+	q.collision_mask = 1
+	var all := ex.duplicate()
+	if _terrain_ghost and world:
+		var tb := world.get_node_or_null("TerrainBody") as CollisionObject3D
+		if tb:
+			all.append(tb.get_rid())
+	q.exclude = all
+	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 
 func _ladder_at(pos: Vector3) -> Node3D:
@@ -1084,6 +1179,11 @@ func _footstep(sprinting: bool) -> void:
 				break
 		if on_wood:
 			surface = &"step_wood"
+		elif _terrain_ghost and world.cave_system and world.cave_system.cave_at(global_position + Vector3.UP * 0.3):
+			var cave := world.cave_system.cave_at(global_position + Vector3.UP * 0.3)
+			var cave_step := cave.step_sound(global_position + Vector3.UP * 0.3, get_floor_normal())
+			if Sfx.stream(cave_step):  # (synthesised once the cave has loaded)
+				surface = cave_step
 		elif ForestWorld.tundra_at(global_position.x, global_position.z) > 0.55:
 			surface = &"step_snow"
 	var vol := -8.0 if sprinting else (-16.0 if _crouching else -12.0)
@@ -1667,7 +1767,9 @@ func use_slot(i: int) -> void:
 			inventory.unequip()
 		return
 	var data := s.get_data()
-	if data.is_consumable():
+	if data.id == &"ochre" and world and world.cave_system:
+		_mark_wall(i)
+	elif data.is_consumable():
 		consume_slot(i)
 	elif data.is_wearable():
 		if inventory.wear_slot(i):
@@ -1679,6 +1781,28 @@ func use_slot(i: int) -> void:
 		placement.begin(i, data)
 	else:
 		Events.toast(Loc.t("MSG_CANNOT_USE"), &"info")
+
+
+## Ochre from the hotbar: a mark of dots and a point on the cave rock in front, the arrow the way one looks along
+## the wall (straight at it: up). One lump of ochre makes CaveSystem.MARKS_PER_OCHRE marks.
+func _mark_wall(i: int) -> void:
+	var cs := world.cave_system
+	var from := camera.global_position
+	var q := PhysicsRayQueryParameters3D.create(from, from - camera.global_transform.basis.z * 2.6, 1)
+	q.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	var rock: bool = not hit.is_empty() and hit.collider is Node and (hit.collider as Node).is_in_group(UndergroundCave.CAVE_GROUP)
+	if not rock:
+		Events.toast(Loc.t("MSG_MARK_NEED_ROCK"), &"info")
+		return
+	if cs.mark_charges <= 0:
+		if inventory.take_from_slot(i, 1) == null:
+			return
+		cs.mark_charges = CaveSystem.MARKS_PER_OCHRE
+	if cs.mark(hit.position, hit.normal, -camera.global_transform.basis.z):
+		cs.mark_charges -= 1
+		Sfx.play(&"rustle", hit.position, -12.0, 0.15, 1.4)
+		Events.toast(Loc.t("MSG_MARKED", {"n": cs.mark_charges}), &"info")
 
 
 func consume_slot(i: int) -> void:
@@ -1893,6 +2017,38 @@ func _tick_cave(_delta: float) -> void:
 			_set_low(false)
 	if _low and not _crouching and not _room_to_stand():
 		_crouching = true  # no room overhead: stay down (the eye follows _crouching)
+	_tick_slip(_delta, cs)
+
+
+## Wet rock on a slope gives under the feet: the body drifts downhill, more at a run, less crouched. The first time
+## in a while a warning says so before it matters (no fall comes without one).
+var _slip := 0.0
+var _slip_warned_at := -1000.0
+
+
+func _tick_slip(delta: float, cs: CaveSystem) -> void:
+	_slip = 0.0
+	if cs == null or not _terrain_ghost or not is_on_floor() or swimming:
+		return
+	var n := get_floor_normal()
+	var steep := 1.0 - n.y
+	if steep < 0.06:
+		return
+	var wet := cs.wet_at(global_position + Vector3.UP * 0.3)
+	_slip = clampf((steep - 0.06) * 5.0, 0.0, 1.0) * clampf((wet - 0.25) / 0.6, 0.0, 1.0)
+	if _slip < 0.05:
+		return
+	var downhill := Vector3(n.x, 0.0, n.z)
+	if downhill.length() < 0.01:
+		return
+	var gait := 1.8 if _sprinting else (0.45 if _crouching else 1.0)
+	var push := downhill.normalized() * _slip * gait * 2.6
+	velocity.x += push.x * delta * 6.0
+	velocity.z += push.z * delta * 6.0
+	var now := Time.get_ticks_msec() / 1000.0
+	if _slip > 0.3 and now - _slip_warned_at > 90.0:
+		_slip_warned_at = now
+		Events.toast(Loc.t("CAVE_SLIPPERY"), &"warn")
 
 
 func _set_low(low: bool) -> void:

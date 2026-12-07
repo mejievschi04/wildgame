@@ -223,6 +223,15 @@ func stream(name: StringName) -> AudioStream:
 	return streams.get(name)
 
 
+## Adds a sound made at run time (the caves synthesise theirs) with its variants; a recording already loaded under
+## that name wins.
+func add_variants(name: StringName, list: Array) -> void:
+	if list.is_empty() or (streams.has(name) and _variants.has(name)):
+		return
+	streams[name] = list[0]
+	_variants[name] = list
+
+
 ## Plays a one-shot. pos = null → 2D (UI / first-person); otherwise positional.
 func play(name: StringName, pos: Variant = null, volume_db: float = 0.0, pitch_var: float = 0.08, pitch: float = 1.0) -> void:
 	var s: AudioStream = streams.get(name)

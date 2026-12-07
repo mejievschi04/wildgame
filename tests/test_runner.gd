@@ -30,6 +30,7 @@ const SUITES := [
 	"res://tests/test_farming.gd",
 	"res://tests/test_fish_strikes.gd",
 	"res://tests/test_survival_loop.gd",
+	"res://tests/test_underground.gd",
 ]
 
 

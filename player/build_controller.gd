@@ -138,7 +138,39 @@ func evaluate(aim: Vector3, normal: Vector3, collider: Object, yaw: float) -> Di
 	if res.valid and _overlaps_player(res.xform):
 		res.valid = false
 		res.reason = Loc.t("BUILD_INVALID_TOO_CLOSE")
+	if res.valid:
+		var why := _cave_problem(res.xform, mode)
+		if why != "":
+			res.valid = false
+			res.reason = Loc.t(why)
 	return res
+
+
+## In a cave the rock is the room: a piece keeps clear of the walls and the ceiling, out of the cave's water, and
+## a piece set on the cave floor needs that floor level under all of it (CaveSystem.build_problem).
+func _cave_problem(xf: Transform3D, mode: String) -> String:
+	var cs := world().cave_system
+	if cs == null:
+		return ""
+	var size := _footprint()
+	var grounded := mode in ["ground", "ground_or_floor"]
+	if piece_id == &"foundation":
+		size = Vector3(2.0, BuildingPiece.FOUNDATION_H + BuildingPiece.WALL_H, 2.0)  # walls will stand on it
+	elif mode in ["edge", "corner", "doorway", "face"]:
+		size = Vector3(2.0 if piece_id != &"pillar" else 0.3, BuildingPiece.WALL_H, 0.3)
+	elif mode in ["top", "gable"]:
+		size = Vector3(2.0, 0.6, 2.0)
+	return cs.build_problem(xf, size, grounded)
+
+
+## Ground height under (x, z): the cave's floor when (x, near_y, z) is in a cave, the heightmap otherwise.
+func _ground_y(x: float, z: float, near_y: float) -> float:
+	var w := world()
+	if w.cave_system:
+		var f := w.cave_system.floor_at(Vector3(x, near_y + 0.5, z))
+		if not is_nan(f):
+			return f
+	return w.height_at(x, z)
 
 
 func _eval_foundation(aim: Vector3, yaw: float) -> Dictionary:
@@ -163,7 +195,7 @@ func _eval_foundation(aim: Vector3, yaw: float) -> Dictionary:
 		var basis := Basis(Vector3.UP, yaw)
 		var top := -INF
 		for c: Vector3 in _corners(basis, aim):
-			top = maxf(top, w.height_at(c.x, c.z))
+			top = maxf(top, _ground_y(c.x, c.z, aim.y))
 		xf = Transform3D(basis, Vector3(aim.x, top - 0.1, aim.z))
 	for f in w.pieces_near(xf.origin, 1.0):
 		if f.piece_id == &"foundation" and f.global_position.distance_to(xf.origin) < 0.6:
@@ -172,7 +204,7 @@ func _eval_foundation(aim: Vector3, yaw: float) -> Dictionary:
 	if w.height_at(xf.origin.x, xf.origin.z) < ForestWorld.WATER_LEVEL + 0.1:
 		return _result(xf, false, Loc.t("BUILD_INVALID_WATER"))
 	for c: Vector3 in _corners(xf.basis, xf.origin) + [xf.origin]:
-		var h := w.height_at(c.x, c.z)
+		var h := _ground_y(c.x, c.z, y)
 		if h > y + 0.25 or h < y - 1.9:
 			return _result(xf, false, Loc.t("BUILD_INVALID_GROUND"))
 	if _blocked(xf, Vector3(1.9, 0.3, 1.9), [], true):

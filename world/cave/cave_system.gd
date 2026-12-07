@@ -26,6 +26,13 @@ var _target_ug := 0.0
 var _cam_cave: UndergroundCave
 var _player_cave: UndergroundCave
 var _discovered: Dictionary = {}  # cave id -> true
+## The player's own marks in ochre on the rock (way-finding): [pos, normal, dir] each, kept in the save.
+var marks: Array = []
+## Marks left in the lump of ochre in use (one lump draws MARKS_PER_OCHRE).
+var mark_charges := 0
+const MARKS_PER_OCHRE := 4
+const MARK_TEXTURE := "res://assets/textures/cave/paintings/T_Painting_dots.png"
+var _marks_node: Node3D
 var _gone: Dictionary = {}        # "cave:species" -> true: a resident that was killed
 var _hole_cave: UndergroundCave
 var _hidden_far := false
@@ -213,10 +220,55 @@ func shelter_at(p: Vector3) -> float:
 	return lerpf(10.0, 2.0, clampf(cave.sky_at(p) * 2.0, 0.0, 1.0))
 
 
+## How wet the cave rock is at p (0 outside every cave).
+func wet_at(p: Vector3) -> float:
+	var cave := cave_at(p)
+	return cave.wet_at(p) if cave else 0.0
+
+
 ## Air temperature in a cave at p given the weather's outside (NAN outside every cave).
 func temperature_at(p: Vector3, outside: float) -> float:
 	var cave := cave_at(p)
 	return cave.temperature_at(p, outside) if cave else NAN
+
+
+# ---------------------------------------------------------------- building
+
+## Why a piece of footprint size (x, height, z) cannot stand at xf in a cave: a localisation key, or "" when the
+## cave has nothing against it (or xf is not in a cave). grounded: the piece rests on the cave floor itself (not on a
+## foundation), so its corners must all find that floor at its own height. A fire needs head room for its smoke.
+func build_problem(xf: Transform3D, size: Vector3, grounded: bool, fire := false) -> String:
+	var o := xf.origin
+	var cave: UndergroundCave = null
+	var pts: Array[Vector3] = [o]
+	for sx: float in [-0.5, 0.5]:
+		for sz: float in [-0.5, 0.5]:
+			pts.append(o + xf.basis * Vector3(size.x * sx * 0.95, 0.0, size.z * sz * 0.95))
+	for p in pts:
+		cave = cave_at(p + Vector3.UP * 0.3)
+		if cave:
+			break
+	if cave == null:
+		return ""
+	if cave.sky_at(o + Vector3.UP * 0.5) > 0.7 and not cave.roofed_at(o):
+		return ""  # out in a mouth under the open sky: the outside's rules
+	var need := size.y + (1.6 if fire else 0.1)
+	for p in pts:
+		var up := p + Vector3.UP * 0.3
+		if not cave.in_cave_air(up):
+			return "BUILD_INVALID_BLOCKED"  # a corner in the rock
+		var wl := cave.water_at(up)
+		var f := cave.floor_at(up)
+		if not is_nan(wl) and wl > (f if not is_nan(f) else p.y) + 0.05:
+			return "BUILD_INVALID_WATER"
+		if is_nan(f):
+			return "BUILD_INVALID_GROUND"
+		if grounded and absf(f - o.y) > 0.35:
+			return "BUILD_INVALID_GROUND"  # a ledge, a step or a hollow under one corner
+		var ceiling := f + cave.clearance_at(up)
+		if ceiling - maxf(o.y, f) < need:
+			return "BUILD_INVALID_CEILING"
+	return ""
 
 
 # ---------------------------------------------------------------- per frame
@@ -305,7 +357,13 @@ func player_cave() -> UndergroundCave:
 # ---------------------------------------------------------------- save
 
 func save_state() -> Dictionary:
-	return {"discovered": _discovered.keys(), "gone": _gone.keys()}
+	var m: Array = []
+	for k: Array in marks:
+		var p: Vector3 = k[0]
+		var n: Vector3 = k[1]
+		var d: Vector3 = k[2]
+		m.append([p.x, p.y, p.z, n.x, n.y, n.z, d.x, d.y, d.z])
+	return {"discovered": _discovered.keys(), "gone": _gone.keys(), "marks": m, "mark_charges": mark_charges}
 
 
 func load_state(d: Dictionary) -> void:
@@ -315,6 +373,51 @@ func load_state(d: Dictionary) -> void:
 	_gone.clear()
 	for k: String in d.get("gone", []):
 		_gone[k] = true
+	marks.clear()
+	if _marks_node:
+		for c in _marks_node.get_children():
+			c.queue_free()
+	for a: Array in d.get("marks", []):
+		if a.size() == 9:
+			_add_mark(Vector3(a[0], a[1], a[2]), Vector3(a[3], a[4], a[5]), Vector3(a[6], a[7], a[8]))
+	mark_charges = int(d.get("mark_charges", 0))
+
+
+## Draws an ochre mark on the cave rock at pos (wall normal, arrow along dir). False if pos is not on a cave's rock.
+## The ochre it costs is the caller's (see Player._mark_wall).
+func mark(pos: Vector3, normal: Vector3, dir: Vector3) -> bool:
+	if cave_at(pos + normal * 0.4) == null:
+		return false
+	_add_mark(pos, normal, dir)
+	return true
+
+
+func _add_mark(pos: Vector3, normal: Vector3, dir: Vector3) -> void:
+	marks.append([pos, normal, dir])
+	if _marks_node == null:
+		_marks_node = Node3D.new()
+		_marks_node.name = "Marks"
+		add_child(_marks_node)
+	var nrm := normal.normalized()
+	var x := dir - nrm * dir.dot(nrm)
+	if x.length() < 0.25:
+		x = Vector3.UP - nrm * nrm.y  # looked square at the wall: the arrow points up
+		if x.length() < 0.1:
+			x = Vector3.RIGHT
+	x = x.normalized()
+	var z := x.cross(nrm).normalized()
+	var dcl := Decal.new()
+	dcl.texture_albedo = load(MARK_TEXTURE)
+	dcl.size = Vector3(0.55, 0.5, 0.3)
+	dcl.transform = Transform3D(Basis(x, nrm, -z), pos)
+	dcl.normal_fade = 0.4
+	dcl.upper_fade = 0.2
+	dcl.lower_fade = 0.2
+	dcl.distance_fade_enabled = true
+	dcl.distance_fade_begin = 30.0
+	dcl.distance_fade_length = 8.0
+	dcl.cull_mask = 1
+	_marks_node.add_child(dcl)
 
 
 func resident_gone(key: String) -> bool:

@@ -917,6 +917,10 @@ var _tour_restore: Array[Callable] = []
 const WALK_SPEED := 7.0
 var _tour_walk: Array = []   # [from: Vector2, to: Vector2] for a walking stop, else empty
 var _tour_walked := 0.0
+## A walking stop through a cave ("caveroute,i0,i1"): the main way's points, walked at a walker's pace on its floor.
+const CAVE_WALK_SPEED := 2.2
+var _tour_path: Array[Vector3] = []
+var _tour_path_d := 0.0
 
 
 ## Hides one kind of thing (or switches one effect off) for a stop, and remembers how to put it back. Measures what
@@ -1073,7 +1077,24 @@ func _tour_step(delta: float) -> void:
 		_tour_dt.append(delta)
 		_tour_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(v))
 		_tour_cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(v) + RenderingServer.get_frame_setup_time_cpu())
-	if not _tour_walk.is_empty() and _tour_n > _tour_settle:
+	if not _tour_path.is_empty() and _tour_n > _tour_settle:
+		_tour_path_d += CAVE_WALK_SPEED * delta
+		var left := _tour_path_d
+		var k := 0
+		while k < _tour_path.size() - 1 and left > _tour_path[k].distance_to(_tour_path[k + 1]):
+			left -= _tour_path[k].distance_to(_tour_path[k + 1])
+			k += 1
+		if k < _tour_path.size() - 1:
+			var a3 := _tour_path[k]
+			var b3 := _tour_path[k + 1]
+			var at3 := a3.move_toward(b3, left)
+			session.player.global_position = at3 + Vector3.UP * 0.35
+			session.player.velocity = Vector3.ZERO
+			var fl := Vector3(b3.x - a3.x, 0.0, b3.z - a3.z)
+			if fl.length() > 0.01:
+				session.player.rotation = Vector3(0.0, atan2(-fl.x, -fl.z), 0.0)
+			return
+	elif not _tour_walk.is_empty() and _tour_n > _tour_settle:
 		var from: Vector2 = _tour_walk[0]
 		var to: Vector2 = _tour_walk[1]
 		_tour_walked = minf(_tour_walked + WALK_SPEED * delta, from.distance_to(to))
@@ -1123,6 +1144,16 @@ func _tour_step(delta: float) -> void:
 	_tour_go(session)
 
 
+## A lit torch in the hand for a stop deep in the dark, or empty hands.
+func _cave_torch(p: Player, on: bool) -> void:
+	if on:
+		if p.inventory.count_of(&"torch") == 0 and (p.inventory.hand == null or p.inventory.hand.id != &"torch"):
+			p.give_item(&"torch", 1)
+		p.equip_id(&"torch")
+	elif p.inventory.hand and p.inventory.hand.id == &"torch":
+		p.equip_id(&"")
+
+
 static func _avg(a: Array[float]) -> float:
 	var s := 0.0
 	for x in a:
@@ -1145,7 +1176,37 @@ func _tour_go(session: GameSession) -> void:
 	_tour_settle = TOUR_SETTLE
 	_tour_walk = []
 	_tour_walked = 0.0
+	_tour_path.clear()
+	_tour_path_d = 0.0
 	PerfMonitor.run_max.clear()
+	var cs := session.world.cave_system
+	if a[0] == "caveroute" and cs and not cs.caves.is_empty():  # "caveroute,i0,i1[,hour]": walk the main way, streaming
+		var route: Array = cs.caves[0].meta.route
+		for k in range(int(a[1]), mini(int(a[2]) + 1, route.size())):
+			_tour_path.append(Vector3(float(route[k][0]), float(route[k][1]), float(route[k][2])))
+		p.global_position = _tour_path[0] + Vector3.UP * 0.35
+		p.head.rotation.x = -0.05
+		_tour_settle = 60
+		_cave_torch(p, a.size() > 4 and a[4] == "torch")
+		if a.size() > 3:
+			session.world.day_night.time_hours = float(a[3])
+		return
+	if a[0] == "cave" and cs:  # "cave,x,y,z,tx,ty,tz[,hour[,torch]]": stand on the cave floor there, looking at t
+		for c in cs.caves:
+			c.load_now()
+		var at := Vector3(float(a[1]), float(a[2]), float(a[3]))
+		var f := cs.floor_at(at + Vector3.UP * 0.6)
+		if not is_nan(f):
+			at.y = f
+		p.global_position = at + Vector3.UP * 0.05
+		p.velocity = Vector3.ZERO
+		var look := Vector3(float(a[4]), float(a[5]), float(a[6])) - (at + Vector3.UP * 1.6)
+		p.rotation = Vector3(0.0, atan2(-look.x, -look.z), 0.0)
+		p.head.rotation.x = clampf(atan2(look.y, Vector2(look.x, look.z).length()), -1.2, 1.2)
+		if a.size() > 7:
+			session.world.day_night.time_hours = float(a[7])
+		_cave_torch(p, a.size() > 8 and a[8] == "torch")
+		return
 	if a[0] == "walk":
 		var from := Vector2(float(a[1]), float(a[2]))
 		var to := Vector2(float(a[3]), float(a[4]))

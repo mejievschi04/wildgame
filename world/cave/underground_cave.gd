@@ -21,6 +21,10 @@ var world: ForestWorld
 var meta: Dictionary = {}
 var bounds := AABB()
 var rooms: Array = []
+## How wet each room's rock is (0 dry .. 1 running water), from the authored plan (data/caves/<id>.json).
+var room_wet: Dictionary = {}
+## What each room's floor is: 0 mud, 1 gravel, 2 sand / silt (the plan's "floor").
+var room_floor: Dictionary = {}
 var room_index: Dictionary = {}  # id -> index
 var dressing: Node3D
 ## The openings in the hillside: x, z of their middle and (y) their radius.
@@ -77,6 +81,11 @@ func setup(w: ForestWorld, d: CaveDefinition) -> bool:
 	for i in rooms.size():
 		room_index[rooms[i].id] = i
 	_chunks = meta.chunks
+	var plan: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/caves/%s.json" % d.id))
+	if plan is Dictionary:
+		for e: Dictionary in plan.get("elements", []):
+			room_wet[String(e.id)] = float(e.get("wet", 0.3))
+			room_floor[String(e.id)] = int(e.get("floor", 1))
 	_load_grids()
 	rock_material = CaveMaterials.rock()
 	return true
@@ -202,6 +211,12 @@ func in_cave_air(p: Vector3) -> bool:
 	return iv.x < world.height_at(p.x, p.z) - 0.3
 
 
+## Rock right over p (the floor-to-ceiling interval at p has a ceiling).
+func roofed_at(p: Vector3) -> bool:
+	var iv := _interval(_col(p.x, p.z), p.y + 0.3)
+	return not is_nan(iv.x) and iv.y < 9000.0
+
+
 ## The heightmap is cut open here (an opening of the cave): it is neither drawn nor solid for the player.
 func hole_at(x: float, z: float) -> bool:
 	var c := _col(x, z)
@@ -295,6 +310,29 @@ func room_at(p: Vector3) -> int:
 func room_def(p: Vector3) -> Dictionary:
 	var r := room_at(p)
 	return rooms[r] if r >= 0 else {}
+
+
+## The footstep sound for a foot at p on a floor of this normal: bare rock where it is steep, else the room's floor.
+func step_sound(p: Vector3, normal: Vector3) -> StringName:
+	if normal.y < 0.9:
+		return &"step_stone"
+	match int(room_floor.get(String(room_def(p).get("id", "")), 1)):
+		0:
+			return &"step_mud"
+		2:
+			return &"step_sand"
+	return &"step_gravel"
+
+
+## How wet the rock underfoot at p is (0..1): the room's own, and soaked at the edge of the cave's water.
+func wet_at(p: Vector3) -> float:
+	var r := room_def(p)
+	var w := float(room_wet.get(String(r.get("id", "")), 0.3))
+	for off: Vector3 in [Vector3.ZERO, Vector3(1.5, 0, 0), Vector3(-1.5, 0, 0), Vector3(0, 0, 1.5), Vector3(0, 0, -1.5)]:
+		var lv := water_at(p + off)
+		if not is_nan(lv) and absf(lv - p.y) < 1.0:
+			return maxf(w, 0.9)
+	return w
 
 
 ## Air temperature at p: the cave's steady cold deep in, the weather's near the openings.

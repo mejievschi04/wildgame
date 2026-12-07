@@ -61,6 +61,8 @@ func think(a: Animal, dt: float, p: Node3D, stim: float) -> bool:
 		else:
 			a.brain.think_defensive(dt, p, stim)
 			return true
+	if a.has_meta("cave_den") and _den(a, p):
+		return true
 	if has("sprint_limit") and _sprint_spent(a):
 		return true
 	if has("mock_charges") and _mock_charge(a, p):
@@ -93,6 +95,74 @@ func think(a: Animal, dt: float, p: Node3D, stim: float) -> bool:
 	if has("ring") and _ring(a):
 		return true
 	return false
+
+
+## An animal at home in a cave den (CaveDressing puts it there): the den is its ground.
+##  · someone walking in without fire gets a warning display first (THREAT), then the charge if they come on;
+##  · fire held up makes it give ground, growling, deeper into the den, as long as there is den left behind it;
+##  · with the rock at its back (no floor to back onto, or no head room for its body) fire no longer holds it:
+##    it comes through the torch.
+## True when it decided this think step (the shared machine is skipped).
+func _den(a: Animal, p: Node3D) -> bool:
+	if p == null or p.get("dead") == true or a.state in [S.FLEE, S.ATTACK] or a.world == null:
+		return false
+	var cs := a.world.cave_system
+	var cave := cs.cave_at(a.global_position + Vector3.UP * 0.5) if cs else null
+	if cave == null:
+		return false
+	var d := p.global_position.distance_to(a.global_position)
+	if d > 14.0:
+		return false
+	var torch := a._fire_near(p.global_position)
+	if not torch:
+		if d < 10.0 and a.state not in [S.CHASE, S.THREAT] and a._uptime > a.calm_until:
+			a.threat = p
+			a._set_state(S.THREAT)  # the growl, the head low: the warning before it comes
+		return false
+	var back := den_retreat(a, p.global_position)
+	if back == Vector3.INF:
+		if d < 4.5 and a.state != S.CHASE:
+			a.threat = p
+			a.calm_until = 0.0
+			a.voice(&"roar", 1.0)
+			a._set_state(S.CHASE)  # cornered: no fire keeps it off now
+			return true
+		if a.state not in [S.CHASE, S.THREAT]:
+			a.threat = p
+			a._set_state(S.THREAT)
+		return a.state == S.THREAT
+	if a.state != S.PATROL or a.state_time > 1.5:
+		a._set_state(S.PATROL)
+		a.voice(&"growl", 3.0)
+	a._goal = back
+	return true
+
+
+## Where in its den the animal can back off to, away from `from` (Vector3.INF when the rock is behind it):
+## a floor 2.5 m further away, on its own level, with the head room its body needs, and still in the den.
+static func den_retreat(a: Animal, from: Vector3) -> Vector3:
+	var cave := a.world.cave_system.cave_at(a.global_position + Vector3.UP * 0.5)
+	if cave == null:
+		return Vector3.INF
+	var away := a.global_position - from
+	away.y = 0.0
+	if away.length() < 0.1:
+		return Vector3.INF
+	away = away.normalized()
+	var tall := float(a.def.get("height", 1.4)) * float(a.def.get("model_scale", 1.0)) * 0.75  # on all fours
+	for turn: float in [0.0, 0.5, -0.5, 0.9, -0.9]:
+		var dir := away.rotated(Vector3.UP, turn)
+		var to := a.global_position + dir * 2.5
+		var probe := to + Vector3.UP * 0.6
+		var f := cave.floor_at(probe)
+		if is_nan(f) or absf(f - a.global_position.y) > 0.9 or cave.clearance_at(Vector3(to.x, f + 0.3, to.z)) < tall:
+			continue
+		if Vector2(to.x - a.home.x, to.z - a.home.z).length() > 9.0:
+			continue  # out of the den: that is not backing off, that is leaving
+		if (to - from).length() <= (a.global_position - from).length():
+			continue
+		return Vector3(to.x, f, to.z)
+	return Vector3.INF
 
 
 func _sprint_spent(a: Animal) -> bool:

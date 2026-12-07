@@ -1,0 +1,79 @@
+# Peșteri
+
+Sistemul subteran pornește de la o singură peșteră demonstrativă, **Peștera celor Trei Focuri** (`three_fires`), cum
+cere vertical slice-ul (§22). Nu sunt generate alte peșteri până nu e validată aceasta în joc.
+
+## Arhitectura
+
+Geometria e „coaptă” dinainte dintr-un plan scris de mână și dintr-un seed. Nu există o grilă voxel globală și nimic
+nu se generează la rulare.
+
+| Componentă (specificație) | Unde e |
+|---|---|
+| CaveDefinition | `world/cave/cave_definition.gd` + `world/cave/defs/three_fires.tres` (Resource) |
+| CaveGenerator | `tools/gen_cave.py`: SDF deformat (tuneluri, camere, puțuri, coloane, pod natural) → surface nets pe 0,5 m, bucăți de 16 m |
+| Planul peșterii (camere, conexiuni, recuzită) | `data/caves/three_fires.json` |
+| CaveManager | `world/cave/cave_system.gd`: interogări (podea, apă, cer, temperatură, umezeală), salvare, construcții, marcaje |
+| CaveStreamingManager | `world/cave/underground_cave.gd`: bucăți decodate pe fire de lucru, cel mult 2,5 ms/cadru pe firul principal, preîncărcare la 140 m, descărcare la 420 m |
+| CaveVisibilityManager | `underground_cave.gd` (`update_visibility`): ce camere se văd din camera curentă (PVS calculat la bake) |
+| CaveRoom / CaveConnection | `meta.json`: camere cu PVS, reverb, temperatură; traseul principal și traseele laterale |
+| CaveMaterialLibrary | `world/cave/cave_materials.gd` + `world/shaders/cave_rock.gdshader` (7 straturi PBR) |
+| CaveLightingController | `world/day_night.gd` (`_apply_underground`) + lumini din `cave_dressing.gd` |
+| CaveAudioZone | `world/cave/cave_audio.gd`: reverb pe cameră, surse poziționale, atenuare între camere, pași pe podea |
+| CaveWaterSystem | lac, pârâu, cascadă (`cave_dressing.gd`), `water.bin`, curent în `forest_world.gd` |
+| CavePopulationManager | rezidenții din definiție (`cave_dressing.gd`), comportamentul de vizuină în `world/animal_behavior.gd` |
+| CaveResourceSpawner | recuzita din plan: ocru, calcită, silex, fildeș, oase, torțe vechi (`CaveFind`) |
+| CaveSaveState | `CaveSystem.save_state()`: peșteri descoperite, animale ucise, marcaje, ocrul rămas; lucrurile luate prin `save_id` |
+| Efecte | `world/cave/cave_fx.gd`: praf în raza de lumină, picături, ceață pe lac, respirație în frig, pietricele |
+
+## Ce s-a făcut în această rundă
+
+- **Teste** (`tests/test_underground.gd`, 22 de teste): planul, camerele, toate traseele (căutare pe grila podelei, cu
+  trepte urcate cu pull-up sau cu frânghie), roca de sub traseu, jucătorul pus pe traseu, două ieșiri, întunericul
+  din adânc, temperatura, apa, cascada, formațiunile pe rocă, streamingul repetat, vizibilitatea pe camere,
+  vizuina, salvarea, construcțiile, pull-up-ul, ursul și torța, marcajele cu ocru.
+- **Defecte găsite de teste și reparate în geometrie** (planul refăcut și peștera recoaptă):
+  - crawl-ul spre sanctuar avea 1,12 m de rocă deasupra într-un loc, iar corpul ghemuit are 1,15 m: sanctuarul nu
+    se putea atinge;
+  - crawl-ul se oprea înaintea sanctuarului, cu un perete de rocă între ele;
+  - nicio trecere între sanctuar și camera de înmormântare (s-a adăugat pasajul `burial_way`);
+  - `fall_way` (deasupra cascadei) era la 15 m deasupra cavernei, fără niciun drum: are acum o frânghie.
+- **Stalagmite**: unele aveau baza îngropată în podea la baza cascadei (generatorul o lua de pe alt nivel al grilei).
+  `CaveDressing.mite_base` le pune pe podeaua reală.
+- **Construcții în peșteri**: nimic prin tavan sau prin pereți, nimic în apa peșterii, podea plană sub tot, focul
+  cere loc pentru fum, iar fundația se așază pe podeaua peșterii, nu pe dealul de deasupra.
+- **Urcare pe margini** (pull-up): ținut săritura și înainte lângă o margine între 0,55 m și 1,95 m. Fiecare punct al
+  mișcării e verificat liber pentru un corp ghemuit, deci camera nu trece prin rocă. Ieșirea de pe frânghie nu mai
+  sare dintr-un cadru în altul.
+- **Roca udă alunecă** pe pantă, cu avertisment pe ecran înainte să conteze.
+- **Vizuina**: ursul mârâie înainte să atace, se retrage în fața torței cât are loc în spate și atacă prin torță
+  când e încolțit.
+- **Pași** pe piatră, pietriș, noroi și nisip, după podeaua camerei.
+- **Marcaje cu ocru** pe pereți (o bucată de ocru face 4), păstrate în salvare.
+- **Lumina la gura peșterii**: ambientul lumii nu mai e tăiat cât timp camera vede o deschidere (roca își ia oricum
+  ambientul după bake), deci afară rămâne luminos privit dinăuntru.
+- `THIRD_PARTY_ASSETS.md`: sursele și licențele texturilor peșterii.
+
+## Determinism
+
+`tools/gen_cave.py` a rulat pe Windows (Python-ul din Blender 5.3, numpy 2.3) peste același plan: geometria,
+`meta.json` și `water.bin` ies identice cu bake-ul făcut pe macOS, iar culorile vârfurilor diferă cu cel mult 1/255
+(rotunjire între platforme). Cu alt seed (9241), generatorul face o peșteră validă: 97 de bucăți, 152 937 de
+triunghiuri, 1014 stalactite, 346 de stalagmite.
+
+## Ce nu e făcut
+
+- **Peșterile de gheață** și celelalte familii ca peșteri separate: există o singură peșteră, care combină calcar,
+  râu, vizuină, urme umane și cavernă mare. Gheața are nevoie de un plan nou, de materiale de gheață (texturi cu
+  licență verificată) și de o trecere artistică.
+- **Generare procedurală pentru mai multe peșteri** în lume: generatorul merge pentru orice plan și orice seed, dar
+  planurile se scriu de mână.
+- Lilieci vizibili, rozătoare, insecte, NPC-uri în peșteri (liliecii sunt doar sunet).
+- Obsidian, sare: geologia acestei peșteri (calcar) nu le justifică.
+- LOD pe mesh-urile peșterii: întreaga peșteră are ~154k triunghiuri, iar camerele nevăzute nu se desenează.
+- Sunetele sunt sintetizate (placeholder). Au nevoie de înregistrări și de o trecere audio făcută de un om.
+
+## Necesită intervenție artistică
+
+Picturile rupestre (procedurale), sunetele, forma formațiunilor, lumina din caverna mare și de la guri, ceața de pe
+lac și praful din rază trebuie văzute și reglate în joc de un om.

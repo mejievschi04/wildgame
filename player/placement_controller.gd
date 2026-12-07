@@ -85,6 +85,11 @@ func _physics_process(_delta: float) -> void:
 	valid = normal.y >= MAX_SLOPE_DOT and pos.y > ForestWorld.WATER_LEVEL + 0.15 \
 		and (on_ground or deck != null) \
 		and _footprint_clear(pos, yaw, deck) and pos.distance_to(player.global_position) > 0.9
+	if valid and player.world and player.world.cave_system:
+		# in a cave: clear of the rock and the cave's water, level, and a fire needs room overhead for its smoke
+		var size: Vector3 = FOOTPRINTS.get(structure, Vector3.ONE)
+		valid = player.world.cave_system.build_problem(_xform, size, deck == null,
+				structure in [&"campfire", &"bonfire"]) == ""
 	_ghost_mat.albedo_color = Color(0.4, 0.85, 0.45, 0.4) if valid else Color(0.9, 0.3, 0.25, 0.4)
 
 

@@ -561,12 +561,16 @@ func _apply_underground() -> void:
 		if _camera_attributes:
 			_camera_attributes.exposure_multiplier = 1.0
 		return
-	environment.ambient_light_energy *= lerpf(1.0, 0.025, ug)
-	environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED if ug > 0.6 else Environment.REFLECTION_SOURCE_SKY
-	environment.fog_density *= lerpf(1.0, 0.25, ug)
-	environment.fog_height_density *= 1.0 - ug
-	environment.fog_light_color = environment.fog_light_color.lerp(Color(0.02, 0.02, 0.02), ug)
-	environment.fog_sun_scatter *= 1.0 - ug
+	# The cave rock takes the sky's ambient off itself where the bake says no sky is seen (its AO), so the world's
+	# ambient only has to go for the rest (props, animals, hands) when no opening is in view. With a mouth or the shaft
+	# in sight the hillside out there keeps its daylight: looking out of the dark, outside is bright, not grey.
+	var cut := ug * (0.45 if cave_sees_sky else 1.0)
+	environment.ambient_light_energy *= lerpf(1.0, 0.025, cut)
+	environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED if cut > 0.6 else Environment.REFLECTION_SOURCE_SKY
+	environment.fog_density *= lerpf(1.0, 0.25, cut)
+	environment.fog_height_density *= 1.0 - cut
+	environment.fog_light_color = environment.fog_light_color.lerp(Color(0.02, 0.02, 0.02), cut)
+	environment.fog_sun_scatter *= 1.0 - cut
 	if ug > 0.3:
 		environment.volumetric_fog_enabled = false
 	if not cave_sees_sky:

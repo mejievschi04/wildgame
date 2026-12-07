@@ -21,6 +21,7 @@ var system: CaveSystem
 var _streams: Dictionary = {}
 var _synth_task := -1
 var _synth_out: Dictionary = {}
+var _steps_out: Dictionary = {}  # footsteps synthesised with the rest, handed to Sfx
 var _reverb: AudioEffectReverb
 var _reverb_idx := -1
 var _lowpass: AudioEffectLowPassFilter
@@ -82,6 +83,36 @@ func _exit_tree() -> void:
 		AudioServer.remove_bus_effect(amb, _lowpass_idx)
 
 
+## Footsteps on the cave's floors, four takes each (worker thread): bare rock a dry scuff and a knock, gravel a
+## crunch of many small grains, mud a soft suck, sand a hiss.
+static func _synth_steps() -> Dictionary:
+	var out := {}
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 120
+	for kind: StringName in [&"step_stone", &"step_gravel", &"step_mud", &"step_sand"]:
+		var takes: Array = []
+		for k in 4:
+			var sd := 130 + k * 7 + takes.size()
+			var buf: PackedFloat32Array
+			match kind:
+				&"step_stone":
+					buf = SoundSynth.noise(0.11, rng.randf_range(2600, 4200), 250.0, 0.001, 0.035, 0.7, sd)
+					SoundSynth.mix(buf, SoundSynth.tone(0.06, rng.randf_range(150, 210), 110.0, 0.001, 0.022, 0.45))
+				&"step_gravel":
+					buf = SoundSynth.silence(0.18)
+					for g in 14:
+						SoundSynth.mix(buf, SoundSynth.noise(0.014, rng.randf_range(4500, 7500), 1100.0, 0.0005, 0.006,
+								rng.randf_range(0.3, 0.8), sd * 31 + g), rng.randf_range(0.0, 0.14))
+				&"step_mud":
+					buf = SoundSynth.noise(0.22, rng.randf_range(550, 800), 60.0, 0.02, 0.09, 0.8, sd)
+					SoundSynth.mix(buf, SoundSynth.tone(0.12, rng.randf_range(260, 340), 110.0, 0.015, 0.05, 0.3), 0.03)
+				_:
+					buf = SoundSynth.noise(0.16, rng.randf_range(2200, 3000), 380.0, 0.012, 0.07, 0.5, sd)
+			takes.append(SoundSynth.to_stream(SoundSynth.normalize(buf, 0.8)))
+		out[kind] = takes
+	return out
+
+
 ## Synthesised placeholders (worker thread): no scene or server calls in here.
 func _synth() -> void:
 	var out := {}
@@ -119,6 +150,7 @@ func _synth() -> void:
 	SoundSynth.mix(bats, SoundSynth.noise(1.2, 3000.0, 800.0, 0.2, 0.4, 0.15, 112))
 	out[&"cave_bats"] = SoundSynth.to_stream(SoundSynth.normalize(bats, 0.5))
 	_synth_out = out
+	_steps_out = _synth_steps()
 
 
 func _stream(name: StringName) -> AudioStream:
@@ -147,6 +179,9 @@ func _process(delta: float) -> void:
 			if Sfx.stream(k) == null:
 				_streams[k] = _synth_out[k]
 		_synth_out = {}
+		for k: StringName in _steps_out:
+			Sfx.add_variants(k, _steps_out[k])
+		_steps_out = {}
 	_room_reverb(cave, delta)
 	_outside(delta)
 	_pick_t -= delta

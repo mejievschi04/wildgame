@@ -8,7 +8,8 @@ extends Node3D
 ##  · the paintings (decals in ochre and charcoal), the stone that can be worked (flint, ochre, calcite);
 ##  · the water: the lake and the stream (one mesh), the fall into the great hall;
 ##  · the light that comes in: the shaft down the chimney, the glow round each opening (only by day);
-##  · the rope over the step.
+##  · the rope over the step;
+##  · the air: dust in the shaft, drips, mist on the lake, breath in the cold, falling grit (CaveFX).
 ## Each piece belongs to a room; only the rooms the camera can see into are drawn (UndergroundCave.update_visibility).
 
 var cave: UndergroundCave
@@ -33,6 +34,9 @@ func build(c: UndergroundCave) -> void:
 	_water()
 	_falls()
 	_lights()
+	var fx := CaveFX.new()
+	add_child(fx)
+	fx.build(self)
 	_spawn_residents()
 
 
@@ -70,6 +74,16 @@ func _spawn_residents() -> void:
 		_residents[species] = animal
 
 
+## Where a stalagmite of the bake stands: on the cave floor under it. The bake drops it from the column of the
+## stalactite above, which on a sloping floor (the plunge pool, the screes) can read another level of the floor grid
+## and bury the foot half a metre deep; the runtime floor (bilinear over its own column) puts it back on the rock.
+static func mite_base(c: UndergroundCave, at: Vector3) -> Vector3:
+	var f := c.floor_at(at + Vector3.UP * 0.6)
+	if is_nan(f) or f < at.y - 0.6 or f > at.y + 0.8:
+		return at
+	return Vector3(at.x, f - 0.04, at.z)
+
+
 func _room_of(p: Vector3) -> String:
 	var r := cave.room_at(p)
 	return String(cave.rooms[r].id) if r >= 0 else ""
@@ -88,6 +102,8 @@ func set_visible_rooms(rooms: Dictionary, _sees_outside: bool) -> void:
 		for n: Node3D in _by_room[id]:
 			if is_instance_valid(n) and not (n is CaveFind and (n as CaveFind).taken):
 				n.visible = show
+				if n is GPUParticles3D and not (n as GPUParticles3D).one_shot and not n.has_meta("cave_drip"):
+					(n as GPUParticles3D).emitting = show  # out of sight: not simulated either
 
 
 # ---------------------------------------------------------------- formations
@@ -116,8 +132,11 @@ func _formations() -> void:
 		var xf := Transform3D(Basis(Vector3.UP, float(s[5])).scaled(Vector3(r, length + sink, r)), at + Vector3.UP * sink)
 		add.call("stalactite", _rng.randi() % 3, xf, at - Vector3.UP * 0.3, 0.75, 0.85)
 	for s: Array in f.get("stalagmites", []):
-		var at := Vector3(s[0], s[1], s[2])
-		var h := float(s[3])
+		var at := mite_base(cave, Vector3(s[0], s[1], s[2]))
+		var room := cave.clearance_at(at + Vector3.UP * 0.3)
+		var h := float(s[3]) if is_nan(room) else minf(float(s[3]), room - 0.5)
+		if h < 0.08:
+			continue  # no room left once it stands on the real floor
 		var r := float(s[4])
 		var sink := 0.08 + r * 0.4
 		var xf := Transform3D(Basis(Vector3.UP, float(s[5])).scaled(Vector3(r, h + sink, r)), at - Vector3.UP * sink)
