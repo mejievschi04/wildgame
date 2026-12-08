@@ -205,7 +205,11 @@ class Element:
             axis = dense[:, :3].copy()
             axis[:, 1] = dense[:, 1] + self.h - self.b
             self.axis = axis
-            r = np.maximum(self.w, self.b)
+            seg = np.linalg.norm(np.diff(axis, axis=0), axis=1)
+            self.s = np.concatenate([[0.0], np.cumsum(seg)])  # metres along the axis
+            # how far this passage strays from a drawn tube (0: a plain elliptic pipe; the noise is about ±0.5)
+            self.irregular = float(d.get("irregular", 1.0))
+            r = np.maximum(self.w, self.b) * (1.0 + 0.45 * self.irregular)
             lo = np.min(axis - r[:, None], axis=0)
             hi = np.max(axis + r[:, None], axis=0)
             lo[1] = min(lo[1], np.min(dense[:, 1]))
@@ -222,7 +226,9 @@ class Element:
             self.cy, self.sy = math.cos(yaw), math.sin(yaw)
             self.tilt = d.get("floor_tilt", [0.0, 0.0])
             self.fnoise = float(d.get("floor_noise", 0.3))
-            r = max(rx, rz)
+            # alcoves and bulges on the shell (0: a smooth ellipsoid, which reads as a box once the strata flatten it)
+            self.irregular = float(d.get("irregular", 0.0))
+            r = max(rx, rz) * (1.0 + 0.3 * self.irregular)
             self.aabb = (np.array([c[0] - r, c[1] - 1.0, c[2] - r]), np.array([c[0] + r, self.c[1] + self.b, c[2] + r]))
         elif self.kind == "shaft":
             pts = np.asarray(d["points"], np.float64)
@@ -248,7 +254,14 @@ class Element:
             lx = dx * self.cy - dz * self.sy
             lz = dx * self.sy + dz * self.cy
             v = y - self.c[1]
-            q = np.sqrt((lx / self.rx) ** 2 + (v / self.b) ** 2 + (lz / self.rz) ** 2)
+            ux, uv, uz = lx / self.rx, v / self.b, lz / self.rz
+            q = np.sqrt(ux ** 2 + uv ** 2 + uz ** 2)
+            if self.irregular > 0.0:
+                # the shell bulges out and in by direction: alcoves, a low lobe of the roof, a wall bellied in
+                k = 1.0 / np.maximum(q, 1e-3)
+                o = 9.1 * self.index
+                lump = noise.fbm(ux * k * 1.6 + o, uv * k * 1.6, uz * k * 1.6 - o, 1.0, 3)
+                q = q * (1.0 - 0.6 * self.irregular * lump)
             air = (1.0 - q) * min(self.rx, self.b, self.rz)
             floor = (self.floor0 + self.tilt[0] * (x - self.fx) + self.tilt[1] * (z - self.fz)
                      + self.fnoise * noise.fbm(x, 0.0 * x + 3.7 * self.index, z, 0.06, 2))
@@ -259,6 +272,8 @@ class Element:
         out_b = np.zeros(len(P), np.float32)
         out_f = np.zeros(len(P), np.float32)
         out_c = np.zeros((len(P), 3), np.float32)
+        out_s = np.zeros(len(P), np.float32)
+        out_side = np.zeros((len(P), 3), np.float32)
         lo = P.min(axis=0)
         hi = P.max(axis=0)
         ax = self.axis
@@ -279,6 +294,11 @@ class Element:
                 continue
             best = np.where(sel, dd, best)
             out_c[sel] = c[sel]
+            if self.kind == "tunnel":
+                out_s[sel] = (self.s[i] + t * (self.s[i + 1] - self.s[i]))[sel]
+                side = np.cross(ab, (0.0, 1.0, 0.0))
+                side /= max(np.linalg.norm(side), 1e-6)
+                out_side[sel] = side
             if self.kind == "shaft":
                 out_w[sel] = (self.r[i] + (self.r[i + 1] - self.r[i]) * t)[sel]
             else:
@@ -296,7 +316,29 @@ class Element:
         lat = np.sqrt(np.maximum(np.sum(d * d, axis=1) - v * v, 0.0))
         w = np.maximum(out_w, 0.05)
         b = np.maximum(out_b, 0.05)
-        q = np.sqrt((lat / w) ** 2 + (v / b) ** 2)
+        g = self.irregular
+        if g > 0.0:
+            # A passage dissolved along joints and beds, not drilled: it swells and pinches, wanders off its line,
+            # and its walls lean, wider at the roof (a tube over its canyon) or at the floor (a rift).
+            u = np.sum(d * out_side, axis=1)  # signed: across the passage
+            o = 17.3 * self.index
+            sw = out_s
+            w = w * (1.0 + 0.6 * g * noise.fbm(sw + o, 0.0 * sw, 0.0 * sw + 3.1, 0.11, 2))
+            b = b * (1.0 + 0.45 * g * noise.fbm(sw - o, 0.0 * sw + 5.7, 0.0 * sw, 0.09, 2))
+            u = u - out_w * 0.6 * g * noise.fbm(sw + o + 40.0, 0.0 * sw + 1.3, 0.0 * sw, 0.06, 2)
+            vn = np.clip(v / b, -1.5, 1.5)
+            lean = 0.9 * g * noise.fbm(sw + o + 80.0, 0.0 * sw + 2.9, 0.0 * sw, 0.05, 2)
+            u = u - out_w * 0.7 * g * noise.fbm(sw + o + 120.0, 0.0 * sw, 0.0 * sw + 7.7, 0.08, 2) * vn
+            w = w * np.maximum(1.0 + lean * vn, 0.45)
+            # a broad lump of the wall, scaled to the passage (a 3 m tube wants metre-high swells, not pores)
+            lump = noise.fbm(P[:, 0] + o, P[:, 1], P[:, 2] - o, 0.21, 2)
+            # what is neither across nor up (past the end of a segment, along a sloping one) still counts as distance:
+            # without it every passage would run on in a straight line through the hill
+            u0 = np.sum(d * out_side, axis=1)
+            rest = np.sqrt(np.maximum(np.sum(d * d, axis=1) - u0 * u0 - v * v, 0.0))
+            q = np.sqrt((u / w) ** 2 + (rest / w) ** 2 + (v / b) ** 2) * (1.0 - 0.28 * g * lump)
+        else:
+            q = np.sqrt((lat / w) ** 2 + (v / b) ** 2)
         air = (1.0 - q) * np.minimum(w, b)
         air = np.minimum(air, y - out_f)
         air[far] = -1e3
@@ -316,6 +358,16 @@ class Cave:
         self.noise3 = Noise(seed + 2)
         self.elements = [Element(e, i) for i, e in enumerate(spec["elements"])]
         self.by_id = {e.id: e for e in self.elements}
+        # how big each hollow is across (m): the relief is cut to the passage, not the same everywhere
+        sz = []
+        for e in self.elements:
+            if e.kind == "room":
+                sz.append(min(e.rx, e.b, e.rz))
+            elif e.kind == "tunnel":
+                sz.append(float(np.median(np.minimum(e.w, e.b))))
+            else:
+                sz.append(float(np.median(e.r)))
+        self.el_size = np.asarray(sz + [2.5], np.float32)  # [-1] (no element) reads the last
         self.solids = spec.get("solids", [])
         self.outcrops = spec.get("outcrops", [])
         lo = np.min([e.aabb[0] for e in self.elements], axis=0)
@@ -440,7 +492,12 @@ class Cave:
             tri = np.abs(s - np.floor(s) - 0.5) * 2.0
             strata = 0.32 * smoothstep(0.62, 1.0, tri) - 0.06
             micro = 0.09 * n.fbm(x, y, z, 1.7, 2)
-            A = A + wall * (meso + strata) + micro
+            size = self.el_size[dom]
+            # a bedding notch 30 cm deep is a ledge in a hall and a squared-off roof in a 1 m crawl
+            strata = strata * np.clip(size / 2.2, 0.3, 1.0)
+            # dissolution pockets and the ribs between them, as large as the passage allows (a smooth tube is a pipe)
+            pockets = 0.42 * np.clip(size / 2.5, 0.4, 1.4) * (n.ridged(x + 13.0, y * 1.3, z - 7.0, 0.32, 2) - 0.63)  # (mean 0.63: the hollow keeps its size)
+            A = A + wall * (meso + strata + pockets) + micro
         T = terrain_h(x, z) - y
         O = self.outcrop(P)
         ground = smax(T, O, 1.2)
@@ -1055,6 +1112,22 @@ class Baker:
         n = -out
         return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-6)
 
+    def _panel_rough(self, hit, n, size):
+        """How far the rock under a picture of this width strays from its plane (m): rays cast at the wall from a
+        grid over the picture, the spread of where they land (a miss counts as far)."""
+        n = n / max(np.linalg.norm(n), 1e-6)
+        right = np.cross(n, (0.0, 1.0, 0.0))
+        right /= max(np.linalg.norm(right), 1e-6)
+        up = np.cross(right, n)
+        depths = []
+        for u in (-0.42, -0.21, 0.0, 0.21, 0.42):
+            for v in (-0.2, 0.0, 0.2):
+                o = hit + n * 1.2 + right * (u * size) + up * (v * size)
+                h = self.raycast_solid(o, -n, 3.0)
+                depths.append(3.0 if h is None else float(np.dot(hit + n * 1.2 - h, n)) - 1.2)
+        depths = np.asarray(depths)
+        return float(np.max(np.abs(depths)))
+
     def raycast_solid(self, origin, direction, max_len=30.0):
         o = np.asarray(origin, np.float32)[None]
         d = np.asarray(direction, np.float32)
@@ -1197,21 +1270,29 @@ class Baker:
             if t == "painting":
                 a = math.radians(pr["angle"])
                 d = np.array([math.cos(a), 0.0, math.sin(a)], np.float32)
-                # paint where the wall stands most upright, near the height asked for (people paint at eye level)
+                # Paint where the wall is a panel: upright and flat across the whole picture (the painters chose
+                # such faces; a picture over a bulge projects into the air). Near the height and spot asked for.
                 best = None
-                for dy in (0.0, 0.2, 0.4, 0.6, -0.2, 0.8, 1.0, 1.2, -0.4, 1.4):
-                    frm = [pr["from"][0], pr["from"][1] + dy, pr["from"][2]]
-                    h_ = self.raycast_solid(frm, d)
-                    if h_ is None:
-                        continue
-                    n_ = self.gradient_at(h_[None].astype(np.float32))[0]
-                    score = abs(float(n_[1])) + abs(dy) * 0.15
-                    if best is None or score < best[0]:
-                        best = (score, h_, n_)
+                size = float(pr.get("size", 2.0))
+                side = np.array([-d[2], 0.0, d[0]], np.float32)
+                for dy in (0.0, 0.3, 0.6, -0.3, 0.9, 1.2):
+                    for ds in (0.0, -0.6, 0.6, -1.2, 1.2):
+                        for da in (0.0, -0.3, 0.3):
+                            dd = np.array([math.cos(a + da), 0.0, math.sin(a + da)], np.float32)
+                            frm = np.asarray(pr["from"], np.float32) + side * ds + np.array([0, dy, 0], np.float32)
+                            h_ = self.raycast_solid(frm, dd)
+                            if h_ is None:
+                                continue
+                            n_ = self.gradient_at(h_[None].astype(np.float32))[0]
+                            rough = self._panel_rough(h_, n_, size)
+                            score = rough + abs(float(n_[1])) * 0.6 + abs(dy) * 0.08 + abs(ds) * 0.08 + abs(da) * 0.3
+                            if best is None or score < best[0]:
+                                best = (score, h_, n_, rough)
                 if best is None:
                     print("  painting %s: no wall" % pr["image"])
                     continue
                 hit, n = best[1], best[2]
+                self.log("  painting %s: panel relief %.2f m" % (pr["image"], best[3]))
                 if abs(float(n[1])) > 0.6:
                     print("  painting %s: wall leans (n.y %.2f)" % (pr["image"], n[1]))
                 props.append({"type": t, "room": e.id, "image": pr["image"], "pos": [float(v) for v in hit],
@@ -1473,7 +1554,8 @@ class Baker:
             lvl = self._level_at(w, X, Z)
             f = self.floor_under(X, lvl, Z)
             cl = self.ceil_over(X, lvl, Z)
-            wet = np.isfinite(f) & (f < lvl - 0.03) & (cl > lvl + 0.02)
+            # (a hand of air over it: where the roof dips into the water the surface stops, its edge tucked under)
+            wet = np.isfinite(f) & (f < lvl - 0.03) & (cl > lvl + 0.25)
             sub = self.water_level[ix0:ix1, iz0:iz1]
             sub[wet] = lvl[wet]
             flow = self._flow_at(w, X, Z)

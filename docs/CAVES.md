@@ -131,13 +131,34 @@ triunghiuri, 1014 stalactite, 346 de stalagmite.
 - Obsidian, sare: geologia acestei peșteri (calcar) nu le justifică.
 - LOD pe mesh-urile peșterii: întreaga peșteră are ~154k triunghiuri, iar camerele nevăzute nu se desenează.
 - Sunetele sunt sintetizate (placeholder). Au nevoie de înregistrări și de o trecere audio făcută de un om.
-- **Văzute în capturi, încă nereparate** (8 decembrie):
-  - tunelul urcării (`climb.jpg`) e aproape cilindric, iar camera de înmormântare e aproape un cub (`burial`):
-    planul și zgomotul SDF trebuie refăcute acolo, apoi peștera recoaptă;
-  - caverna mare, la amiază, e aproape toată neagră în afara razei: monumentalitatea ei nu se citește fără torță.
-    Trebuie decis artistic cât din ea se vede (mai multă lumină din horn, o a doua deschidere, reflexia razei pe lac);
-  - picturile sunt slabe la lumina torței (`sanct_paint.jpg`);
-  - lângă guri cadrul rămâne la costul pădurii de afară (~23 ms): optimizarea vegetației ține de pădure, nu de peșteră.
+- Lângă guri cadrul rămâne la costul pădurii de afară (~23 ms): optimizarea vegetației ține de pădure, nu de peșteră.
+
+## A doua rundă din 8 decembrie: forma pasajelor, picturile, caverna mare
+
+Problemele găsite în capturile primei runde, rezolvate și verificate în joc:
+
+- **Pasajele nu mai sunt țevi** (`climb.jpg`, `twilight_in.jpg`, `descent.jpg`). Fiecare tunel se umflă și se
+  strânge pe lungime, se abate de la linia desenată, iar pereții se înclină: mai lat la tavan (un tub peste canionul
+  lui) sau la podea (o fisură). Câmpul `irregular` din plan reglează cât; implicit 1 la tuneluri și 0,5 la guri.
+  Relieful pereților e pe măsura pasajului: stratele de calcar adâncite 30 cm sunt o poliță într-o sală, dar un tavan
+  pătrat într-un crawl de 1 m, așa că scad în pasajele mici. Pungile de dizolvare cresc în pasajele mari.
+- **Camera de înmormântare nu mai e o cutie** (`burial.jpg`, `burial_inside.jpg`). Pasajul spre ea face un cot și e
+  mai jos, iar camera are nișe și umflături (`irregular` la camere). Văzut drept, prin pasajul drept, conturul lui
+  încadra o „ușă”.
+- **Picturile se văd** (`sanct_paint.jpg`, `sanct_signal.jpg`, `sanct_hands.jpg`). Panoul turmei e redesenat în
+  felul picturilor paleolitice: contur de cărbune dintr-o mișcare, mai gros pe spinare și întrerupt pe alocuri, ocru
+  frecat, burta umbrită cu negru. Sunt un cerb uriaș cu coarne palmate și cocoașă, cai cu coamă, un bizon cu barbă.
+  Săgeata, semn modern, a devenit un șir de puncte roșii și un chevron. Pigmentul e mai opac. Cauza principală era
+  însă alta: panoul de 3 m stătea pe un perete curb și doar 21% din rocă era în adâncimea decalului. Generatorul caută
+  acum, în jurul locului cerut, peretele cel mai plat pe toată lățimea picturii (relief ≤ 0,4 m), iar decalul are
+  ±1 m adâncime.
+- **Caverna mare se vede ziua** (`cavern.jpg`). Lumina zilei care cade pe lac și pe podea urcă pe pereții apropiați
+  și pe tavanul din jurul hornului (`SkyBounce`, cu umbre, ca să nu treacă prin rocă în pasajele vecine). Pereții
+  departe rămân întunecați, iar noaptea totul e negru. Intensitatea e `CaveDressing.BOUNCE`.
+
+Generatorul are acum și o greșeală prinsă: distanța față de axa unui tunel trebuie să numere și partea de-a lungul
+axei, altfel fiecare tunel continuă în linie dreaptă prin deal (gaura din teren crescuse de la 777 la 2721 de
+celule). Apa nu mai umple locurile unde tavanul coboară în ea (cel puțin 25 cm de aer deasupra).
 
 ## Necesită intervenție artistică
 

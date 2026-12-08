@@ -445,10 +445,11 @@ func _painting(p: Dictionary) -> Node3D:
 	if tex:
 		aspect = float(tex.get_height()) / float(tex.get_width())
 		d.texture_albedo = tex
-	d.size = Vector3(size, 1.2, size * aspect)
+	# deep enough to hold on a wall that curves away under a 3 m picture (the bake picks flat panels, never planes)
+	d.size = Vector3(size, 2.0, size * aspect)
 	# the decal projects along its -y: y is the wall's normal; its +z is "down" in the picture
 	d.transform = Transform3D(Basis(x, nrm, -z), _v(p.pos))
-	d.normal_fade = 0.35
+	d.normal_fade = 0.2
 	d.upper_fade = 0.15
 	d.lower_fade = 0.15
 	d.albedo_mix = 1.0
@@ -832,6 +833,7 @@ func _darkness() -> void:
 
 ## The beam starts this far up inside the chimney, so its top end is hidden in the rock, not cut off in the air.
 const SHAFT_UP := 10.0
+const BOUNCE := 2.5  # the daylight bounced off the floor under the chimney (subtle: the near walls read, no more)
 
 ## Daylight down the chimney: a soft spotlight onto the floor below (the sun's own beam where it reaches, through the
 ## rock shader), the bounce off that floor, and a faint shaft in the dusty air.
@@ -852,15 +854,20 @@ func _skylight(L: Dictionary) -> void:
 	add_child(spot)
 	spot.global_position = Vector3(bottom.x, bottom.y + 6.0, bottom.z) + (top - bottom).normalized() * 6.0
 	spot.look_at(foot, Vector3.RIGHT)
+	# The daylight that lands on the floor and the lake goes up again: a soft fill that finds the near walls and the
+	# roof round the chimney, so the hall shows its size by day, and fades out before the far walls. Shadowed, or it
+	# would shine through the rock into the passages beyond.
 	var bounce := OmniLight3D.new()
 	bounce.name = "SkyBounce"
-	bounce.omni_range = 14.0
-	bounce.omni_attenuation = 1.6
-	bounce.light_color = Color(0.85, 0.82, 0.76)
+	bounce.omni_range = 26.0
+	bounce.omni_attenuation = 0.9
+	bounce.light_color = Color(0.82, 0.84, 0.86)  # the sky's light off wet limestone: neutral, a little cool
 	bounce.light_energy = 0.0
 	bounce.light_specular = 0.05
+	bounce.shadow_enabled = true
+	bounce.shadow_bias = 0.15
 	add_child(bounce)
-	bounce.global_position = foot + Vector3.UP * 1.5
+	bounce.global_position = foot + Vector3.UP * 2.5
 	# the shaft: a tall cone from the chimney's foot to the floor
 	var cone := CylinderMesh.new()
 	var radius := float(L.radius)
@@ -903,7 +910,7 @@ func _process(delta: float) -> void:
 	for s: Array in _shafts:
 		var e := day * (1.0 - 0.6 * cloud)
 		(s[1] as SpotLight3D).light_energy = 5.0 * e
-		(s[2] as OmniLight3D).light_energy = 0.35 * e
+		(s[2] as OmniLight3D).light_energy = BOUNCE * e
 		(s[3] as ShaderMaterial).set_shader_parameter("intensity", e * (1.0 - 0.5 * cloud))
 	for o in _mouth_lights:
 		o.light_energy = 0.55 * day * (1.0 - 0.3 * cloud) + 0.03

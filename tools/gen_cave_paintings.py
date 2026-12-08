@@ -100,7 +100,8 @@ class Canvas:
             r = math.sqrt(self.rng.uniform())
             self.stamp(cx + rx * r * math.cos(a), cy + ry * r * math.sin(a), max(rx, ry) * 0.25, col, strength * 0.5)
 
-    def fill_poly(self, pts, col, strength=0.6):
+    def fill_poly(self, pts, col, strength=0.6, shade=None):
+        """shade(v): a weight by height in the shape's box (v 0 at its top, 1 at its bottom), e.g. the belly darker."""
         P = np.asarray(pts, float) * [self.w, self.h]
         x0, y0 = np.floor(P.min(0)).astype(int)
         x1, y1 = np.ceil(P.max(0)).astype(int) + 1
@@ -117,6 +118,8 @@ class Canvas:
         # wash: blotchy, denser near the outline, rock showing through
         blot = upsample(self.rng.random((max((y1 - y0) // 14, 1) + 2, max((x1 - x0) // 14, 1) + 2)), y1 - y0, x1 - x0)
         k = inside * strength * np.clip(0.35 + 0.8 * blot, 0, 1) * self.grain[y0:y1, x0:x1]
+        if shade is not None:
+            k = k * shade((yy - y0) / max(y1 - y0, 1))
         a = self.a[y0:y1, x0:x1]
         new_a = a + k * (1 - a)
         w_new = np.where(new_a > 1e-4, k * (1 - a) / np.maximum(new_a, 1e-4), 0)
@@ -135,7 +138,7 @@ class Canvas:
         age = np.zeros((self.h, self.w))
         for cell, amp in ((64, 0.5), (24, 0.3), (8, 0.2)):
             age += upsample(self.rng.random((self.h // cell + 2, self.w // cell + 2)), self.h, self.w) * amp
-        out[..., 3] *= np.clip((age - 0.12) * 1.7, 0.35, 1.0) * 0.9
+        out[..., 3] *= np.clip((age - 0.12) * 1.7, 0.6, 1.0)
         return out
 
 
@@ -222,48 +225,151 @@ def outline(c, pts, x, y, s, col, r=0.0045):
     c.stroke(P, r, r * 0.8, col, 0.9)
 
 
-MAMMOTH = [(-0.5, 0.05), (-0.48, -0.25), (-0.35, -0.45), (-0.1, -0.52), (0.15, -0.48), (0.32, -0.38), (0.42, -0.2),
-           (0.44, 0.0), (0.4, 0.25)]
-MAMMOTH_TRUNK = [(0.42, -0.2), (0.52, -0.05), (0.55, 0.15), (0.5, 0.32), (0.46, 0.3)]
-MAMMOTH_TUSK = [(0.4, 0.0), (0.55, 0.08), (0.66, 0.0), (0.68, -0.1)]
-MAMMOTH_BELLY = [(-0.46, 0.05), (-0.3, 0.12), (0.0, 0.12), (0.3, 0.1)]
-MAMMOTH_LEGS = [[(-0.4, 0.08), (-0.42, 0.42)], [(-0.25, 0.1), (-0.24, 0.43)], [(0.12, 0.11), (0.14, 0.43)], [(0.28, 0.1), (0.3, 0.42)]]
-DEER = [(-0.4, -0.05), (-0.3, -0.12), (0.1, -0.12), (0.25, -0.2), (0.33, -0.38), (0.42, -0.36), (0.4, -0.28), (0.3, -0.1),
-        (0.25, 0.08), (-0.35, 0.08), (-0.42, 0.0), (-0.4, -0.05)]
-DEER_LEGS = [[(-0.3, 0.08), (-0.34, 0.42)], [(-0.2, 0.08), (-0.16, 0.42)], [(0.15, 0.08), (0.12, 0.42)], [(0.24, 0.08), (0.27, 0.42)]]
-DEER_ANTLER = [[(0.34, -0.38), (0.3, -0.62), (0.2, -0.75)], [(0.31, -0.52), (0.42, -0.62)], [(0.36, -0.38), (0.46, -0.58), (0.56, -0.66)],
-               [(0.27, -0.66), (0.33, -0.78)]]
-BISON = [(-0.45, 0.1), (-0.45, -0.15), (-0.3, -0.3), (-0.05, -0.32), (0.12, -0.52), (0.3, -0.48), (0.42, -0.3), (0.48, -0.1),
-         (0.42, 0.05), (0.3, 0.1), (-0.45, 0.1)]
-BISON_LEGS = [[(-0.36, 0.1), (-0.38, 0.4)], [(-0.24, 0.1), (-0.22, 0.4)], [(0.22, 0.1), (0.2, 0.4)], [(0.34, 0.08), (0.37, 0.38)]]
+def spline(pts, n=10, closed=False):
+    """Catmull-Rom through the points: a drawn line, not a polygon."""
+    P = np.asarray(pts, float)
+    if closed:
+        P = np.concatenate([P[-1:], P, P[:2]])
+    else:
+        P = np.concatenate([P[:1], P, P[-1:]])
+    out = []
+    for i in range(1, len(P) - 2):
+        p0, p1, p2, p3 = P[i - 1], P[i], P[i + 1], P[i + 2]
+        for t in np.linspace(0, 1, n, endpoint=False):
+            t2, t3 = t * t, t * t * t
+            out.append(0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3))
+    out.append(P[-2])
+    return np.asarray(out)
+
+
+def place(pts, x, y, s, flip=False, asp=1.0):
+    """Figure units to the canvas (0..1 each way): asp = width / height keeps the figure's proportions."""
+    P = np.asarray(pts, float)
+    if flip:
+        P = P * [-1, 1]
+    return P * [s, s * asp] + [x, y]
+
+
+def line(c, pts, x, y, s, col, r, flip=False, closed=False, breaks=0, taper=True, strength=0.95):
+    """A charcoal line drawn in one go: fuller in the middle of the stroke, thinning at its ends, and lifted off the
+    rock in a gap or two (the line of a hand that knows the animal, not a traced outline)."""
+    P = place(spline(pts, 10, closed), x, y, s, flip, c.w / c.h)
+    n = len(P)
+    gaps = set()
+    for _ in range(breaks):
+        g0 = int(c.rng.uniform(0.15, 0.85) * n)
+        gaps.update(range(g0, g0 + max(int(n * 0.035), 2)))
+    run = []
+    for i in range(n):
+        if i in gaps:
+            if len(run) > 1:
+                _press(c, run, r, col, taper, strength)
+            run = []
+        else:
+            run.append(P[i])
+    if len(run) > 1:
+        _press(c, run, r, col, taper, strength)
+
+
+def _press(c, pts, r, col, taper, strength):
+    m = len(pts)
+    for i in range(m - 1):
+        u = (i + 0.5) / (m - 1)
+        w = r * ((0.45 + 0.55 * math.sin(math.pi * u) ** 0.6) if taper else 1.0)
+        c.stroke([pts[i], pts[i + 1]], w, w, col, strength, jitter=0.0006)
+
+
+def body(c, pts, x, y, s, col, strength, flip=False, belly=0.0, back=0.0):
+    """The hide: a rubbed wash of pigment, darkened under the belly (charcoal blended in with the hand) and/or
+    along the back, as the painters modelled the volume of an animal."""
+    P = place(spline(pts, 10, True), x, y, s, flip, c.w / c.h)
+    c.fill_poly(P, col, strength)
+    if belly > 0:
+        c.fill_poly(P, BLACK, belly, shade=lambda v: smooth(0.45, 1.0, v))
+    if back > 0:
+        c.fill_poly(P, BLACK, back, shade=lambda v: 1.0 - smooth(0.0, 0.35, v))
+
+
+def smooth(e0, e1, v):
+    t = np.clip((v - e0) / (e1 - e0), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+# Animals, side on, facing right: body length 1, centred, the hooves at y ~ 0.44 (y runs down).
+GIANT_DEER = [(-0.45, -0.08), (-0.38, -0.18), (-0.2, -0.2), (0.0, -0.22), (0.12, -0.3), (0.22, -0.28), (0.3, -0.3),
+              (0.38, -0.4), (0.46, -0.46), (0.56, -0.42), (0.6, -0.36), (0.53, -0.34), (0.46, -0.33), (0.38, -0.24),
+              (0.32, -0.08), (0.24, 0.04), (0.1, 0.06), (-0.15, 0.06), (-0.36, 0.03)]
+GIANT_DEER_LEGS = [[(0.24, 0.02), (0.26, 0.25), (0.25, 0.46)], [(0.14, 0.05), (0.13, 0.26), (0.15, 0.45)],
+                   [(-0.36, 0.02), (-0.28, 0.22), (-0.33, 0.46)], [(-0.26, 0.05), (-0.21, 0.24), (-0.24, 0.45)]]
+GIANT_DEER_ANTLER = [(0.46, -0.46), (0.4, -0.58), (0.28, -0.66), (0.14, -0.68), (0.04, -0.64)]
+GIANT_DEER_TINES = [[(0.36, -0.62), (0.39, -0.76)], [(0.27, -0.66), (0.27, -0.8)], [(0.18, -0.68), (0.15, -0.82)],
+                    [(0.08, -0.66), (0.02, -0.77)], [(0.47, -0.47), (0.56, -0.55)]]
+HORSE = [(-0.46, -0.02), (-0.42, -0.14), (-0.28, -0.18), (-0.08, -0.17), (0.10, -0.21), (0.22, -0.31), (0.31, -0.41),
+         (0.38, -0.45), (0.43, -0.42), (0.52, -0.29), (0.57, -0.20), (0.54, -0.15), (0.46, -0.16), (0.40, -0.22),
+         (0.32, -0.12), (0.26, 0.0), (0.18, 0.10), (0.0, 0.12), (-0.20, 0.11), (-0.38, 0.06)]
+HORSE_LEGS = [[(0.20, 0.08), (0.22, 0.27), (0.21, 0.42)], [(0.10, 0.10), (0.08, 0.27), (0.11, 0.41)],
+              [(-0.37, 0.04), (-0.31, 0.22), (-0.35, 0.41)], [(-0.27, 0.08), (-0.24, 0.24), (-0.27, 0.40)]]
+HORSE_TAIL = [(-0.45, -0.10), (-0.53, 0.0), (-0.56, 0.18)]
+BISON = [(-0.45, 0.0), (-0.44, -0.14), (-0.32, -0.20), (-0.12, -0.25), (0.02, -0.37), (0.14, -0.45), (0.26, -0.41),
+         (0.34, -0.31), (0.40, -0.22), (0.46, -0.10), (0.47, 0.02), (0.41, 0.06), (0.35, 0.15), (0.26, 0.11),
+         (0.10, 0.12), (-0.15, 0.10), (-0.38, 0.06)]
+BISON_LEGS = [[(0.24, 0.10), (0.26, 0.27), (0.25, 0.40)], [(0.13, 0.11), (0.12, 0.27), (0.15, 0.40)],
+              [(-0.37, 0.05), (-0.31, 0.21), (-0.35, 0.39)], [(-0.28, 0.08), (-0.25, 0.23), (-0.28, 0.38)]]
+BISON_HORN = [(0.35, -0.28), (0.43, -0.36), (0.40, -0.45)]
+BISON_TAIL = [(-0.44, -0.10), (-0.50, 0.04), (-0.48, 0.22)]
+
+
+def animal(c, kind, x, y, s, flip=False):
+    if kind == "deer":
+        body(c, GIANT_DEER, x, y, s, OCHRE, 0.75, flip, belly=0.55)
+        line(c, GIANT_DEER, x, y, s, BLACK, 0.0055, flip, closed=True, breaks=2)
+        for L in GIANT_DEER_LEGS:
+            line(c, L, x, y, s, BLACK, 0.0045, flip)
+        line(c, GIANT_DEER_ANTLER, x, y, s, BLACK, 0.006, flip)
+        for L in GIANT_DEER_TINES:
+            line(c, L, x, y, s, BLACK, 0.004, flip)
+        # the dark stripe of the shoulder hump, the giant deer's mark
+        line(c, [(0.04, -0.21), (0.13, -0.27), (0.22, -0.26)], x, y, s, BLACK, 0.007, flip)
+        eye = (0.52, -0.41)
+    elif kind == "horse":
+        body(c, HORSE, x, y, s, OCHRE, 0.8, flip, belly=0.65)
+        line(c, HORSE, x, y, s, BLACK, 0.005, flip, closed=True, breaks=1)
+        for L in HORSE_LEGS:
+            line(c, L, x, y, s, BLACK, 0.0055, flip)
+        line(c, HORSE_TAIL, x, y, s, BLACK, 0.008, flip)
+        # the upright mane, brushed in short strokes along the crest
+        crest = spline([(0.08, -0.21), (0.2, -0.31), (0.3, -0.41), (0.38, -0.46)], 6)
+        for i in range(0, len(crest), 2):
+            px, py = crest[i]
+            line(c, [(px, py), (px + 0.015, py - 0.05)], x, y, s, BLACK, 0.0035, flip)
+        line(c, [(0.52, -0.22), (0.55, -0.19)], x, y, s, BLACK, 0.004, flip)  # the nostril
+        eye = (0.45, -0.36)
+    else:  # bison
+        body(c, BISON, x, y, s, RED, 0.8, flip, belly=0.4, back=0.55)
+        line(c, BISON, x, y, s, BLACK, 0.006, flip, closed=True, breaks=2)
+        for L in BISON_LEGS:
+            line(c, L, x, y, s, BLACK, 0.006, flip)
+        line(c, BISON_HORN, x, y, s, BLACK, 0.006, flip)
+        line(c, BISON_TAIL, x, y, s, BLACK, 0.004, flip)
+        # the beard and the shag of the forequarters
+        for i in range(5):
+            bx = 0.28 + i * 0.03
+            line(c, [(bx, 0.02), (bx + 0.01, 0.12 + 0.02 * (i % 2))], x, y, s, BLACK, 0.003, flip, taper=True)
+        eye = (0.37, -0.18)
+    ex, ey = place([eye], x, y, s, flip, c.w / c.h)[0]
+    c.stamp(ex, ey, 0.0045 * s / 0.3, BLACK, 0.95, 0.3)
 
 
 def painting_herd():
     c = Canvas(1024, 512, 37)
-    # mammoth, left
-    x, y, s = 0.25, 0.48, 0.38
-    c.fill_poly([(x + px * s, y + py * s) for px, py in MAMMOTH + MAMMOTH_BELLY[::-1]], RED, 0.6)
-    outline(c, MAMMOTH, x, y, s, BLACK, 0.006)
-    outline(c, MAMMOTH_TRUNK, x, y, s, BLACK, 0.005)
-    outline(c, MAMMOTH_TUSK, x, y, s, OCHRE, 0.005)
-    outline(c, MAMMOTH_BELLY, x, y, s, BLACK, 0.005)
-    for L in MAMMOTH_LEGS:
-        outline(c, L, x, y, s, BLACK, 0.006)
-    # deer, right top
-    x, y, s = 0.72, 0.4, 0.3
-    c.fill_poly([(x + px * s, y + py * s) for px, py in DEER], OCHRE, 0.55)
-    outline(c, DEER, x, y, s, BLACK, 0.0045)
-    for L in DEER_LEGS + DEER_ANTLER:
-        outline(c, L, x, y, s, BLACK, 0.004)
-    # bison, right bottom
-    x, y, s = 0.6, 0.72, 0.26
-    c.fill_poly([(x + px * s, y + py * s) for px, py in BISON], RED, 0.6)
-    outline(c, BISON, x, y, s, BLACK, 0.0055)
-    for L in BISON_LEGS:
-        outline(c, L, x, y, s, BLACK, 0.005)
-    # tally of the hunt
+    # the giant deer leads, the horses and a bison follow under it, overlapping as the herd passed
+    animal(c, "deer", 0.66, 0.56, 0.3)
+    animal(c, "horse", 0.3, 0.44, 0.24)
+    animal(c, "bison", 0.47, 0.8, 0.2)
+    animal(c, "horse", 0.18, 0.8, 0.15)
+    # the tally of the hunt: finger dabs of red
     for i in range(7):
-        c.stroke([(0.88 + i * 0.012, 0.78), (0.88 + i * 0.012, 0.86)], 0.003, 0.003, RED, 0.8)
+        c.stamp(0.86 + (i % 4) * 0.022, 0.8 + (i // 4) * 0.045, 0.009, RED, 0.95, 0.35)
     return c.image()
 
 
@@ -325,10 +431,12 @@ def painting_dots():
 
 
 def painting_arrow():
+    """The way out: red finger dabs running smaller toward the open air, and the chevron of the cave's signs at
+    their head (no drawn arrow: that is not a sign of these people)."""
     c = Canvas(512, 256, 59)
-    c.stroke([(0.12, 0.52), (0.78, 0.5)], 0.012, 0.01, BLACK, 0.9)
-    c.stroke([(0.62, 0.25), (0.86, 0.5), (0.62, 0.75)], 0.014, 0.012, BLACK, 0.9)
-    c.stamp(0.12, 0.52, 0.03, RED, 0.9, 0.4)
+    for i in range(6):
+        c.stamp(0.1 + i * 0.1, 0.5 + 0.02 * math.sin(i * 1.3), 0.034 - i * 0.004, RED, 0.95, 0.35)
+    c.stroke([(0.74, 0.3), (0.86, 0.5), (0.74, 0.7)], 0.012, 0.011, BLACK, 0.95, jitter=0.0008)
     return c.image()
 
 
