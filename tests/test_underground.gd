@@ -458,7 +458,7 @@ func test_bear_den_fits_a_bear() -> void:
 		await tree.physics_frame
 	var bears: Array = []
 	for a: Node in tree.get_nodes_in_group("animal"):
-		if a.has_meta("cave_den"):
+		if a.has_meta("cave_den") and s.world.is_ancestor_of(a):  # (a world torn down by an earlier test may linger a frame)
 			bears.append(a)
 	check(bears.size() == 1, "one animal lives in the den (%d)" % bears.size())
 	var den_way: Array = []
@@ -618,7 +618,7 @@ func test_den_owner_warns_and_gives_ground_to_fire() -> void:
 	for i in 400:
 		await tree.physics_frame
 		for a: Node in tree.get_nodes_in_group("animal"):
-			if a.has_meta("cave_den"):
+			if a.has_meta("cave_den") and s.world.is_ancestor_of(a):
 				bear = a
 		if bear:
 			break
@@ -636,9 +636,14 @@ func test_den_owner_warns_and_gives_ground_to_fire() -> void:
 	# bare-handed: the warning first
 	p.teleport_to(stand)
 	var warned := false
-	for i in 40:
+	var came_first := false
+	for i in 180:  # up to 3 s: in a long run the AI of the worlds still being torn down shares the frame
 		await tree.physics_frame
+		came_first = came_first or (not warned and bear.state in [Animal.State.CHASE, Animal.State.ATTACK])
 		warned = warned or bear.state == Animal.State.THREAT
+		if warned:
+			break
+	check(not came_first, "it does not come before it warns")
 	check(warned, "it warns before it comes (state %s)" % Animal.State.keys()[bear.state])
 	# torch held up: it gives ground, no charge
 	bear.threat = null
@@ -698,4 +703,99 @@ func test_ochre_marks_the_way() -> void:
 	cs.load_state(d)
 	eq(cs.marks.size(), 1, "the mark comes back with the save")
 	eq(cs.mark_charges, CaveSystem.MARKS_PER_OCHRE - 1, "and so does what is left of the ochre")
+	await _teardown(s)
+
+
+# ---------------------------------------------------------------- what the captures found (2026-12-08)
+
+## The heightmap is cut open over both mouths and the chimney. The bake keeps 0 / 1 per cell; the terrain shader
+## reads the mask as a texture and cuts where it is over 0.5, so a 1 stored as is (1/255) cut nothing: the hillside
+## stood across both mouths, hid them from outside and walled the daylight off from inside.
+func test_mouths_cut_the_heightmap() -> void:
+	var s := await _boot()
+	var cave := _cave(s)
+	var tex := s.world._terrain_mat.get_shader_parameter("cave_hole_tex") as Texture2D
+	check(tex != null, "the terrain has the cave's hole mask")
+	if tex == null:
+		await _teardown(s)
+		return
+	var img := tex.get_image()
+	var holes := 0
+	var cut := 0
+	for i in cave.hole.size():
+		if cave.hole[i] == 0:
+			continue
+		holes += 1
+		if img.get_pixel(i % cave.nx, i / cave.nx).r > 0.5:
+			cut += 1
+	check(holes > 100, "the bake opens the hillside (%d cells)" % holes)
+	check(cut == holes, "every opening cell cuts the heightmap (%d of %d)" % [cut, holes])
+	# the way in through each mouth passes where the heightmap is cut, or under it with rock overhead
+	var route: Array = cave.meta.route
+	for k: int in [1, 2, route.size() - 2]:
+		var p := _v(route[k])
+		var above := s.world.height_at(p.x, p.z)
+		var c := cave._col(p.x, p.z)
+		var open := c >= 0 and img.get_pixel(c % cave.nx, c / cave.nx).r > 0.5
+		check(open or above < p.y or cave.roofed_at(p + Vector3.UP), "route point %d is not under bare heightmap" % k)
+	await _teardown(s)
+
+
+## The rooms are dark for what stands in them (an interior probe with no sky in it), the mouths are not: there the
+## daylight outside stays the world's own.
+func test_rooms_have_their_dark_and_mouths_their_daylight() -> void:
+	var s := await _boot()
+	var cave := _cave(s)
+	cave.load_now()
+	await tree.process_frame
+	for id: String in ["sanctuary", "den", "cavern", "junction"]:
+		var probe := cave.dressing.get_node_or_null("Dark_%s" % id) as ReflectionProbe
+		check(probe != null and probe.interior and probe.ambient_mode == ReflectionProbe.AMBIENT_COLOR
+			and probe.ambient_color.get_luminance() < 0.05, "%s has its dark" % id)
+	for id: String in ["mouth_a", "mouth_b", "chimney"]:
+		check(cave.dressing.get_node_or_null("Dark_%s" % id) == null, "%s keeps the sky's light" % id)
+	await _teardown(s)
+
+
+## The eyes open to the dark and close again to a flame: a torch in hand brings the exposure back down, so lit rock
+## is not burned out; without it, deep in, the exposure rises.
+func test_eyes_adapt_to_dark_and_to_the_torch() -> void:
+	var s := await _boot()
+	var cave := _cave(s)
+	var cs := s.world.cave_system
+	var p := s.player
+	cave.load_now()
+	s.world.day_night.time_hours = 13.0
+	var at := _in_room(cave, "sanctuary")
+	p.teleport_to(at + Vector3.DOWN * 1.1)
+	if p.inventory.hand and p.inventory.hand.id == &"torch":
+		p.equip_id(&"")
+	for i in 600:
+		await tree.process_frame
+	var dark_exp := cs.exposure
+	check(dark_exp > 1.8, "deep in the dark the eyes open (exposure %.2f)" % dark_exp)
+	p.give_item(&"torch", 1)
+	p.equip_id(&"torch")
+	for i in 300:
+		await tree.process_frame
+	check(cs.exposure < 1.2, "with a torch they close back down (exposure %.2f)" % cs.exposure)
+	await _teardown(s)
+
+
+## The daylight down the chimney is drawn: the shaft shader is unshaded, and an unshaded shader shows its ALBEDO only
+## (it wrote EMISSION, and the shaft never showed).
+func test_light_shaft_is_drawn_by_day() -> void:
+	var s := await _boot()
+	var cave := _cave(s)
+	cave.load_now()
+	s.world.day_night.time_hours = 13.0
+	for i in 30:
+		await tree.process_frame
+	var shaft := cave.dressing.find_child("Shaft", true, false) as MeshInstance3D
+	check(shaft != null, "the chimney has its shaft of light")
+	if shaft:
+		var mat := shaft.material_override as ShaderMaterial
+		check(float(mat.get_shader_parameter("intensity")) > 0.3, "it is lit at noon")
+		var code := mat.shader.code
+		check(code.contains("unshaded") and code.contains("ALBEDO = color * intensity"), "its light goes to the screen")
 	await _teardown(s)

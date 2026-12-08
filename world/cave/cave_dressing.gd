@@ -34,9 +34,11 @@ func build(c: UndergroundCave) -> void:
 	_water()
 	_falls()
 	_lights()
+	_darkness()
 	var fx := CaveFX.new()
 	add_child(fx)
 	fx.build(self)
+	_out_of_the_sun(self)
 	_spawn_residents()
 
 
@@ -754,7 +756,9 @@ func _falls() -> void:
 		qm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 		qm.albedo_color = Color(0.8, 0.85, 0.85, 0.06)
 		qm.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
-		qm.albedo_texture = CaveMaterials.noise_texture()
+		qm.albedo_texture = CaveMaterials.puff_texture()
+		qm.proximity_fade_enabled = true
+		qm.proximity_fade_distance = 0.3
 		quad.material = qm
 		mist.draw_pass_1 = quad
 		mist.visibility_range_end = 30.0
@@ -779,12 +783,55 @@ func _lights() -> void:
 				o.light_energy = 0.0
 				o.shadow_enabled = false
 				o.light_specular = 0.15
-				o.light_cull_mask = 1
+				o.light_cull_mask = 1 | SUNLESS_LAYER
 				add_child(o)
 				o.global_position = _v(L.pos)
 				_mouth_lights.append(o)
 				_own(String(L.room), o)
 
+
+## What the cave holds is never lit by the sun or the moon: they light the hillside, and down here only the rock's
+## shadow would keep them off, which the shadow map cannot do under fifty metres of hill (the lake and the fall shone
+## in the dark of the great hall at noon). Their light comes in only as the shaft, the mouths' glow and the bounce.
+const SUNLESS_LAYER := 1 << 10
+
+static func _out_of_the_sun(root: Node) -> void:
+	for n: Node in root.find_children("*", "VisualInstance3D", true, false):
+		if n is Light3D or n is ReflectionProbe or n is Decal:
+			continue
+		(n as VisualInstance3D).layers = SUNLESS_LAYER
+
+
+## The dark of each room: an interior probe over it, so what stands inside (props, water, animals, the hands, the
+## dust) takes no light from the sky, while the world seen out of a mouth keeps its own daylight. The rock shades
+## itself from the bake already. The mouths and the chimney, which see the sky, have none. The probe renders nothing
+## (cull mask 0): only its ambient is wanted.
+const ROOM_DARK := Color(0.012, 0.011, 0.010)
+
+func _darkness() -> void:
+	for r: Dictionary in cave.meta.rooms:
+		if String(r.zone) == "entrance" or String(r.kind) == "shaft":
+			continue
+		var bb: Array = r.aabb
+		var lo := Vector3(float(bb[0]), float(bb[1]), float(bb[2]))
+		var hi := Vector3(float(bb[3]), float(bb[4]), float(bb[5]))
+		var probe := ReflectionProbe.new()
+		probe.name = "Dark_%s" % r.id
+		probe.interior = true
+		probe.ambient_mode = ReflectionProbe.AMBIENT_COLOR
+		probe.ambient_color = ROOM_DARK
+		probe.ambient_color_energy = 1.0
+		probe.cull_mask = 0
+		probe.update_mode = ReflectionProbe.UPDATE_ONCE
+		probe.blend_distance = 1.5
+		probe.size = hi - lo + Vector3.ONE * 2.0
+		add_child(probe)
+		probe.global_position = (lo + hi) * 0.5
+		_own(String(r.id), probe)
+
+
+## The beam starts this far up inside the chimney, so its top end is hidden in the rock, not cut off in the air.
+const SHAFT_UP := 10.0
 
 ## Daylight down the chimney: a soft spotlight onto the floor below (the sun's own beam where it reaches, through the
 ## rock shader), the bounce off that floor, and a faint shaft in the dusty air.
@@ -819,7 +866,7 @@ func _skylight(L: Dictionary) -> void:
 	var radius := float(L.radius)
 	cone.top_radius = radius * 0.8
 	cone.bottom_radius = radius * 1.6
-	cone.height = bottom.y - floor_y + 4.0
+	cone.height = bottom.y - floor_y + SHAFT_UP
 	cone.radial_segments = 20
 	cone.cap_top = false
 	cone.cap_bottom = false
@@ -827,12 +874,12 @@ func _skylight(L: Dictionary) -> void:
 	mi.name = "Shaft"
 	mi.mesh = cone
 	var mat := CaveMaterials.shaft().duplicate() as ShaderMaterial
-	mat.set_shader_parameter("top_y", bottom.y + 4.0)
+	mat.set_shader_parameter("top_y", bottom.y + SHAFT_UP)
 	mat.set_shader_parameter("bottom_y", floor_y)
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
-	mi.global_position = Vector3((bottom.x + foot.x) * 0.5, (bottom.y + 4.0 + floor_y) * 0.5, (bottom.z + foot.z) * 0.5)
+	mi.global_position = Vector3((bottom.x + foot.x) * 0.5, (bottom.y + SHAFT_UP + floor_y) * 0.5, (bottom.z + foot.z) * 0.5)
 	_shafts.append([mi, spot, bounce, mat])
 	var room := _room_of(foot + Vector3.UP * 2.0)
 	for n: Node3D in [mi, spot, bounce]:
@@ -860,6 +907,10 @@ func _process(delta: float) -> void:
 		(s[3] as ShaderMaterial).set_shader_parameter("intensity", e * (1.0 - 0.5 * cloud))
 	for o in _mouth_lights:
 		o.light_energy = 0.55 * day * (1.0 - 0.3 * cloud) + 0.03
+	if OS.get_environment("WILD_CAVE_DEBUG") != "":
+		for s: Array in _shafts:
+			print("CAVE_SHAFT day=%.2f spot_e=%.2f spot_vis=%s cone_vis=%s at=%s" % [day, (s[1] as SpotLight3D).light_energy,
+				(s[1] as Node3D).is_visible_in_tree(), (s[0] as Node3D).is_visible_in_tree(), (s[1] as Node3D).global_position.snappedf(0.1)])
 	if _water_mat:
 		var sky := 0.0
 		for s: Array in _shafts:

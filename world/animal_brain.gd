@@ -265,8 +265,11 @@ func challenge(rival: Animal) -> void:
 
 func think(dt: float) -> void:
 	ambient_voice(dt)
+	# a threat freed since the last think (a carcass cleared, a raider gone) is no threat: every `is` / `as` on it would fail
+	if not is_instance_valid(a.threat):  # (only is_instance_valid may touch it: even `!= null` casts)
+		a.threat = null
 	var foe := a.threat as Animal
-	if foe and is_instance_valid(foe) and not foe.is_prey() and a.state in [Animal.State.CHASE, Animal.State.ATTACK]:
+	if foe and not foe.is_prey() and a.state in [Animal.State.CHASE, Animal.State.ATTACK]:
 		engaged += dt
 	elif a.state not in [Animal.State.CHASE, Animal.State.ATTACK]:
 		engaged = 0.0

@@ -21,9 +21,10 @@ void vertex() {
 void fragment() {
 	vec3 v = normalize(CAMERA_POSITION_WORLD - wpos);
 	float side = abs(dot(normalize(wnrm), v));          // 1 at the core of the cone, 0 at its silhouette
-	float core = smoothstep(0.0, 0.85, side);
+	float core = smoothstep(0.15, 1.0, side);
+	core *= core;  // a soft edge, not the rim of a cone
 	float along = clamp((wpos.y - bottom_y) / max(top_y - bottom_y, 0.01), 0.0, 1.0);
-	float fade = smoothstep(0.0, 0.25, along) * mix(0.55, 1.0, along);
+	float fade = smoothstep(0.0, 0.25, along) * mix(0.55, 1.0, along) * (1.0 - smoothstep(0.8, 1.0, along));
 	float dust = texture(noise_tex, vec2(wpos.x * 0.35 + wpos.z * 0.2, wpos.y * 0.08 - TIME * 0.015)).r;
 	dust = mix(0.7, 1.25, dust);
 	// soft where it meets the rock and the floor
@@ -33,6 +34,6 @@ void fragment() {
 	vw.xyz /= vw.w;
 	float soft = clamp((VERTEX.z - vw.z) / 1.5, 0.0, 1.0);
 	float near = smoothstep(0.5, 3.0, length(VERTEX));
-	ALBEDO = vec3(0.0);
-	EMISSION = color * intensity * core * fade * dust * soft * near * 0.06;
+	// unshaded: what is written to ALBEDO is what is added to the screen (EMISSION is not used without lighting)
+	ALBEDO = color * intensity * core * fade * dust * soft * near * 0.06;
 }

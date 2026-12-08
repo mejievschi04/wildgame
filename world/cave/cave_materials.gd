@@ -8,6 +8,7 @@ static var _formation: ShaderMaterial
 static var _water: ShaderMaterial
 static var _shaft: ShaderMaterial
 static var _noise: Texture2D
+static var _puff: Texture2D
 
 
 static func noise_texture() -> Texture2D:
@@ -20,6 +21,27 @@ static func noise_texture() -> Texture2D:
 		img.generate_mipmaps()
 		_noise = ImageTexture.create_from_image(img)
 	return _noise
+
+
+## A soft round puff for dust, mist and spray: the noise inside a falloff to nothing at the edge, so a particle never
+## shows the square of its quad.
+static func puff_texture() -> Texture2D:
+	if _puff == null:
+		var n := FastNoiseLite.new()
+		n.seed = ForestWorld.SEED + 91
+		n.frequency = 0.09
+		n.fractal_octaves = 3
+		var size := 64
+		var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+		for y in size:
+			for x in size:
+				var d := Vector2(x + 0.5 - size * 0.5, y + 0.5 - size * 0.5).length() / (size * 0.5)
+				var fall := 1.0 - smoothstep(0.15, 1.0, d)
+				var v := 0.55 + 0.45 * (n.get_noise_2d(x, y) * 0.5 + 0.5)
+				img.set_pixel(x, y, Color(1.0, 1.0, 1.0, clampf(fall * fall * v, 0.0, 1.0)))
+		img.generate_mipmaps()
+		_puff = ImageTexture.create_from_image(img)
+	return _puff
 
 
 static func rock() -> ShaderMaterial:

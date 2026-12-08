@@ -473,7 +473,7 @@ func _decode_task(i: int) -> void:
 ## Reads a chunk file into mesh arrays and collision faces (worker thread: no scene or server calls).
 func _decode(i: int) -> Dictionary:
 	var raw := _read_packed(def.bake_dir.path_join(_chunks[i].file))
-	var out := {"surfaces": [], "faces": PackedVector3Array()}
+	var out := {"surfaces": [], "faces": PackedVector3Array(), "occ_verts": PackedVector3Array(), "occ_idx": PackedInt32Array()}
 	if raw.size() < 36:
 		return out
 	var count := raw.decode_u32(8)
@@ -517,6 +517,16 @@ func _decode(i: int) -> Dictionary:
 			arrays[Mesh.ARRAY_TANGENT] = tangents
 			arrays[Mesh.ARRAY_TEX_UV] = uvs
 		out.surfaces.append([kind, arrays])
+		if kind == 0:  # the rock (not the hillside copy) hides what is beyond it: an occluder for the renderer
+			var ov: PackedVector3Array = out.occ_verts
+			var oi: PackedInt32Array = out.occ_idx
+			var vb := ov.size()
+			ov.append_array(verts)
+			oi.resize(oi.size() + ni)
+			for k in ni:
+				oi[oi.size() - ni + k] = idx[k] + vb
+			out.occ_verts = ov
+			out.occ_idx = oi
 		var faces: PackedVector3Array = out.faces
 		var base := faces.size()
 		faces.resize(base + ni)
@@ -561,6 +571,17 @@ func _integrate(i: int, data: Dictionary) -> void:
 	body.add_child(cs)
 	add_child(body)
 	_nodes[i] = [mi, body]
+	# Occlusion culling: from inside, the rock hides the forest, the hills and the camps beyond it, so only what an
+	# opening shows is drawn (a room next to a mouth would otherwise draw the whole valley for a patch of daylight).
+	var ov: PackedVector3Array = data.occ_verts
+	if not ov.is_empty():
+		var occ := ArrayOccluder3D.new()
+		occ.set_arrays(ov, data.occ_idx)
+		var oi := OccluderInstance3D.new()
+		oi.name = "Occluder%d" % i
+		oi.occluder = occ
+		add_child(oi)
+		_nodes[i].append(oi)
 	mi.set_meta("rooms", _chunks[i].rooms)
 	mi.set_meta("exterior", bool(_chunks[i].get("exterior", false)))
 

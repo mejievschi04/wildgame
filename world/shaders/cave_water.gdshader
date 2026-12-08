@@ -8,7 +8,7 @@ render_mode cull_disabled, diffuse_burley, specular_schlick_ggx, depth_draw_alwa
 uniform sampler2D noise_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
-uniform vec3 deep_color = vec3(0.004, 0.012, 0.012);
+uniform vec3 deep_color = vec3(0.0);  // deep water shows nothing of its own: in the dark it is black, by a light it glints
 uniform vec3 shallow_tint = vec3(0.55, 0.68, 0.62);
 uniform float sky_light = 0.0;     // CaveDressing: daylight on this water (under the chimney)
 uniform vec4 falls[2];             // xz of a fall's foot, radius, strength: foam and broken water

@@ -37,6 +37,7 @@ var _gone: Dictionary = {}        # "cave:species" -> true: a resident that was 
 var _hole_cave: UndergroundCave
 var _hidden_far := false
 var _tick := 0.0
+var _flame_near := 0.0  # 0..1: how much a flame near the eye has the eyes adapted to it
 var _debug := OS.get_environment("WILD_CAVE_DEBUG") != ""
 
 
@@ -68,6 +69,10 @@ func build(w: ForestWorld) -> void:
 	add_child(audio)
 	if not caves.is_empty():
 		_set_terrain_hole(caves[0])
+	if world.day_night:
+		for l: Light3D in [world.day_night.sun, world.day_night.moon]:
+			if l:
+				l.light_cull_mask &= ~CaveDressing.SUNLESS_LAYER
 
 
 ## Grass keeps off the openings (MeadowGrass reads the group "grass_bare"), and the scatter off a margin round them.
@@ -114,7 +119,26 @@ func _mark_openings(cave: UndergroundCave) -> void:
 ## The terrain is not drawn over this cave's openings (the cave's own copy of the hillside is, cut open).
 func _set_terrain_hole(cave: UndergroundCave) -> void:
 	_hole_cave = cave
-	var img := Image.create_from_data(cave.nx, cave.nz, false, Image.FORMAT_L8, cave.hole)
+	# the bake keeps 0 / 1 per cell; as an L8 texture that 1 would read 1/255 and the shader's test (> 0.5) would
+	# never cut the heightmap: the hillside would stand across both mouths and over the chimney
+	# Two cells wider than the bake's hole: where the hillside only grazes the air of a mouth the heightmap would
+	# show green slivers through the tunnel's walls. The cave's own hillside copy is kept six cells round the hole
+	# (tools/gen_cave.py), so the ground stays covered.
+	var mask := PackedByteArray()
+	mask.resize(cave.hole.size())
+	const GROW := 2
+	for i in cave.hole.size():
+		if cave.hole[i] == 0:
+			continue
+		var ix := i % cave.nx
+		var iz := i / cave.nx
+		for dz in range(-GROW, GROW + 1):
+			for dx in range(-GROW, GROW + 1):
+				var jx := ix + dx
+				var jz := iz + dz
+				if jx >= 0 and jz >= 0 and jx < cave.nx and jz < cave.nz:
+					mask[jz * cave.nx + jx] = 255
+	var img := Image.create_from_data(cave.nx, cave.nz, false, Image.FORMAT_L8, mask)
 	var tex := ImageTexture.create_from_image(img)
 	var x0 := cave.g_lo.x - cave.vox * 0.5
 	var z0 := cave.g_lo.y - cave.vox * 0.5
@@ -290,11 +314,18 @@ func _process(delta: float) -> void:
 				_target_ug = clampf(1.0 - cave.sky_at(at) * 2.2, 0.0, 1.0)
 				break
 		_player_follow()
+		_flame_near = _flame_light(at) if _cam_cave else 0.0
 		_hide_far(_cam_cave != null and _cam_cave.camera_room() >= 0 and not _cam_room_outside())
 	# eyes adjust over a few seconds; going back out into daylight is quicker (pupils close fast)
 	var rate := 0.35 if _target_ug > underground else 0.9
 	underground = move_toward(underground, _target_ug, rate * delta)
-	var want_exp := lerpf(1.0, 2.3, smoothstep(0.2, 1.0, underground))
+	# the eyes open to the dark only as far as they had closed to the day: at night they are open already outside,
+	# and a cave boost would light the night seen from a mouth like noon
+	var day := DayNight.daylight
+	var want_exp := lerpf(1.0, lerpf(1.0, 2.3, day), smoothstep(0.2, 1.0, underground))
+	# a flame close by is what the eyes open to: with a torch in hand or a fire near, they close back down, so the lit
+	# rock reads as lit and is not burned out (the dark beyond the flame's reach stays dark)
+	want_exp = lerpf(want_exp, 1.0, _flame_near)
 	exposure = move_toward(exposure, want_exp, (0.25 if want_exp > exposure else 1.2) * delta)
 	if world.day_night:
 		world.day_night.underground = underground
@@ -307,6 +338,21 @@ func _process(delta: float) -> void:
 			underground, _target_ug, exposure, _cam_room_outside(), dn.sun.visible, dn.sun.light_energy,
 			dn.environment.ambient_light_energy, _cam_cave.sky_at(at) if _cam_cave else 1.0])
 	PerfMonitor.add_usec(&"cave", int(Time.get_ticks_usec() - t0))
+
+
+## How strongly a flame near the eye lights what it sees: the torch in the hand fully, a lit fire by its distance.
+func _flame_light(at: Vector3) -> float:
+	var player := _player()
+	if player:
+		var torch := player.get("_torch_light") as Light3D
+		if torch and torch.is_visible_in_tree():
+			return 1.0
+	var best := 0.0
+	for f: Node in world.get_tree().get_nodes_in_group("campfire"):
+		if f is Node3D and f.has_method("is_lit") and f.is_lit():
+			var d := (f as Node3D).global_position.distance_to(at)
+			best = maxf(best, 1.0 - smoothstep(3.0, 9.0, d))
+	return best
 
 
 func _cam_room_outside() -> bool:
@@ -333,8 +379,15 @@ func _hide_far(hide: bool) -> void:
 			node.visible = not hide
 
 
+## This world's player (not the first one in the group: a world being freed may still hold its own for a frame).
+func _player() -> Node3D:
+	if world.player is Node3D and is_instance_valid(world.player):
+		return world.player
+	return world.get_tree().get_first_node_in_group("player") as Node3D
+
+
 func _player_follow() -> void:
-	var player := world.get_tree().get_first_node_in_group("player") as Node3D
+	var player := _player()
 	if player == null:
 		return
 	var p := player.global_position + Vector3.UP * 0.5

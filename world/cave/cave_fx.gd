@@ -52,7 +52,9 @@ static func _soft_quad(size: float, color: Color, shaded: bool) -> QuadMesh:
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	m.vertex_color_use_as_albedo = true
 	m.albedo_color = color
-	m.albedo_texture = CaveMaterials.noise_texture()
+	m.albedo_texture = CaveMaterials.puff_texture()
+	m.proximity_fade_enabled = true  # no hard line where a puff meets the rock or the water
+	m.proximity_fade_distance = 0.6
 	# lit: seen only where a light (the shaft, a torch) finds it, never glowing on its own
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX if shaded else BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.disable_receive_shadows = true
