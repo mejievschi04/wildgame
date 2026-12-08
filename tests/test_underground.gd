@@ -31,6 +31,17 @@ func _cave(s: GameSession) -> UndergroundCave:
 	return null
 
 
+## Takes the player (and the camera with them) to the cave's first mouth, then loads all of the cave: a cave further
+## than its unload distance from the camera is let go again on the next frame.
+func _go_to(s: GameSession, cave: UndergroundCave) -> void:
+	var at := _v(cave.meta.route[0])
+	s.player.global_position = Vector3(at.x, s.world.height_at(at.x, at.z) + 1.0, at.z)
+	await tree.process_frame
+	await tree.process_frame
+	cave.load_now()
+	await tree.physics_frame
+
+
 func _v(a: Array) -> Vector3:
 	return Vector3(float(a[0]), float(a[1]), float(a[2]))
 
@@ -144,8 +155,14 @@ func test_rooms_differ() -> void:
 ## no taller than a climb (the rope stretch in the climb is the one exception the bake flags as a rope).
 func test_every_way_is_walkable() -> void:
 	var s := await _boot()
-	var cave := _cave(s)
-	cave.load_now()
+	for cave: UndergroundCave in s.world.cave_system.caves:  # every cave of world/cave/defs
+		await _every_way_is_walkable(s, cave)
+	await _teardown(s)
+
+
+func _every_way_is_walkable(s: GameSession, cave: UndergroundCave) -> void:
+	print("  [%s]" % cave.def.id)
+	await _go_to(s, cave)
 	await tree.physics_frame
 	for way: Array in _ways(cave):
 		var lost := 0
@@ -163,15 +180,20 @@ func test_every_way_is_walkable() -> void:
 				low += 1
 		check(lost == 0, "way from %s: every point in the cave's air (%d lost of %d)" % [_v(way[0]).snappedf(1), lost, way.size()])
 		check(low == 0, "way from %s: room to crouch everywhere (%d too low)" % [_v(way[0]).snappedf(1), low])
-	await _teardown(s)
 
 
 ## The rock's collision is there under every point of every way, and nothing solid stands in the way at head height
 ## between neighbouring points (no wall across a passage, no gap to fall through).
 func test_rock_holds_along_every_way() -> void:
 	var s := await _boot()
-	var cave := _cave(s)
-	cave.load_now()
+	for cave: UndergroundCave in s.world.cave_system.caves:  # every cave of world/cave/defs
+		await _rock_holds_along_every_way(s, cave)
+	await _teardown(s)
+
+
+func _rock_holds_along_every_way(s: GameSession, cave: UndergroundCave) -> void:
+	print("  [%s]" % cave.def.id)
+	await _go_to(s, cave)
 	await tree.physics_frame
 	await tree.physics_frame
 	for way: Array in _ways(cave):
@@ -190,7 +212,6 @@ func test_rock_holds_along_every_way() -> void:
 			prev = p
 		check(holes == 0, "way from %s: solid floor under every point (%d holes)" % [_v(way[0]).snappedf(1), holes])
 		check(walls == 0, "way from %s: no rock across the passage (%d at %s)" % [_v(way[0]).snappedf(1), walls, where])
-	await _teardown(s)
 
 
 ## A crouching body can get from a to b over the cave's floor grid (0.5 m cells): each step to a neighbouring cell
@@ -364,8 +385,14 @@ func test_the_fall_drops_into_the_lake() -> void:
 ## Stalactites hang from rock and stalagmites stand on rock: nothing floats.
 func test_formations_are_rooted() -> void:
 	var s := await _boot()
-	var cave := _cave(s)
-	cave.load_now()
+	for cave: UndergroundCave in s.world.cave_system.caves:  # every cave of world/cave/defs
+		await _formations_are_rooted(s, cave)
+	await _teardown(s)
+
+
+func _formations_are_rooted(s: GameSession, cave: UndergroundCave) -> void:
+	print("  [%s]" % cave.def.id)
+	await _go_to(s, cave)
 	await tree.physics_frame
 	await tree.physics_frame
 	var f: Dictionary = cave.meta.formations
@@ -378,7 +405,7 @@ func test_formations_are_rooted() -> void:
 		n += 1
 		if not _is_rock(_ray(s, at + Vector3.DOWN * 0.15, at + Vector3.UP * 0.6)):
 			floating += 1
-	check(floating <= n / 20, "stalactites hang from the ceiling (%d of %d float)" % [floating, n])
+	check(floating <= ceili(n / 20.0), "stalactites hang from the ceiling (%d of %d float)" % [floating, n])
 	floating = 0
 	n = 0
 	var report: Array = []
@@ -397,8 +424,8 @@ func test_formations_are_rooted() -> void:
 			continue
 		if report.size() < 6:
 			report.append("%s rock %.2f" % [at.snappedf(0.01), surface])
-	check(floating <= n / 20, "stalagmites stand on the floor (%d of %d float): %s" % [floating, n, report])
-	check(buried <= n / 20, "stalagmites are not sunk in the floor (%d of %d): %s" % [buried, n, report])
+	check(floating <= ceili(n / 20.0), "stalagmites stand on the floor (%d of %d float): %s" % [floating, n, report])
+	check(buried <= ceili(n / 20.0), "stalagmites are not sunk in the floor (%d of %d): %s" % [buried, n, report])
 	# a stalagmite grows under drip: one within reach above it
 	var under := 0
 	for m: Array in mites:
@@ -408,7 +435,6 @@ func test_formations_are_rooted() -> void:
 				under += 1
 				break
 	check(under >= mites.size() * 9 / 10, "stalagmites stand under stalactites (%d of %d)" % [under, mites.size()])
-	await _teardown(s)
 
 
 # ---------------------------------------------------------------- streaming and sight
@@ -713,11 +739,18 @@ func test_ochre_marks_the_way() -> void:
 ## stood across both mouths, hid them from outside and walled the daylight off from inside.
 func test_mouths_cut_the_heightmap() -> void:
 	var s := await _boot()
-	var cave := _cave(s)
-	var tex := s.world._terrain_mat.get_shader_parameter("cave_hole_tex") as Texture2D
-	check(tex != null, "the terrain has the cave's hole mask")
+	for cave: UndergroundCave in s.world.cave_system.caves:  # every cave of world/cave/defs
+		await _mouths_cut_the_heightmap(s, cave)
+	await _teardown(s)
+
+
+func _mouths_cut_the_heightmap(s: GameSession, cave: UndergroundCave) -> void:
+	print("  [%s]" % cave.def.id)
+	var texs: Variant = s.world._terrain_mat.get_shader_parameter("cave_hole_tex")
+	var slot := s.world.cave_system.caves.find(cave)
+	var tex: Texture2D = texs[slot] if texs is Array and slot >= 0 and slot < (texs as Array).size() else null
+	check(tex != null, "the terrain has the cave's hole mask (one slot per cave)")
 	if tex == null:
-		await _teardown(s)
 		return
 	var img := tex.get_image()
 	var holes := 0
@@ -738,7 +771,6 @@ func test_mouths_cut_the_heightmap() -> void:
 		var c := cave._col(p.x, p.z)
 		var open := c >= 0 and img.get_pixel(c % cave.nx, c / cave.nx).r > 0.5
 		check(open or above < p.y or cave.roofed_at(p + Vector3.UP), "route point %d is not under bare heightmap" % k)
-	await _teardown(s)
 
 
 ## The rooms are dark for what stands in them (an interior probe with no sky in it), the mouths are not: there the

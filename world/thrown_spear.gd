@@ -418,7 +418,7 @@ func _material(body: Node, normal: Vector3) -> StringName:
 	if body is ResourceNode:
 		return &"wood" if String((body as ResourceNode).kind).begins_with("tree") else &"stone"
 	if body.is_in_group("terrain"):
-		if body.get_parent() is Cave:
+		if body.get_parent() is UndergroundCave:  # the rock of a cave
 			return &"stone"
 		return &"soil" if normal.y > 0.6 else &"stone"  # steep faces are rock
 	return &"stone"

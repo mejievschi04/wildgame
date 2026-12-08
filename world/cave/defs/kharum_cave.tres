@@ -1,0 +1,29 @@
+[gd_resource type="Resource" script_class="CaveDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://world/cave/cave_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"kharum_cave"
+name_key = "CAVE_KHARUM"
+bake_dir = "res://assets/caves/kharum_cave"
+families = PackedStringArray("mountain", "den")
+preload_distance = 140.0
+unload_distance = 420.0
+deep_temperature = 4.0
+humidity = 0.7
+journal_key = "JOURNAL_CAVE_KHARUM"
+residents = {
+"bear": "den"
+}
+stashes = {
+"kharum_cache": {
+"arrow": 6,
+"bandage": 2,
+"bone": 6,
+"bone_needle": 1,
+"hide": 2,
+"meat_dried": 2,
+"rope": 3
+}
+}

@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="CaveDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://world/cave/cave_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"varkai_grotto"
+name_key = "CAVE_VARKAI"
+bake_dir = "res://assets/caves/varkai_grotto"
+families = PackedStringArray("grotto", "den")
+preload_distance = 120.0
+unload_distance = 380.0
+deep_temperature = 16.0
+humidity = 1.0
+journal_key = "JOURNAL_CAVE_VARKAI"
+residents = {
+"smilodon": "den"
+}
+stashes = {
+"varkai_cache": {
+"arrow": 4,
+"flint": 6,
+"hide_armor": 1,
+"leather_strips": 3,
+"sinew": 4,
+"stitched_bandage": 1
+}
+}

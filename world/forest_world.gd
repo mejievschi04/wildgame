@@ -25,7 +25,6 @@ const GLACIER_HALF_W := 170.0
 const TERRAIN_BIN := Layout.TERRAIN_DIR + "height.bin"
 const TERRAIN_MASKS := Layout.TERRAIN_DIR + "masks.png"
 const STREAMS_JSON := Layout.TERRAIN_DIR + "streams.json"
-const CAVES_JSON := Layout.TERRAIN_DIR + "caves.json"
 const BAKE_N := 4097
 const BAKE_CELL := SIZE / (BAKE_N - 1)
 const CREEK_HASH := 32.0
@@ -94,7 +93,6 @@ var _noise := FastNoiseLite.new()
 var _landform := FastNoiseLite.new()
 var _detail := FastNoiseLite.new()
 var terrain_lod: TerrainLod
-var caves: Array[Cave] = []
 ## The baked underground caves (world/cave/): streamed meshes, rooms, water, light and sound under the hill.
 var cave_system: CaveSystem
 var landmarks: Landmarks
@@ -602,80 +600,24 @@ func water_current(x: float, z: float, y: float = NAN) -> Vector2:
 	return flow
 
 
-## Caves cut into the bake (data/caves.json): each gets its rock roof; their ground is kept clear of scatter.
+## The caves under the hills (world/cave/, data/caves/<id>.json baked by tools/gen_cave.py). The first two caves were
+## trenches cut into the heightmap under a roof mesh; tools/fill_old_cave_cuts.py put the hill back over them, and
+## Kharum and Varkai are baked caves like the rest.
 func _build_caves() -> void:
-	var f := FileAccess.open(CAVES_JSON, FileAccess.READ)
-	var d: Variant = JSON.parse_string(f.get_as_text()) if f else null
-	if not d is Dictionary:
-		return
-	for def: Dictionary in d.get("caves", []):
-		var cave := Cave.new()
-		cave.add_to_group("far_scenery")
-		add_child(cave)
-		cave.build(self, def, _terrain_mat)
-		caves.append(cave)
-		for r: Dictionary in cave.rings:
-			var c := Vector2(float(r.x), float(r.z))
-			var reach := float(r.r)
-			var l := -reach
-			while l <= reach:
-				var p := c + cave.side * l
-				_occupy(p.x, p.y, 3.0)
-				l += 3.0
-		var t := -cave.mouth - 14.0
-		while t < cave.mouth:  # the open approach
-			var p := cave.entry + cave.dir * t
-			_occupy(p.x, p.y, 6.0)
-			t += 3.0
-		_place_cave_cache(cave)
 	if not menu_mode:
 		cave_system = CaveSystem.new()
 		add_child(cave_system)
 		cave_system.build(self)
 
 
-## What someone hid in the dark at the back of a cave, worth the walk in with a torch.
-const CAVE_CACHES := {
-	"kharum_cave": {&"rope": 3, &"bone": 6, &"arrow": 6, &"hide": 2, &"bandage": 2, &"meat_dried": 2, &"bone_needle": 1},
-	"varkai_grotto": {&"flint": 6, &"sinew": 4, &"leather_strips": 3, &"arrow": 4, &"stitched_bandage": 1, &"hide_armor": 1},
-}
-const CAVE_CACHE_DEFAULT := {&"rope": 2, &"bone": 4, &"flint": 3, &"bandage": 1, &"meat_dried": 1}
-
-
-func _place_cave_cache(cave: Cave) -> void:
-	var spot: Dictionary = {}
-	for r: Dictionary in cave.rings:  # the deepest ring that still has room to stand
-		if float(r.hw) >= 1.8 and float(r.h) >= 2.0:
-			spot = r
-	if spot.is_empty():
-		return
-	var stash := Stash.new()
-	stash.name = "CaveCache_%s" % cave.id
-	stash.save_id = "cave_cache_%s" % cave.id
-	stash.journal_key = "JOURNAL_CAVE_CACHE"
-	stash.contents = CAVE_CACHES.get(cave.id, CAVE_CACHE_DEFAULT).duplicate()
-	add_child(stash)
-	var side_off := cave.side * (float(spot.hw) - 1.0)
-	var at := Vector2(float(spot.x) + side_off.x, float(spot.z) + side_off.y)
-	stash.global_position = Vector3(at.x, maxf(float(spot.floor), height_at(at.x, at.y)), at.y)
-	stash.rotation.y = float(absi(hash(cave.id)) % 628) / 100.0
-	_nodes[stash.save_id] = stash
-
-
-## True over a cave's cut (its approach, trench and roof), widened by `margin`.
+## True near a cave's opening, widened by `margin`: keeps trees, rocks and scatter off the mouths.
 func in_cave_cut(x: float, z: float, margin: float = 0.0) -> bool:
-	for cave in caves:
-		if cave.covers(x, z, margin):
-			return true
 	return cave_system != null and cave_system.near_opening(x, z, margin + 2.0)
 
 
 ## The cave around `pos`, or null.
-func cave_at(pos: Vector3) -> Cave:
-	for cave in caves:
-		if cave.contains(pos):
-			return cave
-	return null
+func cave_at(pos: Vector3) -> UndergroundCave:
+	return cave_system.cave_at(pos + Vector3.UP * 0.5) if cave_system else null
 
 
 ## Terrain height at (x, z) (the backdrop samples it beyond the map's edge too).
@@ -1884,8 +1826,6 @@ func is_indoors(pos: Vector3) -> bool:
 ## Extra insulation (°C) from shelters: inside a built dwelling, or on a roofed foundation.
 func get_shelter_at(pos: Vector3) -> float:
 	var best := 10.0 if is_indoors(pos) else 0.0
-	for cave in caves:
-		best = maxf(best, cave.shelter_at(pos))
 	if cave_system:
 		best = maxf(best, cave_system.shelter_at(pos + Vector3.UP * 0.9))
 	for p: BuildingPiece in pieces_near(pos, 7.0):

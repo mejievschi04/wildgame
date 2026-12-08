@@ -1,7 +1,9 @@
 # Peșteri
 
-Sistemul subteran pornește de la o singură peșteră demonstrativă, **Peștera celor Trei Focuri** (`three_fires`), cum
-cere vertical slice-ul (§22). Nu sunt generate alte peșteri până nu e validată aceasta în joc.
+Sistemul subteran a pornit de la o singură peșteră demonstrativă, **Peștera celor Trei Focuri** (`three_fires`), cum
+cere vertical slice-ul (§22). Acum are trei peșteri, toate coapte din plan cu același generator: Trei Focuri, **Harum**
+(`kharum_cave`) și **Grota Varkai** (`varkai_grotto`). Ultimele două erau înainte șanțuri tăiate în teren, acoperite
+cu un acoperiș de mesh (`world/cave.gd`, șters).
 
 ## Arhitectura
 
@@ -10,9 +12,9 @@ nu se generează la rulare.
 
 | Componentă (specificație) | Unde e |
 |---|---|
-| CaveDefinition | `world/cave/cave_definition.gd` + `world/cave/defs/three_fires.tres` (Resource) |
+| CaveDefinition | `world/cave/cave_definition.gd` + `world/cave/defs/<id>.tres` (Resource), câte una pe peșteră |
 | CaveGenerator | `tools/gen_cave.py`: SDF deformat (tuneluri, camere, puțuri, coloane, pod natural) → surface nets pe 0,5 m, bucăți de 16 m |
-| Planul peșterii (camere, conexiuni, recuzită) | `data/caves/three_fires.json` |
+| Planul peșterii (camere, conexiuni, recuzită) | `data/caves/<id>.json` |
 | CaveManager | `world/cave/cave_system.gd`: interogări (podea, apă, cer, temperatură, umezeală), salvare, construcții, marcaje |
 | CaveStreamingManager | `world/cave/underground_cave.gd`: bucăți decodate pe fire de lucru, cel mult 2,5 ms/cadru pe firul principal, preîncărcare la 140 m, descărcare la 420 m |
 | CaveVisibilityManager | `underground_cave.gd` (`update_visibility`): ce camere se văd din camera curentă (PVS calculat la bake) |
@@ -122,11 +124,11 @@ triunghiuri, 1014 stalactite, 346 de stalagmite.
 
 ## Ce nu e făcut
 
-- **Peșterile de gheață** și celelalte familii ca peșteri separate: există o singură peșteră, care combină calcar,
-  râu, vizuină, urme umane și cavernă mare. Gheața are nevoie de un plan nou, de materiale de gheață (texturi cu
+- **Peșterile de gheață**: Trei Focuri combină calcar, râu, vizuină, urme umane și cavernă mare; Harum e o peșteră
+  de munte uscată, Varkai o grotă umedă. Gheața are nevoie de un plan nou, de materiale de gheață (texturi cu
   licență verificată) și de o trecere artistică.
-- **Generare procedurală pentru mai multe peșteri** în lume: generatorul merge pentru orice plan și orice seed, dar
-  planurile se scriu de mână.
+- **Generare procedurală a planurilor**: generatorul merge pentru orice plan și orice seed, dar planurile se scriu
+  de mână.
 - Lilieci vizibili, rozătoare, insecte, NPC-uri în peșteri (liliecii sunt doar sunet).
 - Obsidian, sare: geologia acestei peșteri (calcar) nu le justifică.
 - LOD pe mesh-urile peșterii: întreaga peșteră are ~154k triunghiuri, iar camerele nevăzute nu se desenează.
@@ -159,6 +161,34 @@ Problemele găsite în capturile primei runde, rezolvate și verificate în joc:
 Generatorul are acum și o greșeală prinsă: distanța față de axa unui tunel trebuie să numere și partea de-a lungul
 axei, altfel fiecare tunel continuă în linie dreaptă prin deal (gaura din teren crescuse de la 777 la 2721 de
 celule). Apa nu mai umple locurile unde tavanul coboară în ea (cel puțin 25 cm de aer deasupra).
+
+## Harum și Varkai mutate pe sistemul nou (8 decembrie)
+
+Cele două peșteri vechi erau un șanț tăiat în teren de `bake_reference_world.py` (`gen_terrain.carve_caves`), cu un
+movilă înălțată peste el și un acoperiș de mesh (`world/cave.gd`). Acum sunt peșteri coapte ca Trei Focuri:
+
+- **Terenul**: `tools/fill_old_cave_cuts.py` umple șanțul și movila ca o membrană întinsă din solul neatins din jur
+  (relaxare). Rezultatul: Harum 1464 de celule ridicate cu până la 12,3 m, Varkai 780 cu până la 7,8 m. Copia
+  originală rămâne în `height.bin.pre_cave_fill` (doar local, nu în commit). Bake-ul lumii nu mai taie șanțuri.
+- **Harum** (`data/caves/kharum_cave.json`): gura la capătul râpei de sub Creasta de Piatră, o sală cu vatra
+  vânătorilor, o pantă de grohotiș în jos spre sala ursului și vizuina lui, o strâmtoare spre nișa cu ascunzătoarea.
+  Uscată și rece (4 °C în adânc); urșii au acum casa în vizuină (rezident), nu pe o zonă din `animal_ranges.json`.
+- **Varkai** (`data/caves/varkai_grotto.json`): o rampă care coboară sub o streașină de stâncă la marginea junglei,
+  o sală care picură, cu un ochi de apă și curgeri de calcită, vizuina smilodonului în nord, o nișă în spate cu
+  ascunzătoarea și puncte de ocru. Caldă și udă (16 °C).
+- **Ascunzătorile** își păstrează `save_id`-ul vechi (`cave_cache_<peșteră>`), deci salvările și pasul „găsește ce
+  ascund peșterile” rămân valabile. Conținutul e în `stashes` din definiție.
+- **Gaura din teren** suportă acum până la 4 peșteri (`CAVE_HOLES` în `terrain.gdshader`, o mască pe peșteră).
+- Animalele din vizuini nu mai sunt scoase de `Wildlife.balance` (vin și pleacă odată cu peștera).
+- Testele generice din `test_underground.gd` (trasee, roca de sub trasee, formațiuni, găuri în teren) rulează pe
+  toate peșterile. `test_world::test_caves` și `test_survival_loop::test_caves_hide_a_cache` sunt rescrise pe
+  sistemul nou.
+
+Capturile din joc au prins două greșeli de plan: un bloc de stâncă (`outcrop`) pus pe fundul plat al văii arăta ca
+o ciupercă de piatră cu plăci în aer, iar o gură care începea în vale, cu podeaua peste sol, tăia terenul pe o
+suprafață mare. Gurile pornesc acum la piciorul pantei, cu podeaua puțin sub sol, iar stâncile de la gură sunt mici
+și îngropate în deal. Testele au prins și o eroare de shader: `hint_default_black` nu e permis pe un array de
+texturi, așa că terenul nu se compila.
 
 ## Necesită intervenție artistică
 

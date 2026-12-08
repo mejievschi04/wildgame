@@ -103,6 +103,8 @@ func balance() -> void:
 	for a in living():
 		if a.state in [Animal.State.CHASE, Animal.State.ATTACK]:
 			continue
+		if a.has_meta("cave_den"):  # a den's owner comes and goes with its cave (CaveDressing), not with the grounds
+			continue
 		if _wolf_retires_by_day(a, p.global_position):
 			a.queue_free()
 			continue

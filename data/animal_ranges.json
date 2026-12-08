@@ -5,13 +5,11 @@
 		{"id": "tavren_pack", "at": [-2200, -2900], "radius": 70, "name": "Lupi — pădurea veche"}
 	],
 	"bear": [
-		{"id": "kharum_cave", "at": [-2560, -760], "radius": 40, "name": "Urs — peștera din Stone Spine"}
 	],
 	"lion": [
 		{"id": "south_jungle", "at": [2700, 2900], "radius": 80, "name": "Lei — jungla de sud-est"}
 	],
 	"smilodon": [
-		{"id": "varkai_grotto", "at": [1710, 1267], "radius": 35, "name": "Smilodon — grota de la marginea junglei"}
 	],
 	"rhino": [
 		{"id": "east_steppe", "at": [2300, -500], "radius": 70, "name": "Rinoceri — stepa de est"}

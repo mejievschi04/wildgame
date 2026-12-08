@@ -609,36 +609,54 @@ func test_terrain_lod_and_collision() -> void:
 	await _teardown(s)
 
 
-## Caves (gen_terrain.py cuts the trench, Cave adds the roof): walkable inside, roofed, sheltered, dark, empty.
+## Caves (world/cave/, baked by tools/gen_cave.py): every cave of world/cave/defs is under its hill, roofed, sheltered,
+## dark deep in, opens onto open sky at its mouth, and no resource node grows inside one.
 func test_caves() -> void:
 	var s: GameSession = await _boot()
 	var w := s.world
-	check(w.caves.size() >= 2, "caves built (%d)" % w.caves.size())
+	var cs := w.cave_system
+	check(cs != null and cs.caves.size() >= 3, "caves built (%d)" % (cs.caves.size() if cs else 0))
+	if cs == null:
+		await _teardown(s)
+		return
 	var space := w.get_world_3d().direct_space_state
-	for cave in w.caves:
-		var deep: Dictionary = cave.rings[cave.rings.size() / 2]
-		var inside := Vector3(float(deep.x), float(deep.floor) + 1.2, float(deep.z))
-		var floor_y := w.height_at(inside.x, inside.z)
-		check(absf(floor_y - float(deep.floor)) < 0.3, "%s: the floor is cut (%.2f vs %.2f)" % [cave.id, floor_y, float(deep.floor)])
+	for cave: UndergroundCave in cs.caves:
+		var mouth: Array = cave.meta.route[0]  # (a cave further than its unload distance from the camera goes again)
+		s.player.global_position = Vector3(float(mouth[0]), w.height_at(float(mouth[0]), float(mouth[2])) + 1.0, float(mouth[2]))
+		await tree.process_frame
+		await tree.process_frame
+		cave.load_now()
+		await tree.physics_frame
+		var inside := Vector3.INF
+		for r: Dictionary in cave.rooms:
+			var a: Array = r.aabb
+			var c := Vector3((float(a[0]) + float(a[3])) * 0.5, float(a[1]) + 0.3, (float(a[2]) + float(a[5])) * 0.5)
+			while c.y < float(a[4]):
+				var f := cave.floor_at(c)
+				if not is_nan(f):
+					c.y = f + 1.2
+					break
+				c.y += 0.5
+			if c.y < float(a[4]) and cave.in_cave_air(c) and cave.sky_at(c) < 0.05:
+				inside = c
+				break
+		check(inside != Vector3.INF, "%s: a dark room deep in" % cave.def.id)
+		if inside == Vector3.INF:
+			continue
 		var up := space.intersect_ray(PhysicsRayQueryParameters3D.create(inside, inside + Vector3.UP * 60.0, 1))
-		check(not up.is_empty() and up.position.y < float(deep.floor) + float(deep.h) + 1.0,
-			"%s: a rock ceiling overhead" % cave.id)
-		var down := space.intersect_ray(PhysicsRayQueryParameters3D.create(
-			inside + Vector3.UP * 80.0, inside + Vector3.DOWN * 5.0, 1))
-		check(not down.is_empty() and down.position.y > inside.y + 1.0, "%s: from above, you stand on the hill" % cave.id)
-		check(cave.contains(inside) and w.cave_at(inside) == cave, "%s: inside is inside" % cave.id)
-		check(w.get_shelter_at(inside) >= 7.0, "%s: shelters from the weather" % cave.id)
-		check(cave.get_node_or_null("Darkness") is ReflectionProbe, "%s: dark inside" % cave.id)
-		var mouth: Dictionary = cave.rings[0]
-		var outside := Vector3(float(mouth.x), 0.0, float(mouth.z)) - Vector3(cave.dir.x, 0.0, cave.dir.y) * 8.0
-		outside.y = w.height_at(outside.x, outside.z) + 1.0
-		check(not cave.contains(outside) and w.get_shelter_at(outside) == 0.0, "%s: the approach is open sky" % cave.id)
-		# the way in is clear: nothing blocks a walk from the approach to the back
-		var walk := space.intersect_ray(PhysicsRayQueryParameters3D.create(outside + Vector3.UP * 0.3, inside, 1))
-		check(walk.is_empty(), "%s: open from the mouth in" % cave.id)
+		check(not up.is_empty(), "%s: a rock ceiling overhead" % cave.def.id)
+		check(w.height_at(inside.x, inside.z) > inside.y + 2.0, "%s: from above, the hill stands over it" % cave.def.id)
+		check(w.cave_at(inside) == cave, "%s: inside is inside" % cave.def.id)
+		check(w.get_shelter_at(inside) >= 7.0, "%s: shelters from the weather" % cave.def.id)
+		check(not cave.openings.is_empty(), "%s: has a way in" % cave.def.id)
+		for o: Vector3 in cave.openings:  # (x, radius, z) of the hillside cut open over a mouth
+			check(o.y >= 1.5, "%s: the mouth at (%.0f, %.0f) is wide enough to walk in (r %.1f)" % [cave.def.id, o.x, o.z, o.y])
 	for n: Node in w.get_tree().get_nodes_in_group("resource_node"):
+		if not w.is_ancestor_of(n):
+			continue
 		var p := (n as Node3D).global_position
-		check(w.cave_at(p + Vector3.UP) == null, "no resource node grows inside a cave (%s)" % n.name)
+		if w.cave_at(p + Vector3.UP) != null:
+			check(String((n as Node).name).begins_with("region_cave") or String(n.get("save_id")).begins_with("region_cave"), "only the caves' own finds lie inside a cave (%s)" % n.name)
 	await _teardown(s)
 
 

@@ -34,7 +34,6 @@ const MARKS_PER_OCHRE := 4
 const MARK_TEXTURE := "res://assets/textures/cave/paintings/T_Painting_dots.png"
 var _marks_node: Node3D
 var _gone: Dictionary = {}        # "cave:species" -> true: a resident that was killed
-var _hole_cave: UndergroundCave
 var _hidden_far := false
 var _tick := 0.0
 var _flame_near := 0.0  # 0..1: how much a flame near the eye has the eyes adapted to it
@@ -67,8 +66,7 @@ func build(w: ForestWorld) -> void:
 	audio.name = "CaveAudio"
 	audio.system = self
 	add_child(audio)
-	if not caves.is_empty():
-		_set_terrain_hole(caves[0])
+	_set_terrain_holes()
 	if world.day_night:
 		for l: Light3D in [world.day_night.sun, world.day_night.moon]:
 			if l:
@@ -117,8 +115,31 @@ func _mark_openings(cave: UndergroundCave) -> void:
 
 
 ## The terrain is not drawn over this cave's openings (the cave's own copy of the hillside is, cut open).
-func _set_terrain_hole(cave: UndergroundCave) -> void:
-	_hole_cave = cave
+const MAX_HOLES := 4  # terrain.gdshader CAVE_HOLES
+
+
+func _set_terrain_holes() -> void:
+	var texs: Array[Texture2D] = []
+	var rects := PackedVector4Array()
+	for cave in caves:
+		if texs.size() == MAX_HOLES:
+			push_warning("CaveSystem: more caves than terrain hole slots; %s keeps the hillside" % cave.def.id)
+			break
+		var hole := _hole_texture(cave)
+		texs.append(hole[0])
+		rects.append(hole[1])
+	while texs.size() < MAX_HOLES:
+		texs.append(null)
+		rects.append(Vector4.ZERO)
+	for m: ShaderMaterial in [world._terrain_mat, world.terrain_lod.far_material if world.terrain_lod else null]:
+		if m == null:
+			continue
+		m.set_shader_parameter("cave_hole_tex", texs)
+		m.set_shader_parameter("cave_hole_rect", rects)
+
+
+## [mask texture, rect] of the heightmap cells a cave opens.
+func _hole_texture(cave: UndergroundCave) -> Array:
 	# the bake keeps 0 / 1 per cell; as an L8 texture that 1 would read 1/255 and the shader's test (> 0.5) would
 	# never cut the heightmap: the hillside would stand across both mouths and over the chimney
 	# Two cells wider than the bake's hole: where the hillside only grazes the air of a mouth the heightmap would
@@ -142,12 +163,7 @@ func _set_terrain_hole(cave: UndergroundCave) -> void:
 	var tex := ImageTexture.create_from_image(img)
 	var x0 := cave.g_lo.x - cave.vox * 0.5
 	var z0 := cave.g_lo.y - cave.vox * 0.5
-	var rect := Vector4(x0, z0, x0 + cave.nx * cave.vox, z0 + cave.nz * cave.vox)
-	for m: ShaderMaterial in [world._terrain_mat, world.terrain_lod.far_material if world.terrain_lod else null]:
-		if m == null:
-			continue
-		m.set_shader_parameter("cave_hole_tex", tex)
-		m.set_shader_parameter("cave_hole_rect", rect)
+	return [tex, Vector4(x0, z0, x0 + cave.nx * cave.vox, z0 + cave.nz * cave.vox)]
 
 
 # ---------------------------------------------------------------- queries

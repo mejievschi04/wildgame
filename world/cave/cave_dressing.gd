@@ -207,8 +207,10 @@ func _props() -> void:
 				_own(room, _tools(_v(p.pos)))
 			"stash":
 				var s := Stash.new()
-				s.save_id = "region_cave_%s_%s" % [cid, p.get("id", "stash")]
-				s.journal_key = "JOURNAL_CAVE_ARUUN"
+				# (a plan may keep an older id: the hunters' caches of Kharum and Varkai were "cave_cache_<cave>" before
+				# those caves were baked, and the hold's "find what the caves hide" step counts those)
+				s.save_id = String(p.get("save_id", "region_cave_%s_%s" % [cid, p.get("id", "stash")]))
+				s.journal_key = String(p.get("journal", "JOURNAL_CAVE_ARUUN"))
 				s.contents = {}
 				for k: String in cave.def.stashes.get(p.get("id", ""), {}):
 					s.contents[StringName(k)] = int(cave.def.stashes[p.id][k])
@@ -645,6 +647,8 @@ func _water() -> void:
 		return
 	var nv := raw.decode_u32(4)
 	var ni := raw.decode_u32(8)
+	if nv == 0 or ni == 0:  # a dry cave (Kharum)
+		return
 	var o := 12
 	var verts := raw.slice(o, o + nv * 12).to_vector3_array()
 	o += nv * 12

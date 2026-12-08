@@ -27,10 +27,12 @@ uniform float rain_wetness = 0.0;
 // TerrainLod's far mesh: drop its pixels inside the window the full-resolution chunks cover (xz min, xz max)
 uniform bool far_mesh = false;
 uniform vec4 hole = vec4(0.0);
-// CaveSystem: the openings of a cave (the heightmap is neither drawn nor solid there: the cave's own copy of the
-// hillside, cut open, is). cave_cover = 1 on that copy, which uses this material too.
-uniform sampler2D cave_hole_tex : hint_default_black, filter_nearest;
-uniform vec4 cave_hole_rect = vec4(0.0);
+// CaveSystem: the openings of each cave (the heightmap is neither drawn nor solid there: the cave's own copy of the
+// hillside, cut open, is). cave_cover = 1 on that copy, which uses this material too. One mask and its rect (x0, z0,
+// x1, z1) per cave; an unused slot has an empty rect.
+const int CAVE_HOLES = 4;
+uniform sampler2D cave_hole_tex[CAVE_HOLES] : filter_nearest;  // (an empty slot has a zero rect: never sampled)
+uniform vec4 cave_hole_rect[CAVE_HOLES];
 instance uniform float cave_cover = 0.0;
 
 varying vec3 wpos;
@@ -46,10 +48,14 @@ void fragment() {
 	if (far_mesh && wpos.x > hole.x && wpos.z > hole.y && wpos.x < hole.z && wpos.z < hole.w) {
 		discard;
 	}
-	if (cave_cover < 0.5 && wpos.x > cave_hole_rect.x && wpos.z > cave_hole_rect.y && wpos.x < cave_hole_rect.z && wpos.z < cave_hole_rect.w) {
-		vec2 huv = (wpos.xz - cave_hole_rect.xy) / (cave_hole_rect.zw - cave_hole_rect.xy);
-		if (texture(cave_hole_tex, huv).r > 0.5) {
-			discard;
+	if (cave_cover < 0.5) {
+		for (int i = 0; i < CAVE_HOLES; i++) {
+			vec4 r = cave_hole_rect[i];
+			if (wpos.x > r.x && wpos.z > r.y && wpos.x < r.z && wpos.z < r.w) {
+				if (texture(cave_hole_tex[i], (wpos.xz - r.xy) / (r.zw - r.xy)).r > 0.5) {
+					discard;
+				}
+			}
 		}
 	}
 	float n1 = texture(macro_noise, wpos.xz * 0.013).r;

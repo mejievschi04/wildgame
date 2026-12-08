@@ -1,0 +1,500 @@
+{
+ "_doc": "Kharum: a mountain cave in the dark rock of the Stone Spine, at the head of a gully (tools/gen_cave.py bakes it into assets/caves/kharum_cave/; the trench of the first Kharum was filled back by tools/fill_old_cave_cuts.py). A hunters' fireplace in the mouth hall, a scree down to the bear's hall and its den, a squeeze to the niche where someone hid a bundle. Same conventions as three_fires.json.",
+ "id": "kharum_cave",
+ "seed": 41207,
+ "voxel": 0.5,
+ "chunk": 32,
+ "elements": [
+  {
+   "id": "mouth_a",
+   "kind": "tunnel",
+   "zone": "entrance",
+   "family": 1,
+   "floor": 1,
+   "wet": 0.05,
+   "calcite": 0,
+   "drip": 0,
+   "roots": 0.6,
+   "irregular": 0.5,
+   "points": [
+    [
+     -2459,
+     59.0,
+     -762.8,
+     3.2,
+     4.2
+    ],
+    [
+     -2450,
+     59.8,
+     -764,
+     3.0,
+     4.0
+    ],
+    [
+     -2441,
+     60.4,
+     -765,
+     3.1,
+     4.3
+    ],
+    [
+     -2435,
+     60.6,
+     -765.5,
+     3.2,
+     4.5
+    ]
+   ]
+  },
+  {
+   "id": "hall",
+   "kind": "room",
+   "zone": "twilight",
+   "family": 1,
+   "floor": 1,
+   "wet": 0.1,
+   "calcite": 0.05,
+   "drip": 0.2,
+   "irregular": 0.45,
+   "center": [
+    -2432,
+    60.6,
+    -765
+   ],
+   "size": [
+    7.5,
+    5.5,
+    6.0
+   ],
+   "yaw": 15
+  },
+  {
+   "id": "scree",
+   "kind": "tunnel",
+   "zone": "descent",
+   "family": 1,
+   "floor": 1,
+   "wet": 0.15,
+   "calcite": 0.1,
+   "drip": 0.3,
+   "irregular": 0.9,
+   "points": [
+    [
+     -2426,
+     60.6,
+     -760,
+     2.6,
+     3.8
+    ],
+    [
+     -2414,
+     59.2,
+     -753,
+     2.3,
+     3.6
+    ],
+    [
+     -2398,
+     57.6,
+     -748,
+     2.7,
+     4.2
+    ],
+    [
+     -2388,
+     57.3,
+     -747,
+     2.8,
+     4.2
+    ]
+   ]
+  },
+  {
+   "id": "bear_hall",
+   "kind": "room",
+   "zone": "junction",
+   "family": 1,
+   "floor": 1,
+   "wet": 0.2,
+   "calcite": 0.2,
+   "drip": 0.6,
+   "irregular": 0.5,
+   "center": [
+    -2384,
+    57.2,
+    -746
+   ],
+   "size": [
+    9.5,
+    7.0,
+    7.5
+   ],
+   "yaw": -10
+  },
+  {
+   "id": "den_way",
+   "kind": "tunnel",
+   "zone": "den",
+   "family": 1,
+   "floor": 0,
+   "wet": 0.2,
+   "calcite": 0,
+   "drip": 0.15,
+   "irregular": 0.9,
+   "points": [
+    [
+     -2382,
+     57.3,
+     -741,
+     2.0,
+     3.0
+    ],
+    [
+     -2380,
+     57.4,
+     -737,
+     1.9,
+     2.9
+    ],
+    [
+     -2377.5,
+     57.5,
+     -733.5,
+     2.0,
+     3.0
+    ]
+   ]
+  },
+  {
+   "id": "den",
+   "kind": "room",
+   "zone": "den",
+   "family": 1,
+   "floor": 0,
+   "wet": 0.2,
+   "calcite": 0,
+   "drip": 0.15,
+   "irregular": 0.8,
+   "center": [
+    -2377,
+    57.5,
+    -733
+   ],
+   "size": [
+    4.6,
+    3.2,
+    3.8
+   ],
+   "yaw": 30
+  },
+  {
+   "id": "squeeze",
+   "kind": "tunnel",
+   "zone": "crawl",
+   "family": 1,
+   "floor": 2,
+   "wet": 0.1,
+   "calcite": 0.1,
+   "drip": 0.1,
+   "irregular": 1.2,
+   "points": [
+    [
+     -2381,
+     57.2,
+     -754,
+     1.8,
+     2.8
+    ],
+    [
+     -2374,
+     56.6,
+     -765,
+     1.4,
+     2.2
+    ],
+    [
+     -2367,
+     56.3,
+     -773,
+     1.6,
+     2.4
+    ],
+    [
+     -2363.5,
+     56.2,
+     -777,
+     1.6,
+     2.4
+    ]
+   ]
+  },
+  {
+   "id": "niche",
+   "kind": "room",
+   "zone": "sanctuary",
+   "family": 1,
+   "floor": 2,
+   "wet": 0.05,
+   "calcite": 0.25,
+   "drip": 0.1,
+   "irregular": 0.9,
+   "center": [
+    -2362,
+    56.1,
+    -779
+   ],
+   "size": [
+    3.6,
+    3.0,
+    3.0
+   ],
+   "yaw": 40
+  }
+ ],
+ "solids": [
+  {
+   "id": "scree_block_1",
+   "kind": "boulder",
+   "at": [
+    -2418,
+    59.8,
+    -757
+   ],
+   "radius": [
+    1.4,
+    1.0,
+    1.2
+   ]
+  },
+  {
+   "id": "hall_block",
+   "kind": "boulder",
+   "at": [
+    -2437,
+    60.9,
+    -770
+   ],
+   "radius": [
+    1.5,
+    1.0,
+    1.2
+   ]
+  },
+  {
+   "id": "bear_hall_fall",
+   "kind": "boulder",
+   "at": [
+    -2390,
+    57.4,
+    -740
+   ],
+   "radius": [
+    2.2,
+    1.5,
+    1.8
+   ]
+  }
+ ],
+ "outcrops": [
+  {
+   "id": "brow",
+   "center": [
+    -2452,
+    63.5,
+    -763.5
+   ],
+   "radius": [
+    3.5,
+    2.0,
+    6.0
+   ],
+   "rough": 0.8
+  }
+ ],
+ "water": [],
+ "falls": [],
+ "sumps": [],
+ "rooms_meta": {
+  "entrance": {
+   "temp": 1,
+   "reverb": [
+    0.25,
+    0.5,
+    0.12
+   ]
+  },
+  "twilight": {
+   "temp": 3,
+   "reverb": [
+    0.45,
+    0.45,
+    0.2
+   ]
+  },
+  "descent": {
+   "temp": 3.5,
+   "reverb": [
+    0.35,
+    0.45,
+    0.18
+   ]
+  },
+  "junction": {
+   "temp": 4,
+   "reverb": [
+    0.6,
+    0.35,
+    0.28
+   ]
+  },
+  "den": {
+   "temp": 4.5,
+   "reverb": [
+    0.3,
+    0.6,
+    0.15
+   ]
+  },
+  "crawl": {
+   "temp": 4.5,
+   "reverb": [
+    0.15,
+    0.7,
+    0.1
+   ]
+  },
+  "sanctuary": {
+   "temp": 5,
+   "reverb": [
+    0.25,
+    0.6,
+    0.12
+   ]
+  }
+ },
+ "route": [
+  "mouth_a",
+  "hall",
+  "scree",
+  "bear_hall"
+ ],
+ "side_routes": [
+  [
+   "bear_hall",
+   "den_way",
+   "den"
+  ],
+  [
+   "bear_hall",
+   "squeeze",
+   "niche"
+  ]
+ ],
+ "props": [
+  {
+   "type": "hearth",
+   "room": "hall",
+   "at": [
+    -2430,
+    -767
+   ]
+  },
+  {
+   "type": "torch_stub",
+   "room": "hall",
+   "at": [
+    -2434,
+    -769
+   ]
+  },
+  {
+   "type": "resource",
+   "kind": "flint",
+   "room": "scree",
+   "at": [
+    -2416,
+    -752
+   ]
+  },
+  {
+   "type": "bones",
+   "room": "den",
+   "at": [
+    -2377,
+    -733
+   ],
+   "radius": 3.0,
+   "count": 16
+  },
+  {
+   "type": "skull",
+   "room": "den",
+   "at": [
+    -2374.5,
+    -731.5
+   ],
+   "species": "bear"
+  },
+  {
+   "type": "bones",
+   "room": "bear_hall",
+   "at": [
+    -2388,
+    -748
+   ],
+   "radius": 2.2,
+   "count": 7
+  },
+  {
+   "type": "painting",
+   "room": "den",
+   "image": "claws",
+   "from": [
+    -2377,
+    58.4,
+    -733
+   ],
+   "angle": 70,
+   "size": 1.2
+  },
+  {
+   "type": "torch_stub",
+   "room": "squeeze",
+   "at": [
+    -2376,
+    -762
+   ]
+  },
+  {
+   "type": "stash",
+   "room": "niche",
+   "at": [
+    -2361,
+    -780.5
+   ],
+   "id": "kharum_cache",
+   "save_id": "cave_cache_kharum_cave",
+   "journal": "JOURNAL_CAVE_CACHE"
+  },
+  {
+   "type": "resource",
+   "kind": "calcite",
+   "room": "niche",
+   "at": [
+    -2364,
+    -777.5
+   ]
+  }
+ ],
+ "lights": [
+  {
+   "type": "mouth",
+   "room": "mouth_a",
+   "at": [
+    -2448,
+    -764
+   ]
+  }
+ ]
+}

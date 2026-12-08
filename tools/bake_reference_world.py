@@ -485,10 +485,9 @@ def main():
         part = cut_features(h[start:end], x, z)
         h[start:end] = flatten_sites(part, x, z, lambda px,pz: height_by_point[px,pz])
     bake_streams(h, axis)
-    cave_specs = [{"id": c["id"], "entry": tuple(float(v) for v in c["at"]), "dir": float(c["dir"]),
-                   "length": 68. if i == 0 else 28., "hw": 3. if i == 0 else 2.6, "height": 4.2 if i == 0 else 3.6,
-                   "chamber": 9. if i == 0 else 5.5, "chamber_height": 7.5 if i == 0 else 4.8}
-                  for i, c in enumerate(LAYOUT["caves"])]
+    # The caves are baked underground now (tools/gen_cave.py, data/caves/<id>.json): no trench is cut into the
+    # heightmap for them any more (LAYOUT["caves"] only marks where they are). caves.json stays, empty.
+    cave_specs = []
     caves = []
     for cave in cave_specs:
         cx, cz = cave["entry"]

@@ -154,13 +154,26 @@ func test_a_fallen_raider_can_be_searched_once() -> void:
 func test_caves_hide_a_cache() -> void:
 	var s: GameSession = await _boot()
 	var w := s.world
-	check(not w.caves.is_empty(), "the valley has caves")
-	for cave: Cave in w.caves:
-		var cache := w.get_node_by_save_id("cave_cache_%s" % cave.id) as Stash
-		check(cache != null, "a cache in %s" % cave.id)
+	for id: String in ["kharum_cave", "varkai_grotto"]:
+		var cave: UndergroundCave = null
+		for c: UndergroundCave in w.cave_system.caves:
+			if String(c.def.id) == id:
+				cave = c
+		check(cave != null, "the valley has the cave %s" % id)
+		if cave == null:
+			continue
+		var mouth: Array = cave.meta.route[0]  # (a cave further than its unload distance from the camera goes again)
+		s.player.global_position = Vector3(float(mouth[0]), w.height_at(float(mouth[0]), float(mouth[2])) + 1.0, float(mouth[2]))
+		await tree.process_frame
+		await tree.process_frame
+		cave.load_now()
+		await tree.physics_frame
+		var cache := w.get_node_by_save_id("cave_cache_%s" % id) as Stash
+		check(cache != null, "a cache in %s" % id)
 		if cache == null:
 			continue
-		check(cave.contains(cache.global_position + Vector3.UP * 0.5), "the %s cache is inside the cave" % cave.id)
+		check(w.cave_at(cache.global_position + Vector3.UP * 0.5) == cave, "the %s cache is inside the cave" % id)
+		check(not cache.contents.is_empty(), "the %s cache holds something" % id)
 		var p := s.player
 		cache.perform_interaction(p, &"interact")
 		check(cache.looted, "the cache is emptied")

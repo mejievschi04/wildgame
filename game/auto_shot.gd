@@ -1180,8 +1180,12 @@ func _tour_go(session: GameSession) -> void:
 	_tour_path_d = 0.0
 	PerfMonitor.run_max.clear()
 	var cs := session.world.cave_system
-	if a[0] == "caveroute" and cs and not cs.caves.is_empty():  # "caveroute,i0,i1[,hour]": walk the main way, streaming
-		var route: Array = cs.caves[0].meta.route
+	if a[0] == "caveroute" and cs and not cs.caves.is_empty():  # "caveroute,i0,i1[,hour[,torch[,cave id]]]": walk the main way
+		var walk_cave: UndergroundCave = cs.caves[0]
+		for c in cs.caves:
+			if String(c.def.id) == (a[5] if a.size() > 5 else "three_fires"):
+				walk_cave = c
+		var route: Array = walk_cave.meta.route
 		for k in range(int(a[1]), mini(int(a[2]) + 1, route.size())):
 			_tour_path.append(Vector3(float(route[k][0]), float(route[k][1]), float(route[k][2])))
 		p.global_position = _tour_path[0] + Vector3.UP * 0.35
