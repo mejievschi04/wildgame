@@ -62,6 +62,7 @@ var _build_info: Label
 var _build_keys: Label
 var _days_plate: PanelContainer
 var _day_title: Label
+var _story_row: Label
 var _day_rows: Array[Label] = []
 var _days_t := 0.0
 const _DAY_STEPS := ["gather", "knife", "fire", "skin", "shelter"]
@@ -564,6 +565,10 @@ func _build_days() -> void:
 	_day_title = UITheme.caption(Loc.t("DAY_HEADER"), 15, UITheme.GOLD, 600)
 	_day_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(_day_title)
+	_story_row = UITheme.caption("", 14, UITheme.GOLD_HI, 500)
+	_story_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_story_row.visible = false
+	box.add_child(_story_row)
 	for i in _DAY_STEPS.size():
 		var row := UITheme.caption("", 14, UITheme.BONE)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -628,11 +633,67 @@ func _update_days() -> void:
 	var steps: Array = _DAY_STEPS if opening else (_HOLD_STEPS if holding else _WEEK_STEPS)
 	var prefix := "DAY_" if opening else ("HOLD_" if holding else "WEEK_")
 	_day_title.text = Loc.t("DAY_HEADER" if opening else ("HOLD_HEADER" if holding else "WEEK_HEADER"))
+	var story := ""
+	if w.campaign:
+		if w.campaign.stage == 1:
+			story = Loc.t("STORY_SIGNAL")
+		elif w.campaign.stage == 2:
+			story = Loc.t("STORY_SIGNAL_MID")
+		elif w.campaign.found == 1:
+			story = Loc.t("STORY_CHISEL")
+		elif w.campaign.found == 2 and w.campaign.heard < 3:
+			story = Loc.t("STORY_ENAR")
+		elif w.campaign.heard >= 3 and not w.campaign.raised:
+			story = Loc.t("STORY_CAMP")
+		elif w.campaign.raised and w.campaign.ford == "":
+			story = Loc.t("STORY_FORD")
+		elif w.campaign.ford == "held":
+			story = Loc.t("STORY_COUNTER")
+		elif w.campaign.flame == "open":
+			story = Loc.t("STORY_RUIN")
+		elif w.campaign.flame == "seen":
+			story = Loc.t("STORY_CHOICE")
+		elif w.campaign.price == "wait" and w.campaign.flame == "route":
+			story = Loc.t("STORY_PRICE_ROAD")
+		elif w.campaign.price == "wait" and w.campaign.flame == "lit":
+			story = Loc.t("STORY_PRICE_HEARTH")
+		elif w.campaign.ash == "open":
+			story = Loc.t("STORY_ASH")
+		elif w.campaign.ash == "held":
+			story = Loc.t("STORY_ASH_NIGHT")
+		elif w.campaign.depot == "open":
+			story = Loc.t("STORY_DEPOT")
+		elif w.campaign.depot == "held":
+			story = Loc.t("STORY_DEPOT_NIGHT")
+		elif w.campaign.fort == "open":
+			story = Loc.t("STORY_FORT")
+		elif w.campaign.fort == "kavor":
+			story = Loc.t("STORY_KAVOR")
+		elif w.campaign.channel == "open":
+			story = Loc.t("STORY_CHANNEL")
+		elif w.campaign.isle == "open":
+			story = Loc.t("STORY_ISLE")
+		elif w.campaign.dry == "open":
+			story = Loc.t("STORY_DRY")
+		elif w.campaign.mound == "open":
+			story = Loc.t("STORY_MOUND")
+		elif w.campaign.deer == "open":
+			story = Loc.t("STORY_DEER")
+		elif w.campaign.oak == "open":
+			story = Loc.t("STORY_OAK")
+		elif w.campaign.gap == "blocked":
+			story = Loc.t("STORY_PASS")
+		elif w.campaign.mouth == "shut":
+			story = Loc.t("STORY_MOUTH")
+		elif w.campaign.hall == "held":
+			story = Loc.t("STORY_HALL")
+	_story_row.visible = story != ""
+	_story_row.text = "·  " + story
 	var left: PackedStringArray = []
 	for id: String in steps:
 		if not w.days_done.has(id):
 			left.append(id)
-	_days_plate.visible = not left.is_empty() and not suppressed
+	_days_plate.visible = (not left.is_empty() or story != "") and not suppressed
 	for i in _day_rows.size():
 		if i < left.size():
 			_day_rows[i].text = "·  " + Loc.t("%s%s" % [prefix, left[i].to_upper()])

@@ -530,7 +530,8 @@ func save_state() -> Dictionary:
 	for e: Dictionary in cooking:
 		c.append({"id": String(e.id), "t": e.t})
 	return {"fuel": fuel, "lit": lit, "cooking": c, "eternal": eternal, "state": int(state),
-		"ember_heat": ember_heat, "wetness": wetness}
+		"ember_heat": ember_heat, "wetness": wetness,
+		"fx_preset": String(fx_preset), "fx_size": fx_size}
 
 
 func load_state(d: Dictionary) -> void:

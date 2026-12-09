@@ -10,6 +10,7 @@ const SEED := 20261121
 const WATER_LEVEL := 0.0
 const PLAYABLE := 4000.0
 const Layout := preload("res://world/world_layout.gd")
+const CampaignScript := preload("res://world/campaign.gd")
 static var SPAWN := Layout.point("player_camp")
 static var OLD_CAMP := SPAWN + Vector2(55.0, -58.0)
 ## Standing water outside the rivers (x, z, radius x, radius z): the Great Freshwater Lake and the swamp's pools,
@@ -88,6 +89,8 @@ var map_image: Image
 var _map_task := -1
 var _map_t := 0.0
 var player: Node = null
+## Opening beats (the three fires on the first night, and what follows them).
+var campaign
 
 var _noise := FastNoiseLite.new()
 var _landform := FastNoiseLite.new()
@@ -236,6 +239,10 @@ func _ready() -> void:
 	else:
 		reveal_map(SPAWN.x, SPAWN.y, MapData.START_REVEAL)
 		_start_map_paint()
+	campaign = CampaignScript.new()
+	campaign.name = "Campaign"
+	campaign.world = self
+	add_child(campaign)
 
 
 ## Paints the world map once per seed in the background (it is cached on disk afterwards).
@@ -1583,6 +1590,9 @@ func spawn_structure(type: StringName, xform: Transform3D, state: Dictionary = {
 		id = "s_%d" % _structure_counter
 	s.set("structure_id", id)
 	s.name = id
+	if s is Campfire and state.has("fx_preset"):
+		(s as Campfire).fx_preset = StringName(str(state.fx_preset))
+		(s as Campfire).fx_size = float(state.get("fx_size", (s as Campfire).fx_size))
 	if s.has_method("pre_setup"):
 		s.pre_setup(state)
 	structures_root.add_child(s)
@@ -1931,6 +1941,7 @@ func collect_save() -> Dictionary:
 		"weather": weather.save_state(), "carcasses": wildlife.save_state(), "wildlife": wildlife.save_director(),
 		"factions": factions.save_state() if factions else {}, "npcs": camps.save_state() if camps else {},
 		"caves": cave_system.save_state() if cave_system else {},
+		"campaign": campaign.save_state() if campaign else {},
 	}
 
 
@@ -2000,6 +2011,8 @@ func apply_save(d: Dictionary) -> void:
 	if camps and current:
 		camps.build_regional_bases(d.get("regional_bases", []))
 		camps.build_city_services(d.get("city_services", []))
+	if campaign:
+		campaign.load_state(d.get("campaign", {}))
 	if is_inside_tree():
 		for n in get_tree().get_nodes_in_group("building"):
 			if n is BuildingPiece and (n as BuildingPiece).built:
