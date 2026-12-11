@@ -8,6 +8,7 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_disabl
 uniform float far_begin = 165.0;
 uniform float height = 16.0;
 uniform vec3 backlight_color : source_color = vec3(0.25, 0.3, 0.12);
+global uniform vec3 canopy_transmit;
 
 varying float v_y;
 varying float v_snow;
@@ -32,12 +33,14 @@ void vertex() {
 
 void fragment() {
 	vec4 c = texture(albedo_tex, UV);
-	ALBEDO = c.rgb * mix(0.45, 1.0, v_y);
+	// dark at the foot, lit on the crown, so a distant stand reads as a mass rather than a row of flat cards
+	ALBEDO = c.rgb * mix(0.42, 1.0, smoothstep(0.12, 0.72, v_y));
+	ALBEDO = mix(ALBEDO * vec3(0.72, 0.86, 0.98), ALBEDO, smoothstep(0.2, 0.65, v_y));
 	// dark needles below, a white load on the top of the crown
 	ALBEDO = mix(ALBEDO, vec3(0.92, 0.94, 0.97), v_snow * smoothstep(0.32, 0.8, v_y));
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 	ROUGHNESS = 0.85;
-	SPECULAR = 0.1;
-	BACKLIGHT = backlight_color;
+	SPECULAR = 0.08;
+	BACKLIGHT = backlight_color * canopy_transmit * 2.2;
 }

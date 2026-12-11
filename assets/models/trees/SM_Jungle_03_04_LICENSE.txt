@@ -1,0 +1,14 @@
+SM_Jungle_03.gltf, SM_Jungle_03_LOD.gltf, and textures/T_SM_Jungle_03*
+  Source: Poly Haven "Island Tree 02" (island_tree_02), 1k glTF.
+  Authors: Rob Tuytel, Rico Cilliers.
+  License: CC0 1.0 — https://creativecommons.org/publicdomain/zero/1.0/
+  https://polyhaven.com/a/island_tree_02
+  Processed by tools/blender/scan_tree.py: trunk and boughs decimated, leaves rebaked
+  to cards, scaled to 12 m. Surface 0 is bark. The spruce stand is not this model.
+
+SM_Jungle_04.gltf, SM_Jungle_04_LOD.gltf, and textures/T_SM_Jungle_04*
+  Source: Poly Haven "Island Tree 01" (island_tree_01), 1k glTF.
+  Authors: Rob Tuytel, Rico Cilliers.
+  License: CC0 1.0 — https://creativecommons.org/publicdomain/zero/1.0/
+  https://polyhaven.com/a/island_tree_01
+  Same processing, scaled to 10 m. Surface 0 is bark.

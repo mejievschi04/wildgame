@@ -12,6 +12,8 @@ const GHOST_BAD := Color(0.92, 0.36, 0.3, 0.42)
 ## Roof, upper floor and stairs share one bay: one cover per cell.
 const OCCUPANCY := {"wall": "wall", "fence": "wall", "pillar": "pillar", "roof": "cover", "story": "cover",
 	"stair": "cover", "door": "door", "floor": "floor", "gable": "gable", "ladder": "ladder"}
+## Sleep, cook, and store. These stand on dry ground anywhere in the valley. The story does not choose the spot.
+const CAMP_PIECES := [&"campfire", &"bonfire", &"leaf_bed", &"storage", &"chest"]
 
 var player: Player
 var active := false
@@ -337,6 +339,10 @@ func _eval_ground(aim: Vector3, normal: Vector3, collider: Object, yaw: float) -
 	var xf := Transform3D(Basis(Vector3.UP, yaw), aim)
 	if collider != null and not (collider is Node and (collider as Node).is_in_group("terrain")):
 		return _result(xf, false, Loc.t("BUILD_INVALID_GROUND"))
+	if _camp_piece():
+		var why := _camp_ground(aim)
+		if why != "":
+			return _result(xf, false, Loc.t(why))
 	if normal.y < 0.78:
 		return _result(xf, false, Loc.t("BUILD_INVALID_GROUND"))
 	if aim.y < ForestWorld.WATER_LEVEL + 0.1:
@@ -344,6 +350,25 @@ func _eval_ground(aim: Vector3, normal: Vector3, collider: Object, yaw: float) -
 	if _blocked(xf, _footprint(), [], false):
 		return _result(xf, false, Loc.t("BUILD_INVALID_BLOCKED"))
 	return _result(xf, true)
+
+
+func _camp_piece() -> bool:
+	return piece_id in CAMP_PIECES
+
+
+## A camp piece on the ground: inside the valley, and dry (clear of the river and the creeks).
+## A cave floor keeps the cave's own water check.
+func _camp_ground(at: Vector3) -> String:
+	var w := world()
+	if w.cave_system:
+		var floor_y := w.cave_system.floor_at(at + Vector3.UP * 0.5)
+		if not is_nan(floor_y) and absf(floor_y - at.y) < 1.5:
+			return ""
+	if not ForestWorld.in_playable(at.x, at.z):
+		return "BUILD_INVALID_GROUND"
+	if w.height_at(at.x, at.z) <= ForestWorld.WATER_LEVEL + 0.4 or w.water_distance(at.x, at.z) < 8.0:
+		return "BUILD_INVALID_WATER"
+	return ""
 
 
 func _is_deck(collider: Object) -> bool:

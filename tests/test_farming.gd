@@ -124,9 +124,11 @@ func test_crafting_groups_and_pot_recipes() -> void:
 	var stew := ItemDB.get_recipe(&"stew")
 	check(not Crafting.check(stew, inv, [&"campfire"]).tool_ok, "stew needs a clay pot")
 	inv.add_item(&"clay_pot")
+	check(not Crafting.check(stew, inv, [&"campfire"]).tool_ok, "a pot in the bag is not in the hand")
+	check(inv.equip_slot(inv.first_slot_of(&"clay_pot")), "the pot is held")
 	check(not Crafting.check(stew, inv, []).station_ok, "and a fire")
 	check(Crafting.craft(stew, inv, [&"campfire"]).ok and inv.count_of(&"stew") == 1, "stew cooked")
-	check(inv.count_of(&"clay_pot") == 1, "the pot is kept")
+	check(inv.hand != null and inv.hand.id == &"clay_pot", "the pot is kept")
 	await _teardown(s)
 
 
@@ -142,5 +144,21 @@ func test_build_menu_shows_a_3d_preview() -> void:
 	menu._show_info(&"garden_bed")
 	await tree.process_frame
 	check(menu._pv_id == &"garden_bed", "preview follows the hovered piece")
+	menu._show_group(1)
+	eq(menu._buttons.size(), 0, "first night hides the wall list")
+	menu._show_group(0)
+	eq(menu._buttons.size(), 1, "first night keeps the canopy")
+	menu._show_group(2)
+	eq(menu._buttons.size(), 1, "first night keeps the campfire")
+	var page := CraftScreen.new()
+	page.player = s.player
+	tree.root.add_child(page)
+	await tree.process_frame
+	var listed := 0
+	for recipe: RecipeData in ItemDB.all_recipes():
+		if page._listed(recipe):
+			listed += 1
+	eq(listed, 2, "first night lists the axe and the bandage")
+	page.queue_free()
 	menu.queue_free()
 	await _teardown(s)

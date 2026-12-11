@@ -18,6 +18,37 @@ func test_first_night_signal() -> void:
 	var w := s.world
 	var c = w.campaign
 	check(c != null, "campaign is part of the world")
+	var wake_camp := s.respawn_spot()
+	c.ford = "kept"
+	var wake_ford := s.respawn_spot()
+	c.ash = "kept"
+	var wake_ash := s.respawn_spot()
+	c.depot = "kept"
+	var wake_depot := s.respawn_spot()
+	check(wake_ford.distance_to(wake_camp) > 40.0, "a kept ford is not the camp")
+	check(wake_ash.distance_to(wake_ford) > 40.0, "a kept gate is not the ford")
+	check(wake_depot.distance_to(wake_ash) > 40.0, "a kept depot is not the gate")
+	c.ford = "held"
+	c.ash = ""
+	c.depot = ""
+	check(s.respawn_spot().distance_to(wake_ford) < 0.25, "clearing the ford moves home there, before the night")
+	c.depot = "held"
+	c.ash = "held"
+	check(s.respawn_spot().distance_to(wake_depot) < 0.25, "the furthest post he holds is home")
+	c.depot = "lost"
+	check(s.respawn_spot().distance_to(wake_ash) < 0.25, "losing the depot sends him back to the gate")
+	c.ash = "lost"
+	check(s.respawn_spot().distance_to(wake_ford) < 0.25, "losing the gate sends him back to the ford")
+	c.ford = "lost"
+	check(s.respawn_spot().distance_to(wake_camp) < 0.25, "losing the ford sends him back to camp")
+	c.ford = "extracted"
+	check(s.respawn_spot().distance_to(wake_camp) < 0.25, "slipping the prisoners out does not take the ford")
+	c.ash = "open"
+	c.depot = "open"
+	check(s.respawn_spot().distance_to(wake_camp) < 0.25, "a post he has not cleared is not home")
+	c.ford = ""
+	c.ash = ""
+	c.depot = ""
 	# A save from before the beat, already past the first night, is left alone.
 	w.day_night.day = 2
 	w.day_night.time_hours = 8.0
@@ -56,6 +87,11 @@ func test_first_night_signal() -> void:
 	check(c.get_node_or_null("mouth_frame") == null, "an old morning does not grow the mouth")
 	check(c.hall == "" and c.get_node_or_null("warden") == null, "an old morning has no hunters' hall")
 	check(c.get_node_or_null("hall_roof") == null and w.structures_root.get_node_or_null("hall_fire") == null, "an old morning does not grow the hall")
+	check(c.cave == "" and c.get_node_or_null("guide") == null, "an old morning has no cave")
+	check(c.get_node_or_null("cave_arch") == null, "an old morning does not grow the cave")
+	check(c.bear == "" and c.get_node_or_null("den_bear") == null, "an old morning has no bear")
+	check(c.ending == "" and c.get_node_or_null("last_word") == null, "an old morning has no last choice")
+	check(c.get_node_or_null("ending_card") == null, "an old morning shows no ending")
 	# A new game, still on the first day.
 	c.stage = 0
 	c._prev_clock = -1.0
@@ -100,10 +136,48 @@ func test_first_night_signal() -> void:
 	check("JOURNAL_SIGNAL" in w.journal and "JOURNAL_SIGNAL_MID" in w.journal, "the journal comes back")
 	check(w.campaign.trail_mark(0) == null, "the cuts wait for morning")
 	w.day_night.day = 2
-	w.day_night.time_hours = 8.0
+	w.day_night.time_hours = 5.4
+	w.campaign.tick()
+	eq(w.campaign.stage, 2, "05:24 keeps the signal burning")
+	check(not w.campaign.trail, "the cuts wait for 05:30")
+	w.day_night.time_hours = 5.5
+	w.campaign.tick()
+	eq(w.campaign.stage, 3, "05:30 ends the signal even without a shelter")
+	check(not w.campaign.trail and w.campaign.trail_mark(0) == null, "05:30 without his canopy cuts no trail")
+	check(w.campaign.get_node_or_null("enar") == null, "Enar does not arrive without that canopy")
+	w.apply_save(saved)
+	s.player.stats.dead = true
+	w.spawn_structure(&"piece", Transform3D(Basis(), s.player.global_position), {"piece": "canopy", "built": true})
+	w.day_night.day = 2
+	w.day_night.time_hours = 5.5
+	w.campaign.tick()
+	check(not w.campaign.trail and w.campaign.get_node_or_null("enar") == null, "a dead Atek does not reach Enar")
+	s.player.stats.dead = false
+	w.apply_save(saved)
+	w.spawn_structure(&"piece", Transform3D(Basis(), s.player.global_position), {"piece": "canopy", "built": false})
+	w.day_night.day = 2
+	w.day_night.time_hours = 5.5
+	w.campaign.tick()
+	check(not w.campaign.trail, "a canopy blueprint is not the morning's shelter")
+	w.apply_save(saved)
+	w.spawn_structure(&"piece", Transform3D(Basis(), s.player.global_position), {"piece": "canopy", "built": true}, "hide_canopy")
+	w.day_night.day = 2
+	w.day_night.time_hours = 5.5
+	w.campaign.tick()
+	check(not w.campaign.trail and w.campaign.get_node_or_null("enar") == null, "the hideout canopy is not the one he built")
+	w.apply_save(saved)
+	check(not s.player.stats.dead, "Atek is alive at sunrise")
+	var morning_roof := w.spawn_structure(&"piece", Transform3D(Basis(), s.player.global_position), {"piece": "canopy", "built": true})
+	check(morning_roof != null and ForestWorld.is_player_structure(str(morning_roof.get("structure_id"))), "the morning counts the canopy he placed")
+	w.day_night.day = 2
+	w.day_night.time_hours = 5.4
+	w.campaign.tick()
+	eq(w.campaign.stage, 2, "the canopy before 05:30 does not open the cuts")
+	w.day_night.time_hours = 5.5
 	w.campaign.tick()
 	eq(w.campaign.stage, 3, "dawn ends the signal")
-	check(w.campaign.trail, "the morning trail is cut")
+	check(w.campaign.trail, "alive, under his canopy, the morning trail is cut")
+	morning_roof.free()
 	var count := 0
 	var prev := Vector3.INF
 	var first_node: Node3D = w.campaign.trail_mark(0)
@@ -237,6 +311,11 @@ func test_first_night_signal() -> void:
 	check("JOURNAL_HELD" in w.journal, "scouts warn of the night")
 	check(w.campaign.counter_at > w.campaign.clock(), "the return is a later night")
 	check(w.waypoint == Vector3.INF, "holding the ford sets no waypoint")
+	var ford_hut: Node3D = w.structures_root.get_node_or_null("ford_hut")
+	check(ford_hut != null and s.respawn_spot().distance_to(wake_ford) < 0.25, "freeing the ford is where he comes to")
+	if ford_hut != null:
+		var beside := s.respawn_spot().distance_to(ford_hut.global_position)
+		check(beside > 2.4 and beside < 10.0, "he wakes beside the hut, not in it (%.1f m)" % beside)
 	var held_save := w.collect_save()
 	if guard != null:
 		s.player.global_position = guard.global_position
@@ -252,6 +331,7 @@ func test_first_night_signal() -> void:
 	w.campaign.tick()
 	eq(w.campaign.ford, "kept", "beating the night party keeps the ford")
 	check("JOURNAL_KEPT" in w.journal, "the defense is written down")
+	check(s.respawn_spot().distance_to(wake_ford) < 0.25, "keeping the night leaves the ford")
 	_drop_ford(w)
 	w.apply_save(held_save)
 	s.player.global_position = Vector3(ForestWorld.SPAWN.x, 8.0, ForestWorld.SPAWN.y)
@@ -261,6 +341,8 @@ func test_first_night_signal() -> void:
 	w.campaign.tick()
 	eq(w.campaign.ford, "lost", "missing the night gives the ford back")
 	check("JOURNAL_LOST" in w.journal, "the loss is written down")
+	check(s.respawn_spot().distance_to(wake_ford) > 30.0, "missing the night moves home off the ford")
+	check(s.respawn_spot().distance_to(wake_camp) < 12.0, "and back to camp")
 	check(not w.campaign.get_node_or_null("ford_guard_0").is_dead(), "the garrison is back")
 	var lost_save := w.collect_save()
 	_drop_ford(w)
@@ -278,6 +360,7 @@ func test_first_night_signal() -> void:
 	w.campaign.tick()
 	eq(w.campaign.ford, "extracted", "the reeds get the prisoners out")
 	check("JOURNAL_EXTRACT" in w.journal, "the escape is written down")
+	check(s.respawn_spot().distance_to(wake_ford) > 30.0, "the escape does not move home to the ford")
 	check(not w.campaign.get_node_or_null("ford_guard_0").is_dead(), "Varkai still hold the crossing")
 	var hide_again: Node3D = w.structures_root.get_node_or_null("hide_canopy")
 	var slipped = w.campaign.get_node_or_null("ford_prisoner_0")
@@ -289,9 +372,15 @@ func test_first_night_signal() -> void:
 	w.apply_save(escaped)
 	eq(w.campaign.ford, "extracted", "the escape is in the save")
 	eq(w.campaign.flame, "open", "the cold hearth opens once the ford is decided")
-	check("JOURNAL_RUIN" in w.journal, "Enar sends him north to the ruins")
+	check("JOURNAL_RUIN" in w.journal, "Enar sends him south to the ruins")
+	check(Loc.t("JOURNAL_RUIN").find("юге") >= 0 and Loc.t("MSG_RUIN").find("юге") >= 0, "the journal points south, into the basin")
 	var sacred: Campfire = w.structures_root.get_node_or_null("sacred_fire")
 	var ruin := Layout.point("aruun")
+	var camp := Layout.point("player_camp")
+	check(camp.distance_to(Vector2(-3271.0, -670.0)) < 1.0, "the camp stays at the start")
+	check(ruin.distance_to(Vector2(-2740.0, 1860.0)) < 1.0, "the ruins stand in the sandy basin")
+	check(ForestWorld.PLAYABLE_X == 4000.0 and ForestWorld.PLAYABLE_Z == 2000.0, "the valley stays 8 by 4 km")
+	check(ForestWorld.in_playable(ruin.x, ruin.y, 80.0), "the hearth is inside the valley")
 	check(sacred != null and not sacred.is_lit(), "the sacred hearth is cold")
 	if sacred != null:
 		var ruin_at := Vector2(sacred.global_position.x, sacred.global_position.z)
@@ -310,6 +399,7 @@ func test_first_night_signal() -> void:
 	check(last != null, "the tracks leave the hearth")
 	if sacred != null and last != null:
 		check(last.global_position.distance_to(sacred.global_position) > 40.0, "the tracks reach toward the fortress")
+		check(ForestWorld.in_playable(last.global_position.x, last.global_position.z, 20.0), "Kavor's tracks stay inside the valley")
 	check(w.campaign.get_node_or_null("kavor") != null, "Kavor is ahead on the tracks")
 	check(not ("JOURNAL_ROUTE" in w.journal), "the route is not known until the tracks end")
 	if last != null:
@@ -484,6 +574,7 @@ func test_first_night_signal() -> void:
 	check(w.campaign.ash_at > w.campaign.clock(), "they come back the next night")
 	check("JOURNAL_ASH_HELD" in w.journal, "the night is written down")
 	check(w.waypoint == Vector3.INF, "holding the gate sets no waypoint")
+	check(s.respawn_spot().distance_to(wake_ash) < 0.25, "freeing the gate moves home there")
 	var ash_held := w.collect_save()
 	if hut != null:
 		s.player.global_position = hut.global_position + Vector3(0, 1, 0)
@@ -499,6 +590,7 @@ func test_first_night_signal() -> void:
 	w.campaign.tick()
 	eq(w.campaign.ash, "kept", "beating the night keeps the gate")
 	check("JOURNAL_ASH_KEPT" in w.journal, "the road stays his")
+	check(s.respawn_spot().distance_to(wake_ash) < 0.25, "keeping the night leaves the gate")
 	check(w.structures_root.get_node_or_null("ash_hut") != null, "the gate is still standing")
 	check(w.waypoint == Vector3.INF, "keeping the gate sets no waypoint")
 	eq(w.campaign.depot, "open", "a kept gate opens a thin depot")
@@ -524,6 +616,7 @@ func test_first_night_signal() -> void:
 	w.campaign.tick()
 	eq(w.campaign.depot, "held", "clearing the watch takes the depot")
 	check(w.campaign.depot_at > w.campaign.clock(), "the carriers come the next night")
+	check(s.respawn_spot().distance_to(wake_depot) < 0.25, "freeing the depot moves home there")
 	check("JOURNAL_DEPOT_HELD" in w.journal, "the stone night is written down")
 	var depot_held := w.collect_save()
 	store = w.structures_root.get_node_or_null("depot_hut") as Node3D
@@ -542,6 +635,7 @@ func test_first_night_signal() -> void:
 	w.campaign.tick()
 	eq(w.campaign.depot, "kept", "beating the carriers keeps the stone")
 	check("JOURNAL_DEPOT_KEPT" in w.journal, "the fortress does not get this stone")
+	check(s.respawn_spot().distance_to(wake_depot) < 0.25, "keeping the stone leaves the depot")
 	check(w.campaign.get_node_or_null("depot_store_0") != null, "the piles stay")
 	check(w.waypoint == Vector3.INF, "keeping the stone sets no waypoint")
 	_drop_depot(w)
@@ -551,6 +645,7 @@ func test_first_night_signal() -> void:
 	_at_clock(w, w.campaign.depot_at + 3.0)
 	w.campaign.tick()
 	eq(w.campaign.depot, "lost", "missing the night hauls the stone away")
+	check(s.respawn_spot().distance_to(wake_ash) < 0.25, "missing the depot moves home back to the gate")
 	check(w.campaign.get_node_or_null("depot_store_0") == null, "the piles are gone")
 	check(w.campaign.get_node_or_null("depot_guard_0") != null and not w.campaign.get_node_or_null("depot_guard_0").is_dead(), "the depot watch is back")
 	check("JOURNAL_DEPOT_LOST" in w.journal, "the haul is written down")
@@ -772,10 +867,11 @@ func test_first_night_signal() -> void:
 	check(w.campaign.get_node_or_null("deer_hoof_0") != null, "hoof prints mark the path")
 	check(w.campaign.get_node_or_null("deer_screen_0") != null, "branches still close the path")
 	check(w.campaign.get_node_or_null("deer_cover_0") == null, "the trees have not covered the path yet")
-	var forest_pt := Vector2(-2343.0, -2834.0)
+	var forest_pt := Vector2(-2343.0, -1940.0)
 	var blind = w.campaign.get_node_or_null("deer_blind")
 	if blind != null:
 		var wood_at := Vector2(blind.global_position.x, blind.global_position.z)
+		check(ForestWorld.in_playable(wood_at.x, wood_at.y), "the deer path is inside the valley")
 		check(wood_at.distance_to(forest_pt) < 460.0, "the path stands in the deep forest (%.0f m)" % wood_at.distance_to(forest_pt))
 		check(float(w.painted_forest_at(wood_at.x, wood_at.y)) > 0.12, "the ground there is wooded")
 		check(wood_at.distance_to(Vector2(2575.0, -759.0)) > 800.0, "it is not on the steppe")
@@ -820,6 +916,7 @@ func test_first_night_signal() -> void:
 		var bole_at := Vector2(bole.global_position.x, bole.global_position.z)
 		var blind_at := Vector2(path_blind.global_position.x, path_blind.global_position.z)
 		check(bole_at.distance_to(blind_at) > 40.0 and bole_at.distance_to(blind_at) < 150.0, "the oak is a walk past the blind (%.0f m)" % bole_at.distance_to(blind_at))
+		check(ForestWorld.in_playable(bole_at.x, bole_at.y), "the old oak is inside the valley")
 		check(float(w.painted_forest_at(bole_at.x, bole_at.y)) > 0.1, "the oak stands in the woods")
 		var shade_node = w.campaign.get_node_or_null("shade")
 		if shade_node != null:
@@ -864,7 +961,7 @@ func test_first_night_signal() -> void:
 		var ridge_rock: float = w.montane_at(ridge_at.x, ridge_at.y, ridge_h)
 		check(ridge_at.distance_to(spine) < 480.0, "the pass stands on the stone spine (%.0f m)" % ridge_at.distance_to(spine))
 		check(ridge_h > 12.0 or ridge_rock > 0.05, "the ground there is a ridge")
-		check(ridge_at.distance_to(Vector2(-2343.0, -2834.0)) > 500.0, "it is not in the deep forest")
+		check(ridge_at.distance_to(Vector2(-2343.0, -1940.0)) > 500.0, "it is not in the deep forest")
 		var mason_node = w.campaign.get_node_or_null("mason")
 		if mason_node != null:
 			check(mason_node.global_position.distance_to(gate.global_position) < 20.0, "he stands by the posts")
@@ -956,6 +1053,8 @@ func test_first_night_signal() -> void:
 		if warden_node != null:
 			check(warden_node.global_position.distance_to(roof.global_position) < 12.0, "he stands under the roof")
 	check(w.waypoint == Vector3.INF, "the hall sets no waypoint")
+	eq(w.campaign.cave, "", "the cave waits while the hall is held")
+	check(w.campaign.get_node_or_null("guide") == null, "no one waits in a cave that is still shut")
 	var mouth_save := w.collect_save()
 	_drop_mouth(w)
 	w.apply_save(mouth_save)
@@ -987,6 +1086,144 @@ func test_first_night_signal() -> void:
 	check(hearth_kept != null and not hearth_kept.is_lit(), "the hearth stays out after loading")
 	check(w.campaign.get_node_or_null("hall_mark_0") != null, "the hall cuts stay after loading")
 	check(w.campaign.get_node_or_null("warden") != null, "he is still in the hall after loading")
+	eq(w.campaign.cave, "shut", "a taken hall reaches the cave")
+	check("JOURNAL_CAVE" in w.journal, "the cave is written down")
+	check(not ("JOURNAL_CAVE_ECHO" in w.journal), "a dead Kavor sends no second man into the cave")
+	check(w.campaign.get_node_or_null("cave_watch_0") != null and not w.campaign.get_node_or_null("cave_watch_0").is_dead(), "one Kharum holds the cave")
+	check(w.campaign.get_node_or_null("cave_watch_1") == null, "there is no second man in the cave")
+	check(w.campaign.get_node_or_null("guide") != null, "a guide waits by the fall")
+	check(w.campaign.get_node_or_null("cave_arch") != null, "a stone arch stands over the cave")
+	check(w.campaign.get_node_or_null("cave_fall") != null, "a fall blocks the cave")
+	check(w.campaign.get_node_or_null("cave_mark_0") == null, "the cave is not marked yet")
+	eq(w.campaign.bear, "", "the bear waits while the fall still stands")
+	eq(w.campaign.ending, "", "the choice waits with the bear")
+	var arch = w.campaign.get_node_or_null("cave_arch")
+	var roof_for_cave = w.campaign.get_node_or_null("hall_roof")
+	if arch != null and roof_for_cave != null:
+		var arch_at := Vector2(arch.global_position.x, arch.global_position.z)
+		var roof_for_cave_at := Vector2(roof_for_cave.global_position.x, roof_for_cave.global_position.z)
+		check(arch_at.distance_to(roof_for_cave_at) > 18.0 and arch_at.distance_to(roof_for_cave_at) < 80.0, "the cave is a short walk past the hall (%.0f m)" % arch_at.distance_to(roof_for_cave_at))
+		check(arch_at.distance_to(Vector2(-1624.0, -906.0)) < 720.0, "the cave stays on the stone spine")
+		var guide_node = w.campaign.get_node_or_null("guide")
+		if guide_node != null:
+			check(guide_node.global_position.distance_to(arch.global_position) < 16.0, "she stands by the arch")
+	check(w.waypoint == Vector3.INF, "the cave sets no waypoint")
+	var cave_save := w.collect_save()
+	_drop_cave(w)
+	w.apply_save(cave_save)
+	eq(w.campaign.hall, "taken", "the taken hall is still in the save")
+	eq(w.campaign.cave, "shut", "the shut cave is in the save")
+	check(w.campaign.get_node_or_null("cave_fall") != null, "the fall is still there after loading")
+	check(w.campaign.get_node_or_null("guide") != null, "the guide is still there after loading")
+	eq(w.campaign.bear, "", "the bear stays hidden until the cave is open")
+	var cave_man = w.campaign.get_node_or_null("cave_watch_0")
+	if cave_man != null:
+		cave_man.die(false)
+	w.campaign.tick()
+	eq(w.campaign.cave, "open", "a fallen watch clears the fall")
+	check("JOURNAL_CAVE_OPEN" in w.journal, "the open cave is written down")
+	check(w.campaign.get_node_or_null("cave_fall") == null, "the fall is gone")
+	check(w.campaign.get_node_or_null("cave_mark_0") != null, "cuts mark the way down")
+	check(w.campaign.get_node_or_null("cave_arch") != null, "the arch stays")
+	check(w.campaign.get_node_or_null("guide") != null, "the guide stays")
+	check(w.campaign.get_node_or_null("cave_watch_0") == null, "the cave watch is gone")
+	check(w.waypoint == Vector3.INF, "an open cave sets no waypoint")
+	eq(w.campaign.bear, "den", "an open cave reaches the bear")
+	check("JOURNAL_BEAR" in w.journal, "the bear is written down")
+	check(not ("JOURNAL_BEAR_ECHO" in w.journal), "a dead Kavor sends no second man to the den")
+	var den_bear = w.campaign.get_node_or_null("den_bear")
+	check(den_bear != null and not den_bear.is_dead() and den_bear.species == &"bear", "a living cave bear holds the den")
+	check(w.campaign.get_node_or_null("den_watch_0") == null, "no one else stands with the bear")
+	check(w.campaign.get_node_or_null("den_bone_0") != null, "bones mark the den")
+	var bone = w.campaign.get_node_or_null("den_bone_0")
+	var arch_open = w.campaign.get_node_or_null("cave_arch")
+	if bone != null and arch_open != null and den_bear != null:
+		var bone_at := Vector2(bone.global_position.x, bone.global_position.z)
+		var arch_open_at := Vector2(arch_open.global_position.x, arch_open.global_position.z)
+		check(bone_at.distance_to(arch_open_at) > 14.0 and bone_at.distance_to(arch_open_at) < 70.0, "the den is a short walk past the arch (%.0f m)" % bone_at.distance_to(arch_open_at))
+		check(den_bear.global_position.distance_to(bone.global_position) < 8.0, "the bear stands on the bones")
+	check(w.waypoint == Vector3.INF, "the bear sets no waypoint")
+	eq(w.campaign.ending, "", "the choice waits until the bear falls")
+	var bear_save := w.collect_save()
+	_drop_bear(w)
+	w.apply_save(bear_save)
+	eq(w.campaign.bear, "den", "the den is in the save")
+	den_bear = w.campaign.get_node_or_null("den_bear")
+	check(den_bear != null and not den_bear.is_dead(), "the bear is still alive after loading")
+	if den_bear != null:
+		den_bear.die(&"player")
+	w.campaign.tick()
+	eq(w.campaign.bear, "down", "a dead bear empties the den")
+	check("JOURNAL_BEAR_DOWN" in w.journal, "the fallen bear is written down")
+	den_bear = w.campaign.get_node_or_null("den_bear")
+	check(den_bear != null and den_bear.is_dead(), "the body stays in the den")
+	eq(w.campaign.ending, "choice", "a dead bear opens the last choice")
+	check("JOURNAL_LAST" in w.journal, "the choice is written down")
+	var speaker = w.campaign.get_node_or_null("last_word")
+	check(speaker != null, "someone waits by the den")
+	check(w.campaign.get_node_or_null("ending_card") == null, "the choice is not yet a win or a loss")
+	check(s.player.input_enabled, "he can still walk up to the choice")
+	check(w.waypoint == Vector3.INF, "the choice sets no waypoint")
+	if speaker != null:
+		var talk: Array = speaker.get_interactions(s.player)
+		eq(talk.size(), 1, "he speaks before the choice")
+		speaker.perform_interaction(s.player, &"interact")
+		var ways: Array = speaker.get_interactions(s.player)
+		eq(ways.size(), 2, "the last choice has two ways")
+		check(str(ways[0].text) == Loc.t("ACT_SEAL") and str(ways[1].text) == Loc.t("ACT_LEAVE"), "the ways are to seal the cave or leave it")
+	var choice_save := w.collect_save()
+	if speaker != null:
+		speaker.perform_interaction(s.player, &"alt_interact")
+	eq(w.campaign.ending, "lost", "leaving the cave loses the valley")
+	check("JOURNAL_END_LOST" in w.journal, "the loss is written down")
+	check(not s.player.input_enabled, "the loss stops him where he stands")
+	var loss_card = w.campaign.get_node_or_null("ending_card")
+	check(loss_card != null and loss_card.visible, "the loss covers the screen")
+	var loss_title = loss_card.find_child("title", true, false) if loss_card != null else null
+	var loss_body = loss_card.find_child("body", true, false) if loss_card != null else null
+	var loss_veil = loss_card.find_child("veil", true, false) if loss_card != null else null
+	check(loss_title != null and loss_title.text == Loc.t("END_LOST_TITLE"), "the screen says the valley is lost")
+	check(loss_body != null and loss_body.text == Loc.t("END_LOST_BODY"), "the screen says the open cave took it")
+	check(loss_veil != null and loss_veil.mouse_filter == Control.MOUSE_FILTER_STOP, "the loss card takes the screen")
+	var loss_leave = loss_card.find_child("leave", true, false) if loss_card != null else null
+	check(loss_leave != null and loss_leave.text == Loc.t("MENU_MAIN_MENU"), "he can leave for the main menu")
+	var loss_save := w.collect_save()
+	_drop_ending(w)
+	_drop_bear(w)
+	w.apply_save(loss_save)
+	eq(w.campaign.ending, "lost", "the loss is in the save")
+	loss_card = w.campaign.get_node_or_null("ending_card")
+	loss_title = loss_card.find_child("title", true, false) if loss_card != null else null
+	check(loss_card != null and loss_title != null and loss_title.text == Loc.t("END_LOST_TITLE"), "the loss is still on the screen after loading")
+	check(not s.player.input_enabled, "the loaded loss still holds him")
+	_drop_ending(w)
+	_drop_bear(w)
+	w.apply_save(choice_save)
+	eq(w.campaign.ending, "choice", "an earlier save still has the choice")
+	check(w.campaign.get_node_or_null("ending_card") == null, "the choice save shows no ending")
+	check(s.player.input_enabled, "the choice save lets him move")
+	speaker = w.campaign.get_node_or_null("last_word")
+	check(speaker != null, "he is back for the other way")
+	if speaker != null:
+		speaker.perform_interaction(s.player, &"interact")
+		speaker.perform_interaction(s.player, &"interact")
+	eq(w.campaign.ending, "won", "sealing the cave wins the valley")
+	check("JOURNAL_END_WON" in w.journal, "the win is written down")
+	var win_card = w.campaign.get_node_or_null("ending_card")
+	var win_title = win_card.find_child("title", true, false) if win_card != null else null
+	var win_body = win_card.find_child("body", true, false) if win_card != null else null
+	check(win_card != null and win_card.visible, "the win covers the screen")
+	check(win_title != null and win_title.text == Loc.t("END_WON_TITLE"), "the screen says the valley is held")
+	check(win_body != null and win_body.text == Loc.t("END_WON_BODY"), "the screen says the sealed cave kept it")
+	check(not s.player.input_enabled, "the win stops him on that screen")
+	var win_save := w.collect_save()
+	_drop_ending(w)
+	_drop_bear(w)
+	w.apply_save(win_save)
+	eq(w.campaign.ending, "won", "the win is in the save")
+	win_card = w.campaign.get_node_or_null("ending_card")
+	win_title = win_card.find_child("title", true, false) if win_card != null else null
+	check(win_card != null and win_title != null and win_title.text == Loc.t("END_WON_TITLE"), "the win is still on the screen after loading")
 	_drop_channel(w)
 	w.campaign.isle = ""
 	w.campaign.fort = "spared"
@@ -999,6 +1236,14 @@ func test_first_night_signal() -> void:
 	eq(w.campaign.gap, "", "the pass closes with the oak")
 	eq(w.campaign.mouth, "", "the cave mouth closes with the pass")
 	eq(w.campaign.hall, "", "the hall closes with the mouth")
+	eq(w.campaign.cave, "", "the cave closes with the hall")
+	eq(w.campaign.bear, "", "the bear closes with the cave")
+	eq(w.campaign.ending, "", "the ending closes with the bear")
+	check(w.campaign.get_node_or_null("ending_card") == null, "the ending leaves the screen")
+	check(w.campaign.get_node_or_null("guide") == null, "the guide leaves with the cave")
+	check(w.campaign.get_node_or_null("den_bear") == null, "the bear leaves with the den")
+	check(w.campaign.get_node_or_null("last_word") == null, "the choice leaves with the bear")
+	check(s.player.input_enabled, "the valley is playable again")
 	var isle_healer = w.campaign.get_node_or_null("healer")
 	if isle_healer != null:
 		isle_healer.perform_interaction(s.player, &"interact")
@@ -1081,6 +1326,44 @@ func test_first_night_signal() -> void:
 	eq(w.campaign.hall, "held", "the exile puts two men in the hall")
 	check("JOURNAL_HALL_ECHO" in w.journal, "his name reaches the hall")
 	check(w.campaign.get_node_or_null("hall_watch_0") != null and w.campaign.get_node_or_null("hall_watch_1") != null, "two stand under the roof")
+	eq(w.campaign.cave, "", "the cave waits while the hall is still held")
+	var hall_pair = w.campaign.get_node_or_null("hall_watch_0")
+	if hall_pair != null:
+		hall_pair.die(false)
+	hall_pair = w.campaign.get_node_or_null("hall_watch_1")
+	if hall_pair != null:
+		hall_pair.die(false)
+	w.campaign.tick()
+	eq(w.campaign.hall, "taken", "the exile can still take the hall")
+	eq(w.campaign.cave, "shut", "the exile puts two men in the cave")
+	check("JOURNAL_CAVE_ECHO" in w.journal, "his name reaches the cave under the hall")
+	check(w.campaign.get_node_or_null("cave_watch_0") != null and w.campaign.get_node_or_null("cave_watch_1") != null, "two stand at the fall")
+	eq(w.campaign.bear, "", "the bear waits while the fall still stands")
+	var fall_watch = w.campaign.get_node_or_null("cave_watch_0")
+	if fall_watch != null:
+		fall_watch.die(false)
+	fall_watch = w.campaign.get_node_or_null("cave_watch_1")
+	if fall_watch != null:
+		fall_watch.die(false)
+	w.campaign.tick()
+	eq(w.campaign.cave, "open", "the exile can still open the cave")
+	eq(w.campaign.bear, "den", "the exile puts one more man at the den")
+	check("JOURNAL_BEAR_ECHO" in w.journal, "his name reaches the den")
+	check(w.campaign.get_node_or_null("den_bear") != null and not w.campaign.get_node_or_null("den_bear").is_dead(), "the bear is still there")
+	check(w.campaign.get_node_or_null("den_watch_0") != null and not w.campaign.get_node_or_null("den_watch_0").is_dead(), "one Kharum stands with the bear")
+	check(w.campaign.get_node_or_null("den_watch_1") == null, "there is not a second man with the bear")
+	eq(w.campaign.ending, "", "the choice waits until both are down")
+	var den_beast = w.campaign.get_node_or_null("den_bear")
+	if den_beast != null:
+		den_beast.die(&"player")
+	var den_man = w.campaign.get_node_or_null("den_watch_0")
+	if den_man != null:
+		den_man.die(false)
+	w.campaign.tick()
+	eq(w.campaign.bear, "down", "the exile can still drop the bear")
+	eq(w.campaign.ending, "choice", "the exile still reaches the last choice")
+	check(w.campaign.get_node_or_null("last_word") != null, "someone still waits by the den")
+	check(w.campaign.get_node_or_null("ending_card") == null, "the choice is not yet on the screen")
 	_drop_fort(w)
 	_drop_channel(w)
 	_drop_dry(w)
@@ -1107,6 +1390,8 @@ func test_first_night_signal() -> void:
 	_at_clock(w, w.campaign.ash_at + 3.0)
 	w.campaign.tick()
 	eq(w.campaign.ash, "lost", "missing the night gives the gate back")
+	check(s.respawn_spot().distance_to(wake_ash) > 30.0, "missing the gate moves home off the gate")
+	check(s.respawn_spot().distance_to(wake_camp) < 12.0, "and back to camp")
 	check("JOURNAL_ASH_LOST" in w.journal, "the loss is written down")
 	check(w.campaign.get_node_or_null("ash_guard_0") != null and not w.campaign.get_node_or_null("ash_guard_0").is_dead(), "the garrison is back")
 	check(w.waypoint == Vector3.INF, "losing the gate sets no waypoint")
@@ -1146,6 +1431,14 @@ func test_first_night_signal() -> void:
 	check(w.campaign.get_node_or_null("warden") == null, "the warden is not at an unfinished depot")
 	check(w.campaign.get_node_or_null("hall_roof") == null, "the roof does not survive that rewind")
 	check(w.structures_root.get_node_or_null("hall_fire") == null, "the hearth does not survive that rewind")
+	eq(w.campaign.cave, "", "the cave waits with the hall")
+	check(w.campaign.get_node_or_null("guide") == null, "the guide is not at an unfinished depot")
+	check(w.campaign.get_node_or_null("cave_arch") == null, "the cave does not survive that rewind")
+	eq(w.campaign.bear, "", "the bear waits with the cave")
+	check(w.campaign.get_node_or_null("den_bear") == null, "the bear is not at an unfinished depot")
+	eq(w.campaign.ending, "", "the ending waits with the bear")
+	check(w.campaign.get_node_or_null("last_word") == null, "the choice is not at an unfinished depot")
+	check(w.campaign.get_node_or_null("ending_card") == null, "no ending covers an unfinished depot")
 	s.queue_free()
 	await tree.process_frame
 
@@ -1154,6 +1447,36 @@ func _at_clock(w, t: float) -> void:
 	var day := int(t / 24.0)
 	w.day_night.day = day + 1
 	w.day_night.time_hours = t - float(day) * 24.0
+
+
+func _drop_ending(w) -> void:
+	var gone: Array = []
+	for c in w.campaign.get_children():
+		var n := str(c.name)
+		if n == "last_word" or n == "ending_card":
+			gone.append(c)
+	for c in gone:
+		c.free()
+
+
+func _drop_bear(w) -> void:
+	var gone: Array = []
+	for c in w.campaign.get_children():
+		var n := str(c.name)
+		if n == "den_bear" or n.begins_with("den_"):
+			gone.append(c)
+	for c in gone:
+		c.free()
+
+
+func _drop_cave(w) -> void:
+	var gone: Array = []
+	for c in w.campaign.get_children():
+		var n := str(c.name)
+		if n == "guide" or n.begins_with("cave_"):
+			gone.append(c)
+	for c in gone:
+		c.free()
 
 
 func _drop_hall(w) -> void:

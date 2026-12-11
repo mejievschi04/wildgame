@@ -5,6 +5,8 @@ extends Node
 signal notify(text: String, kind: StringName)
 signal item_gained(item_id: StringName, count: int)
 signal crafted(recipe_id: StringName)
+## A sip from the river or a rain catcher. Chapter I listens; nothing else has to.
+signal drank
 signal journal_added(key: String)
 signal player_died(cause: StringName)
 signal game_saved(slot: String)

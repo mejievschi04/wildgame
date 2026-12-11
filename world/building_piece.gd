@@ -437,7 +437,10 @@ func perform_interaction(player: Node, action: StringName) -> void:
 		&"dry_take":
 			var i := _dry_ready_index()
 			drying.remove_at(i)
-			player.give_item(&"meat_cooked" if piece_id == &"smoker" else &"meat_dried", 1)
+			var made: StringName = &"meat_cooked" if piece_id == &"smoker" else &"meat_dried"
+			player.give_item(made, 1)
+			if made == &"meat_dried":
+				Events.crafted.emit(&"meat_dried")
 			_refresh()
 			var home := _world()
 			if home:
@@ -454,6 +457,7 @@ func perform_interaction(player: Node, action: StringName) -> void:
 				if st:
 					st.thirst = minf(st.thirst + 30.0, SurvivalStats.MAX)
 				Sfx.play(&"drink", global_position + Vector3.UP)
+				Events.drank.emit()
 				Events.toast(Loc.t("MSG_RAIN_DRANK"), &"good")
 		&"dismantle":
 			_world().remove_piece(self, 0.5, player)

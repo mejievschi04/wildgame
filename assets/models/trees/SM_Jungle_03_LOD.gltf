@@ -1,0 +1,248 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "SM_Jungle_03_LOD"
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "M_SM_Jungle_03Bark",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  },
+  {
+   "alphaMode": "MASK",
+   "doubleSided": true,
+   "name": "M_SM_Jungle_03Foliage",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.8500000238418579
+   },
+   "alphaCutoff": 0.4
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SM_Jungle_03_LOD",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  },
+  {
+   "sampler": 0,
+   "source": 3
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_Jungle_03Bark_nor_gl",
+   "uri": "textures/T_SM_Jungle_03Bark_nor_gl.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_Jungle_03Bark_diff",
+   "uri": "textures/T_SM_Jungle_03Bark_diff.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_Jungle_03Bark_arm",
+   "uri": "textures/T_SM_Jungle_03Bark_arm.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_Jungle_03Card_D",
+   "uri": "textures/T_SM_Jungle_03Card_D.png"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 740,
+   "max": [
+    0.6869928240776062,
+    10.174030303955078,
+    0.5515955090522766
+   ],
+   "min": [
+    -0.5299904346466064,
+    3.6565542221069336,
+    -0.5757852792739868
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 740,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 740,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 2400,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 2384,
+   "max": [
+    9.80488395690918,
+    12.492952346801758,
+    11.14488697052002
+   ],
+   "min": [
+    -5.627973556518555,
+    3.527782440185547,
+    -4.981584548950195
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 2384,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 2384,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5123,
+   "count": 3576,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 8880,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 8880,
+   "byteOffset": 8880,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 5920,
+   "byteOffset": 17760,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 4800,
+   "byteOffset": 23680,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 28608,
+   "byteOffset": 28480,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 28608,
+   "byteOffset": 57088,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 19072,
+   "byteOffset": 85696,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 7152,
+   "byteOffset": 104768,
+   "target": 34963
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 111920,
+   "uri": "SM_Jungle_03_LOD.bin"
+  }
+ ]
+}

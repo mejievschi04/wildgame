@@ -67,6 +67,10 @@ func _locked() -> bool:
 
 func flee_line() -> float:
 	var line := float(a.def.get("flee_health", 0.4 if a.is_predator() else 0.25))
+	var day := 1
+	if a.world != null and a.world.day_night != null:
+		day = a.world.day_night.day
+	line *= DayPressure.flee_keep(day)
 	if a.threat and is_instance_valid(a.threat):
 		for m: Animal in a._herd_members():
 			if m != a and not m.is_dead() and m.threat == a.threat and m.state in [Animal.State.CHASE, Animal.State.ATTACK]:

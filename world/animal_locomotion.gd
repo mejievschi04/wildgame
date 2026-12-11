@@ -318,7 +318,7 @@ func _clear(dir: Vector3) -> bool:
 	var ahead := a.global_position + dir * 3.0
 	if a.world == null:
 		return true
-	if absf(ahead.x) > ForestWorld.PLAYABLE - 2.0 or absf(ahead.z) > ForestWorld.PLAYABLE - 2.0:
+	if not ForestWorld.in_playable(ahead.x, ahead.z, 2.0):
 		return false
 	var cs := a.world.cave_system
 	if cs and cs.cave_at(a.global_position + Vector3.UP * 0.5):

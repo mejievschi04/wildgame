@@ -1,9 +1,10 @@
 # Turns a Poly Haven scanned tree (millions of modelled needles) into a game tree in the gen_trees.py format:
 # the scan's own trunk and boughs (decimated) + foliage cards placed where the scan's needles are, textured with
 # an atlas baked from four of the scan's own twig clusters.
-#   blender -b --python tools/blender/scan_tree.py -- <scan.gltf> <SM_Name> <trunk texture prefix in the scan>
-# Output: assets/models/trees/<SM_Name>.gltf and <SM_Name>_LOD.gltf, textures T_<SM_Name>Bark_*.jpg, T_<SM_Name>Card_D.png
+#   blender -b --python tools/blender/scan_tree.py -- <scan.gltf> <SM_Name> <trunk texture prefix> [foliage material substring] [texture res] [conifer|broadleaf] [target height m]
+# Output: assets/models/trees/<SM_Name>.gltf and <SM_Name>_LOD.gltf, textures T_<SM_Name>Bark_*.png, T_<SM_Name>Card_D.png
 # Conventions (as gen_trees.py): Z-up, origin at the trunk base, surface 0 = bark (opaque), 1 = foliage (MASK).
+# The pine scans pass three args. A broadleaf scan (island trees) names its leaf material and 1k maps, and can be scaled to a stand height.
 import bpy, bmesh, math, os, sys, json, random
 import numpy as np
 from mathutils import Vector, Matrix
@@ -13,10 +14,16 @@ OUT = os.path.join(ROOT, "assets", "models", "trees")
 TEX = os.path.join(OUT, "textures")
 args = sys.argv[sys.argv.index("--") + 1:]
 SRC, NAME, TRUNK = args[0], args[1], args[2]
+FOLIAGE_MAT = args[3] if len(args) > 3 else "twig"
+TEX_RES = args[4] if len(args) > 4 else "2k"
+BROADLEAF = len(args) > 5 and args[5] == "broadleaf"
+TARGET_H = float(args[6]) if len(args) > 6 else 0.0
 SRC_TEX = os.path.join(os.path.dirname(os.path.abspath(SRC)), "textures")
-TWIG_MAT = "twig"
+TWIG_MAT = FOLIAGE_MAT
 BARK_TRIS = (5200, 800)      # near, far LOD
-CELL = (0.42, 0.8)            # card cluster size, metres
+# Broadleaf crowns want a larger tuft than pine needles, or the cards read as conifer fluff.
+CELL = (0.75, 1.4) if BROADLEAF else (0.42, 0.8)
+BAKE_R = 0.62 if BROADLEAF else 0.34
 CARD_RES = 1024               # atlas: 2 x 2 clusters
 
 
@@ -132,12 +139,16 @@ def bake_atlas(co, twig_tris, twig_uvs, twig_mat):
     tips = np.flatnonzero(radial > np.percentile(radial, 80))
     rng = random.Random(7)
     picks = []
-    R = 0.34
-    while len(picks) < 4:
+    R = BAKE_R
+    tries = 0
+    while len(picks) < 4 and tries < 500:
+        tries += 1
         s = centers[tips[rng.randrange(len(tips))]]
         sel = np.linalg.norm(centers - s, axis=1) < R
-        if sel.sum() > 1500 and all(np.linalg.norm(s - q) > 1.0 for q, _ in picks):
+        if sel.sum() > 800 and all(np.linalg.norm(s - q) > 1.0 for q, _ in picks):
             picks.append((s, sel))
+    if len(picks) < 4:
+        raise RuntimeError(f"foliage atlas: only {len(picks)} tufts")
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"; sc.cycles.samples = 24; sc.cycles.device = "CPU"
     sc.render.film_transparent = True
@@ -185,9 +196,10 @@ def bake_atlas(co, twig_tris, twig_uvs, twig_mat):
     col = atlas[..., :3]
     mean = (col * a).sum(axis=(0, 1)) / max(a.sum(), 1.0)
     atlas[..., :3] = np.where(a > 0.02, col, mean)  # (Blender writes straight alpha)
-    # the scan's needles, lit flat, read darker and browner than the game's other conifer cards: bring the
-    # tufts to the same living green (mean of T_FirTwigCard_D ~ 0.36, 0.41, 0.23)
-    atlas[..., :3] = np.clip(atlas[..., :3] * np.array([1.25, 1.42, 1.2], np.float32), 0.0, 1.0)
+    # Pine needles, lit flat, read darker and browner than the other conifer cards. Broadleaf scans already
+    # carry their own green; pushing them the same way turns the jungle crown neon.
+    if not BROADLEAF:
+        atlas[..., :3] = np.clip(atlas[..., :3] * np.array([1.25, 1.42, 1.2], np.float32), 0.0, 1.0)
     img = bpy.data.images.new("atlas", CARD_RES, CARD_RES, alpha=True)
     img.pixels = atlas.reshape(-1)
     name = f"T_{NAME}Card_D.png"
@@ -263,6 +275,16 @@ def build(lod, co, mat_idx, tris, uvs, twig_idx, bark_mat, card_mat, twig_pts):
         for k, li in enumerate(poly.loop_indices):
             out.append(ns[k] if ns else vnorm[me.loops[li].vertex_index])
     me.normals_split_custom_set(out)
+    # A scanned crumb under the roots (a stone chip, a card below the trunk) would sit in mid-air once the
+    # tree is stood on its base. Drop faces that are low and off the trunk axis.
+    bm2 = bmesh.new()
+    bm2.from_mesh(me)
+    crumbs = [f for f in bm2.faces if (c := f.calc_center_median()).z < 0.15 and c.x * c.x + c.y * c.y > 0.2]
+    if crumbs:
+        bmesh.ops.delete(bm2, geom=crumbs, context="FACES")
+        bm2.to_mesh(me)
+        print("CRUMBS", name, len(crumbs))
+    bm2.free()
     obj = bpy.data.objects.new(name, me)
     bpy.context.scene.collection.objects.link(obj)
     bpy.data.objects.remove(wood)
@@ -308,11 +330,15 @@ def main():
     keep = ~clod
     tris, uvs, mat_idx = tris[keep], uvs[keep], mat_idx[keep]
     co = co - np.array([cx, cy, base_z + 0.12], np.float32)
-    print("SCAN", len(tris), "tris; trunk radius", round(trunk_r, 2), "height", round(float(co[:, 2].max()), 2))
+    height = float(co[:, 2].max())
+    print("SCAN", len(tris), "tris; trunk radius", round(trunk_r, 2), "height", round(height, 2), "mats", names)
+    if TARGET_H > 0.0 and height > 1e-3:
+        co *= np.float32(TARGET_H / height)
+        print("SCALED", round(TARGET_H, 2))
     os.makedirs(TEX, exist_ok=True)
     card = bake_atlas(co, tris[mat_idx == twig_idx], uvs[mat_idx == twig_idx], twig_mat)
     for kind in ("diff", "nor_gl", "arm"):
-        save_scaled(f"{TRUNK}_{kind}_2k.jpg", f"T_{NAME}Bark_{kind}.png", 1024)
+        save_scaled(f"{TRUNK}_{kind}_{TEX_RES}.jpg", f"T_{NAME}Bark_{kind}.png", 1024)
     bark = bark_material(f"T_{NAME}Bark")
     cardm = card_material(card)
     twig_pts = co[np.unique(tris[mat_idx == twig_idx])]

@@ -1,0 +1,61 @@
+{
+	"chapter": 8,
+	"title_key": "CHAPTER_VIII",
+	"quests": [
+		{
+			"id": "mq43",
+			"title_key": "MQ43_TITLE",
+			"journal": "JOURNAL_MQ43",
+			"done_journal": "JOURNAL_MQ43_DONE",
+			"objectives": [
+				{"id": "losses", "kind": "losses", "text_key": "MQ_LOSSES"},
+				{"id": "rebuild", "kind": "rebuild", "text_key": "MQ_REBUILD"}
+			]
+		},
+		{
+			"id": "mq44",
+			"title_key": "MQ44_TITLE",
+			"journal": "JOURNAL_MQ44",
+			"done_journal": "JOURNAL_MQ44_DONE",
+			"objectives": [
+				{"id": "reunite", "kind": "reunite", "text_key": "MQ_REUNITE"}
+			]
+		},
+		{
+			"id": "mq45",
+			"title_key": "MQ45_TITLE",
+			"journal": "JOURNAL_MQ45",
+			"done_journal": "JOURNAL_MQ45_DONE",
+			"objectives": [
+				{"id": "teach", "kind": "teach", "text_key": "MQ_TEACH"}
+			]
+		},
+		{
+			"id": "mq46",
+			"title_key": "MQ46_TITLE",
+			"journal": "JOURNAL_MQ46",
+			"done_journal": "JOURNAL_MQ46_DONE",
+			"objectives": [
+				{"id": "relations", "kind": "relations", "text_key": "MQ_RELATIONS"}
+			]
+		},
+		{
+			"id": "mq47",
+			"title_key": "MQ47_TITLE",
+			"journal": "JOURNAL_MQ47",
+			"done_journal": "JOURNAL_MQ47_DONE",
+			"objectives": [
+				{"id": "future", "kind": "future", "text_key": "MQ_FUTURE"}
+			]
+		},
+		{
+			"id": "mq48",
+			"title_key": "MQ48_TITLE",
+			"journal": "JOURNAL_MQ48",
+			"done_journal": "",
+			"objectives": [
+				{"id": "close", "kind": "close", "text_key": "MQ_CLOSE"}
+			]
+		}
+	]
+}

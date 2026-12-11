@@ -1,0 +1,63 @@
+{
+	"chapter": 3,
+	"title_key": "CHAPTER_III",
+	"quests": [
+		{
+			"id": "mq13",
+			"title_key": "MQ13_TITLE",
+			"journal": "JOURNAL_MQ13",
+			"done_journal": "JOURNAL_MQ13_DONE",
+			"objectives": [
+				{"id": "voice", "kind": "npc:NPC_KHARUM", "text_key": "MQ13_VOICE"}
+			]
+		},
+		{
+			"id": "mq14",
+			"title_key": "MQ14_TITLE",
+			"journal": "JOURNAL_MQ14",
+			"done_journal": "JOURNAL_MQ14_DONE",
+			"objectives": [
+				{"id": "spear", "kind": "craft:spear", "text_key": "MQ14_SPEAR"},
+				{"id": "herd", "kind": "tracks:deer", "text_key": "MQ14_HERD"}
+			]
+		},
+		{
+			"id": "mq15",
+			"title_key": "MQ15_TITLE",
+			"journal": "JOURNAL_MQ15",
+			"done_journal": "JOURNAL_MQ15_DONE",
+			"objectives": [
+				{"id": "tonic", "kind": "craft:herbal_tonic", "text_key": "MQ15_TONIC"},
+				{"id": "healer", "kind": "npc:NPC_HEALER", "text_key": "MQ15_HEALER"}
+			]
+		},
+		{
+			"id": "mq16",
+			"title_key": "MQ16_TITLE",
+			"journal": "JOURNAL_MQ16",
+			"done_journal": "JOURNAL_MQ16_DONE",
+			"objectives": [
+				{"id": "stranger", "kind": "npc:NPC_VARKAI", "text_key": "MQ16_STRANGER"},
+				{"id": "bandage", "kind": "craft:bandage", "text_key": "MQ16_BANDAGE"}
+			]
+		},
+		{
+			"id": "mq17",
+			"title_key": "MQ17_TITLE",
+			"journal": "JOURNAL_MQ17",
+			"done_journal": "JOURNAL_MQ17_DONE",
+			"objectives": [
+				{"id": "ration", "kind": "craft:hunter_ration", "text_key": "MQ17_RATION"}
+			]
+		},
+		{
+			"id": "mq18",
+			"title_key": "MQ18_TITLE",
+			"journal": "JOURNAL_MQ18",
+			"done_journal": "JOURNAL_MQ18_DONE",
+			"objectives": [
+				{"id": "safe", "kind": "camp:kharum", "text_key": "MQ18_SAFE"}
+			]
+		}
+	]
+}

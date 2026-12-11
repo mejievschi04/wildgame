@@ -26,21 +26,21 @@ func test_session_boots_and_player_stands() -> void:
 	var p := s.player
 	check(p.is_on_floor(), "player lands on terrain (y=%.2f)" % p.global_position.y)
 	check(p.global_position.y > ForestWorld.WATER_LEVEL, "spawn is dry land")
+	check(s.world.chapter != null and s.world.chapter.active_id() == "mq01", "he wakes into the first quest")
+	check(p.stats.has_condition(&"bleeding"), "he wakes wounded")
+	var camp := ForestWorld.SPAWN
+	var at := Vector2(p.global_position.x, p.global_position.z)
+	check(s.world.water_distance(at.x, at.y) < s.world.water_distance(camp.x, camp.y), "he wakes nearer the river than the camp")
 	for kind: StringName in [&"stones", &"sticks"]:
-		var reached := false
+		var found := false
 		for pile: ResourceNode in tree.get_nodes_in_group("gather_pile"):
-			var offset := pile.global_position - p.global_position
-			if pile.kind != kind or offset.x <= 0.0 or offset.length() > 2.4:
+			if pile.kind != kind:
 				continue
-			p.camera.rotation = Vector3.ZERO
-			check(p.camera.is_position_in_frustum(pile.global_position), "starter %s visible at spawn" % kind)
-			p.camera.look_at(pile.global_position + Vector3.UP * 0.18)
-			p.ray.force_raycast_update()
-			if p.ray.get_collider() == pile:
-				pile.perform_interaction(p, &"interact")
-				reached = pile.remaining < pile.capacity
+			var flat := Vector2(pile.global_position.x - camp.x, pile.global_position.z - camp.y)
+			if flat.length() < 16.0:
+				found = true
 				break
-		check(reached, "starter %s in front of player and reachable by hand" % kind)
+		check(found, "starter %s is still at camp" % kind)
 	# Sample both triangles off-grid on the bank, where the landform curves sharply.
 	var z := ForestWorld.SPAWN.y
 	for xz: Vector2 in [Vector2(s.world.river_x(z + 13) - 20, z + 13),
@@ -111,8 +111,11 @@ func test_generated_stones_and_grass_can_be_harvested() -> void:
 	var stone: ResourceNode
 	var grass: ResourceNode
 	var boulder: ResourceNode
+	var here := s.player.global_position
 	for n: ResourceNode in tree.get_nodes_in_group("scattered_resource"):
 		if not n.node_id.begins_with("region_"):
+			continue
+		if n.global_position.distance_to(here) > 70.0:
 			continue
 		match n.kind:
 			&"loose_stone": stone = n
@@ -132,18 +135,28 @@ func test_generated_stones_and_grass_can_be_harvested() -> void:
 		eq(s.player.inventory.count_of(&"fiber"), fiber_before + 1, "wild grass yields one fiber")
 		eq(stone.remaining, 0, "loose stone is used up")
 		eq(grass.remaining, 0, "tuft is cut")
-		check(boulder.on_hit(s.player, ItemDB.get_item(&"stone")), "boulder can be mined with a hammer tool")
-		eq(boulder.remaining, boulder.capacity - 1, "boulder loses one charge")
-		v._stream_near(ForestWorld.SPAWN + Vector2(900, 0))
+		var mined := s.player.inventory.count_of(&"stone")
+		check(boulder.get_interactions(s.player).is_empty(), "a boulder has no mining prompt")
+		check(not boulder.on_hit(s.player, ItemDB.get_item(&"stone")), "a boulder is not mined with a stone")
+		check(not boulder.on_hit(s.player, ItemDB.get_item(&"stone_axe")), "an axe does not extract stone")
+		eq(boulder.remaining, boulder.capacity, "a boulder keeps its stone")
+		eq(s.player.inventory.count_of(&"stone"), mined, "the boulder gives no stone")
+		var back_at := Vector2(stone.global_position.x, stone.global_position.z)
+		v._stream_near(back_at + Vector2(900, 0))
 		var saved := w.collect_save()
 		check(saved.nodes.has(stone_id) and saved.nodes.has(grass_id), "unloaded scatter state is saved")
 		w.apply_save(saved)
-		v._stream_near(ForestWorld.SPAWN)
-		eq((w.get_node_by_save_id(stone_id) as ResourceNode).remaining, 0, "stone stays depleted")
+		v._stream_near(back_at)
+		var back := w.get_node_by_save_id(stone_id) as ResourceNode
+		check(back != null, "loose stone returns after streaming")
+		if back != null:
+			eq(back.remaining, 0, "stone stays depleted")
 		var restored := w.get_node_by_save_id(grass_id) as ResourceNode
-		eq(restored.remaining, 0, "grass depletion survives streaming and load")
-		restored.simulate(grass_time)
-		eq(restored.remaining, restored.capacity, "grass grows back")
+		check(restored != null, "grass returns after streaming")
+		if restored != null:
+			eq(restored.remaining, 0, "grass depletion survives streaming and load")
+			restored.simulate(grass_time)
+			eq(restored.remaining, restored.capacity, "grass grows back")
 	# A water surface obscures the normal ray, but the player can still target a stone below it.
 	var origin := Vector3(0, 150, 0)
 	var water := WaterBody.new()
@@ -250,6 +263,14 @@ func test_core_loop_gather_craft_fire_cook() -> void:
 	eq(p.inventory.count_of(&"meat_cooked"), 1, "meat cooked")
 	fire.simulate(Campfire.MAX_FUEL + 10.0)
 	check(not fire.lit, "fire burns out")
+	fire.state = Campfire.FireState.EMBERS
+	fire.ember_heat = 0.5
+	check(&"campfire" in w.get_stations_near(p.global_position), "hot embers are still a crafting station")
+	fire.ember_heat = 0.1
+	check(not (&"campfire" in w.get_stations_near(p.global_position)), "cold embers are not a station")
+	var rack: BuildingPiece = w.spawn_structure(&"piece", Transform3D(Basis(), p.global_position), {"piece": "drying_rack"})
+	rack.complete()
+	check(&"drying_rack" in w.get_stations_near(p.global_position), "a built drying rack is a station")
 	await _teardown(s)
 
 
@@ -387,7 +408,7 @@ func test_flint_beyond_the_start_valley() -> void:
 	await _teardown(s)
 
 
-func test_flint_regrows_and_boulders_can_yield_flint() -> void:
+func test_flint_regrows_and_boulders_are_not_mined() -> void:
 	var s: GameSession = await _boot()
 	var p := s.player
 	var hammer := ItemDB.get_item(&"stone_axe")
@@ -402,12 +423,13 @@ func test_flint_regrows_and_boulders_can_yield_flint() -> void:
 	var rock := ResourceNode.new()
 	rock.setup("test_rock", &"rock")
 	s.world.add_child(rock)
-	rock.cfg = rock.cfg.duplicate(true)
-	rock.cfg.hit_bonus = {"flint": 1.0}  # force the roll
-	var before := p.inventory.count_of(&"flint")
-	rock.on_hit(p, hammer)
-	check(p.inventory.count_of(&"flint") == before + 1, "breaking a boulder can turn up flint")
-	check(float(ItemDB.get_node_kind(&"rock").get("hit_bonus", {}).get("flint", 0.0)) > 0.0, "boulders have a flint chance")
+	var stones := p.inventory.count_of(&"stone")
+	var flints := p.inventory.count_of(&"flint")
+	check(not rock.on_hit(p, hammer), "a rock outcrop is not a stone mine")
+	eq(p.inventory.count_of(&"stone"), stones, "the outcrop gives no stone")
+	eq(p.inventory.count_of(&"flint"), flints, "the outcrop gives no flint")
+	eq(rock.remaining, rock.capacity, "the outcrop is not chipped")
+	check(not ItemDB.get_node_kind(&"rock").has("hit_yield"), "rock has no extraction yield")
 	await _teardown(s)
 
 
@@ -423,7 +445,7 @@ func test_relief_creeks_and_fords() -> void:
 	var skyrang := Camps.site(Camps.REGIONAL_BASES["kharum"])
 	var bloodleaf := Camps.site(Camps.REGIONAL_BASES["varkai"])
 	var arun := Camps.site(Camps.RUINS["aruun"])
-	check(frosttusk.y < -2000.0 and ForestWorld.taiga_at(frosttusk.x, frosttusk.y) > 0.6, "Frosttusk on the snowy plateau in the north")
+	check(frosttusk.y < -1500.0 and frosttusk.y > -ForestWorld.PLAYABLE_Z, "Frosttusk stands in the north of the playable valley")
 	check(skyrang.x > 2000.0 and ForestWorld.steppe_at(skyrang.x, skyrang.y) > 0.5, "Skyrang in the eastern steppe")
 	check(bloodleaf.x > 0.0 and bloodleaf.y > 0.0 and ForestWorld.jungle_at(bloodleaf.x, bloodleaf.y) > 0.5, "Bloodleaf in the south-eastern jungle")
 	check(arun.x < 0.0 and arun.y > 0.0 and ForestWorld.sand_at(arun.x, arun.y) > 0.5, "the Ruins of Arun in their sandy south-western basin")
@@ -710,10 +732,11 @@ func test_world_map_fog_and_waypoint() -> void:
 	var img := w.get_map_image()
 	check(img != null and img.get_width() >= 1600, "the painted map is ready")
 	var uv := MapData.to_uv(w.river_x(0.0), 0.0)
-	var map_size := img.get_width()
-	var river_px := img.get_pixel(int(uv.x * map_size), int(uv.y * map_size))
+	var river_px := img.get_pixel(clampi(int(uv.x * img.get_width()), 0, img.get_width() - 1),
+			clampi(int(uv.y * img.get_height()), 0, img.get_height() - 1))
 	var land_uv := MapData.to_uv(ForestWorld.SPAWN.x + 60.0, ForestWorld.SPAWN.y)   # the valley's meadow
-	var land_px := img.get_pixel(int(land_uv.x * map_size), int(land_uv.y * map_size))
+	var land_px := img.get_pixel(clampi(int(land_uv.x * img.get_width()), 0, img.get_width() - 1),
+			clampi(int(land_uv.y * img.get_height()), 0, img.get_height() - 1))
 	check(river_px.b > river_px.r and land_px.r > land_px.b, "river and land are visually distinct")
 	var data: Dictionary = JSON.parse_string(JSON.stringify(s.build_save()))
 	await _teardown(s)

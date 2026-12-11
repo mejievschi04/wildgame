@@ -142,6 +142,7 @@ func _show_preview(id: StringName) -> void:
 		return
 	_pv_id = id
 	for c in _pv_pivot.get_children():
+		_pv_pivot.remove_child(c)
 		c.queue_free()
 	var v := BuildingVisuals.build(id, 0, 1)
 	_pv_pivot.add_child(v)
@@ -171,7 +172,7 @@ func _show_group(index: int) -> void:
 	for c in _list.get_children():
 		c.queue_free()
 	_buttons.clear()
-	var ids: Array = GROUPS[index][1]
+	var ids := _visible_ids(index)
 	for raw in ids:
 		var id := StringName(str(raw))
 		var b := UITheme.button(Loc.t("BUILD_%s" % String(id).to_upper()), _choose.bind(id))
@@ -188,6 +189,11 @@ func _show_group(index: int) -> void:
 
 func open() -> void:
 	UITheme.show_animated(self, true)
+	if _visible_ids(_shown).is_empty():
+		for i in GROUPS.size():
+			if not _visible_ids(i).is_empty():
+				_shown = i
+				break
 	_show_group(_shown)
 	if not _buttons.is_empty():
 		_buttons[0].grab_focus.call_deferred()
@@ -196,6 +202,22 @@ func open() -> void:
 func close() -> void:
 	UITheme.show_animated(self, false)
 	closed.emit()
+
+
+func _visible_ids(index: int) -> Array:
+	var out: Array = []
+	for raw in GROUPS[index][1]:
+		var id := StringName(str(raw))
+		if _piece_allowed(id):
+			out.append(id)
+	return out
+
+
+## The evening kit is the campfire and the canopy until that night is won.
+func _piece_allowed(id: StringName) -> bool:
+	if player == null or not FirstNight.limits_lists(player):
+		return true
+	return FirstNightKit.new().allowed_piece(id)
 
 
 func _choose(id: StringName) -> void:

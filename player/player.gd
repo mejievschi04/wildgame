@@ -176,6 +176,7 @@ func _ready() -> void:
 	build = BuildController.new()
 	build.player = self
 	add_child(build)
+	GroundDig.attach(self)
 
 	stats.difficulty = Settings.difficulty_mult()
 	stats.died.connect(_on_died)
@@ -244,6 +245,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_begin_draw()
 		elif aiming:
 			throw_spear()
+		elif GroundDig.try_use(self):
+			pass
 		else:
 			_begin_charge()
 	if event.is_action_pressed("secondary_action"):
@@ -1222,7 +1225,9 @@ func _update_interaction(delta: float) -> void:
 	if _indoor_t <= 0.0:
 		_indoor_t = 0.25
 		_indoors = world != null and world.is_indoors(global_position)
-	if target == null and _indoors:
+	if target == null and world != null and world.chapter != null and world.chapter.wants_examine(self):
+		look_options = [{"action": &"interact", "text": Loc.t("ACT_EXAMINE_WOUNDS"), "hold": 0.6, "enabled": true, "op": &"examine_wounds"}]
+	elif target == null and _indoors:
 		look_options = [{"action": &"interact", "text": Loc.t("ACT_SLEEP"), "hold": 0.0, "enabled": true, "op": &"sleep_here"}]
 	if is_carrying_body():  # with a body on the shoulder there are two things to do: burn it, or set it down
 		if target is Campfire and (target as Campfire).is_lit():
@@ -1272,6 +1277,11 @@ func _update_interaction(delta: float) -> void:
 			return
 		if pressed_opt.get("op", &"") == &"raise_effigy":
 			raise_effigy()
+			_reset_hold()
+			return
+		if pressed_opt.get("op", &"") == &"examine_wounds":
+			if world != null and world.chapter != null:
+				world.chapter.examine(self)
 			_reset_hold()
 			return
 		target.perform_interaction(self, pressed_opt.action)
@@ -1827,6 +1837,8 @@ func consume_slot(i: int) -> void:
 			give_item(data.use_result, 1)
 	if sick:
 		Events.toast(Loc.t("MSG_FEEL_SICK"), &"danger")
+	if world != null and world.chapter != null and data.cures.has("bleeding"):
+		world.chapter.examine(self)
 
 
 func drop_slot(i: int) -> void:
@@ -2302,6 +2314,7 @@ func to_dict() -> Dictionary:
 		"respawn": [respawn_point.x, respawn_point.y, respawn_point.z],
 		"crouch": _crouching, "stats": stats.to_dict(), "inventory": inventory.to_dict(),
 		"skills": skills.to_dict(), "carry": carried_body.duplicate(),
+		"ground": GroundDig.save_of(world),
 	}
 
 
@@ -2322,3 +2335,5 @@ func from_dict(d: Dictionary) -> void:
 	stats.health = minf(stats.health, stats.max_health())
 	stats.stamina = minf(stats.stamina, stats.max_stamina())
 	dead = stats.dead
+	if world:
+		GroundDig.apply_saved(world, d.get("ground", {}))

@@ -11,7 +11,10 @@ const TREES := {
 	# Scots pine: the Poly Haven scan pine_tree_01 (tools/blender/scan_tree.py). The procedural SM_Pine_0N stay on disk.
 	&"pine": ["res://assets/models/trees/SM_ScanPine_01.gltf", "res://assets/models/trees/SM_ScanPine_02.gltf"],
 	&"alder": ["res://assets/models/trees/SM_Alder_01.gltf", "res://assets/models/trees/SM_Alder_02.gltf", "res://assets/models/trees/SM_Alder_03.gltf", "res://assets/models/trees/SM_Alder_04.gltf"],
-	&"jungle": ["res://assets/models/trees/SM_Jungle_01.gltf", "res://assets/models/trees/SM_Jungle_02.gltf"],
+	# 01–02: Poly Haven pachira (gen_jungle.py). 03–04: Poly Haven island_tree_02 / island_tree_01,
+	# trunk and boughs decimated and leaves rebaked to cards (tools/blender/scan_tree.py). The spruce list is untouched.
+	&"jungle": ["res://assets/models/trees/SM_Jungle_01.gltf", "res://assets/models/trees/SM_Jungle_02.gltf",
+		"res://assets/models/trees/SM_Jungle_03.gltf", "res://assets/models/trees/SM_Jungle_04.gltf"],
 	&"palm": ["res://assets/models/trees/SM_Palm_01.gltf", "res://assets/models/trees/SM_Palm_02.gltf"],
 	&"stump": ["res://assets/models/trees/SM_Stump_01.gltf", "res://assets/models/trees/SM_Stump_02.gltf"],
 	&"dead_trunk": ["res://assets/models/trees/SM_DeadTrunk_01.gltf", "res://assets/models/trees/SM_DeadTrunk_02.gltf"],
@@ -172,16 +175,18 @@ static func tuned(m: Material, profile: StringName = &"ground") -> Material:
 			f.set_shader_parameter("crown_center", 7.5 if "Jungle" in mname else (9.0 if "Palm" in mname else (8.0 if conifer else 10.0)))
 			f.set_shader_parameter("crown_radius", 5.0 if "Jungle" in mname else (3.6 if "Palm" in mname else (3.0 if conifer else 4.0)))
 			var alder := "Alder" in mname   # the alder atlas is painted in its final greens (tools/alder)
-			f.set_shader_parameter("color_mul", Vector3(1.0, 1.05, 0.95) if tropical else (Vector3(0.97, 1.0, 0.95) if alder else (Vector3(0.82, 0.92, 0.7) if not conifer else Vector3(0.95, 1.05, 0.88))))
-			f.set_shader_parameter("backlight_color", Color(0.32, 0.38, 0.14))
+			# Alder keeps its painted greens. The others were a pale yellow-green in the sun; a deeper leaf,
+			# and the hour's light comes through from behind (foliage.gdshader, canopy_transmit).
+			f.set_shader_parameter("color_mul", Vector3(1.0, 1.04, 0.9) if tropical else (Vector3(0.96, 1.0, 0.92) if alder else (Vector3(0.8, 0.92, 0.66) if not conifer else Vector3(0.9, 1.02, 0.8))))
+			f.set_shader_parameter("backlight_color", Color(0.38, 0.42, 0.16))
 		else:
 			var broad := "Broadleaf" in String(b.resource_name)
 			f.set_shader_parameter("sway", 0.2 if broad else 0.12)
 			f.set_shader_parameter("height_ref", 1.1 if broad else 0.35)
 			# ferns and shrubs: deeper, less yellow green (the scans read lime against the forest floor).
 			# The jungle herbs are already a dark scanned green; only a light touch, or they go black in the shade.
-			f.set_shader_parameter("color_mul", Vector3(0.9, 0.98, 0.86) if broad else Vector3(0.62, 0.72, 0.5))
-			f.set_shader_parameter("backlight_color", Color(0.28, 0.36, 0.12) if broad else Color(0.18, 0.24, 0.08))
+			f.set_shader_parameter("color_mul", Vector3(0.88, 0.98, 0.82) if broad else Vector3(0.66, 0.76, 0.5))
+			f.set_shader_parameter("backlight_color", Color(0.42, 0.52, 0.16) if broad else Color(0.34, 0.46, 0.12))
 		out = f
 	elif profile == &"tree" and b.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and b.albedo_texture:
 		var bark := ShaderMaterial.new()

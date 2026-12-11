@@ -1,6 +1,6 @@
 class_name MapScreen
 extends Control
-## Full-screen world map: the ground seen from above, with fog of war, the player, your fires,
+## Full-screen world map: a wide hide, twice as wide as it is deep, with fog of war, the player, your fires,
 ## the clans' camps once found, region names, and a waypoint you set with a click (shown in the HUD too).
 ## Mouse wheel zooms about the cursor, drag pans, left click sets / clears the waypoint, F centres on you.
 
@@ -120,9 +120,11 @@ func _process(_delta: float) -> void:
 
 # ---------------------------------------------------------------- view maths
 
-## Size in pixels of the whole map at the current zoom (zoom 1 = fits the screen height).
-func _map_px() -> float:
-	return _view.size.y * _zoom
+## Pixel size of the whole map at this zoom. Zoom 1 fits the short side to the view height;
+## the long side is twice that, so the hide is a 2:1 rectangle.
+func _map_px() -> Vector2:
+	var depth := _view.size.y * _zoom
+	return Vector2(depth * ForestWorld.PLAYABLE_X / ForestWorld.PLAYABLE_Z, depth)
 
 
 func _uv_to_screen(uv: Vector2) -> Vector2:
@@ -201,7 +203,7 @@ func _teleport_on_map(uv: Vector2) -> void:
 		for i in 8:
 			candidates.append(point + Vector2.RIGHT.rotated(i * TAU / 8.0) * radius)
 	for candidate: Vector2 in candidates:
-		if maxf(absf(candidate.x), absf(candidate.y)) > ForestWorld.PLAYABLE:
+		if not ForestWorld.in_playable(candidate.x, candidate.y):
 			continue
 		var destination := world.ground_point(candidate.x, candidate.y)
 		destination.y = maxf(destination.y, ForestWorld.WATER_LEVEL) + 0.25
@@ -420,7 +422,7 @@ func _draw_edge() -> void:
 
 func _draw_scale() -> void:
 	var metres := 500.0 if _zoom < 3.0 else 100.0
-	var px := metres / (2.0 * MapData.extent()) * _map_px()
+	var px := metres / (2.0 * MapData.extent_x()) * _map_px().x
 	var o := Vector2(_view.size.x - 36.0 - px, _view.size.y - 36.0)
 	var ink := Color(UITheme.BONE, 0.92)
 	_view.draw_rect(Rect2(o + Vector2(-10, -22), Vector2(px + 20, 36)), Color(0.06, 0.04, 0.028, 0.72))

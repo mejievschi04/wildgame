@@ -1,8 +1,9 @@
 extends Node
 ## The opening of the valley, one beat at a time.
 ## First night: three fires catch on the far bank of the river Atek faces. A short while later the middle
-## one goes out before the other two — the warning he remembers from Enar. At dawn, chisel cuts
-## lead inland from those pits to a hideout. Enar waits there with two survivors. A lit hearth and a
+## one goes out before the other two — the warning he remembers from Enar. At 05:30, if Atek is alive
+## and the canopy he built is standing, chisel cuts lead inland from those pits to a hideout. Enar waits
+## there with two survivors. The second thing he says is the pendant. A lit hearth and a
 ## meal make it the first camp. Then the ford: slip the prisoners out through the reeds, or clear the
 ## garrison and hold it. The night they come back is remembered by the save. After that choice closes,
 ## the sacred hearth: Kavor sees Atek and runs. Follow the tracks toward the fortress, or stay and relight it.
@@ -12,6 +13,8 @@ extends Node
 ## stays yours. Miss the night and the garrison comes back. A warned fortress holds it with three.
 ## Past that gate, the Stone Depot feeds the fortress. A gate you kept has already thinned it. Hold the
 ## depot through the night and the stone stays. Miss the night and they haul it on.
+## A freed post is where he comes to after a death. The one he still holds furthest along wins. Miss the
+## night and that post is lost, so the next death returns him to the last one he kept, or to camp.
 ## Then Tharok's fortress. The gate, the stone and the people from the hearth change how many stand
 ## with him. When he falls, Kavor is there to be spared or ended. After that, Meyra's reed ford
 ## waits in the southern marsh. Clear the bank and she opens a channel through the reeds.
@@ -23,6 +26,9 @@ extends Node
 ## Once that flank is open, Kharum's stone pass shows on the ridge. Clear the watch and the boulders roll aside.
 ## Once the pass is open, the cave mouth shows further along the ridge. Clear the watch and the slab slides aside.
 ## Once that mouth is open, the hunters' hall shows under the stone. Clear the watch and the hearth goes out.
+## Once that hall is taken, the cave under it opens. Clear the fall and the bear's den is there.
+## Kill the cave bear. Then the last choice: seal the way, or leave it open.
+## Sealing it wins the valley. Leaving it loses the valley. The screen says which.
 
 const Layout := preload("res://world/world_layout.gd")
 const StoryPerson := preload("res://world/story_person.gd")
@@ -48,10 +54,11 @@ const OAK_LINES: PackedStringArray = ["OAK_LINE"]
 const PASS_LINES: PackedStringArray = ["PASS_LINE"]
 const MOUTH_LINES: PackedStringArray = ["MOUTH_LINE"]
 const HALL_LINES: PackedStringArray = ["HALL_LINE"]
+const CAVE_LINES: PackedStringArray = ["CAVE_LINE"]
 const MARSH := Vector2(972.0, -1643.0)
 const LAKE := Vector2(226.0, -537.0)
 const STEPPE := Vector2(2575.0, -759.0)
-const TAVREN := Vector2(-2343.0, -2834.0)
+const TAVREN := Vector2(-2343.0, -1940.0) # deep forest, same easting, inside the valley (was -2834)
 const KHARUM := Vector2(-1624.0, -906.0)
 const SAVED_LINES: PackedStringArray = ["SAVED_LINE"]
 static var SPAWN: Vector2 = Layout.point("player_camp")
@@ -63,7 +70,8 @@ const IDS: Array[String] = ["signal_south", "signal_mid", "signal_north"]
 
 ## 0 waiting for night, 1 three fires, 2 middle out, 3 coals (the beat is over).
 var stage := 0
-## The morning cuts exist only if this game lived through that first night. Old saves stay without them.
+## The morning cuts exist only if 05:30 found Atek alive under the canopy he built.
+## Old saves, a death, and a morning with no canopy stay without them.
 var trail := false
 ## 0 not seen, 1 the first cut, 2 the hideout the cuts lead to.
 var found := 0
@@ -79,6 +87,10 @@ var raised := false
 ## "kept" the night was beaten, "lost" they took it back because Atek was not there.
 var ford := ""
 var counter_at := -1.0
+## Where a death brings him while this post is his, taken before its hut flattens the bank.
+var _ford_wake := Vector3.INF
+var _ash_wake := Vector3.INF
+var _depot_wake := Vector3.INF
 ## "" hidden, "open" the cold hearth, "seen" Kavor is running, "route" the tracks were followed,
 ## "lit" the flame is back and the people came out of the ruins.
 var flame := ""
@@ -115,6 +127,14 @@ var gap := ""
 var mouth := ""
 ## "" hidden, "held" Kharum hold the first hall, "taken" the hearth is out.
 var hall := ""
+## "" hidden, "shut" a fall blocks the cave, "open" the way into the den is clear.
+var cave := ""
+## "" hidden, "den" the cave bear holds it, "down" the bear is dead.
+var bear := ""
+## "" hidden, "choice" the last words are waiting, "won" the valley is kept, "lost" the cave took it.
+var ending := ""
+## Mouse mode before the ending card took it, or -1 while the card is down.
+var _ending_mouse := -1
 var _ford_group: TribeGroup
 var _price_group: TribeGroup
 var _ash_group: TribeGroup
@@ -128,6 +148,8 @@ var _oak_group: TribeGroup
 var _gap_group: TribeGroup
 var _mouth_group: TribeGroup
 var _hall_group: TribeGroup
+var _cave_group: TribeGroup
+var _den_group: TribeGroup
 var world
 var _prev_clock := -1.0
 const MARK_SEE := 6.5
@@ -164,7 +186,8 @@ func tick() -> void:
 		for id in IDS:
 			_douse(id)
 		stage = 3
-		trail = true
+		if _morning_earned():
+			trail = true
 	if trail:
 		_spawn_trail()
 		_notice()
@@ -184,6 +207,9 @@ func tick() -> void:
 		_mind_gap()
 		_mind_mouth()
 		_mind_hall()
+		_mind_cave()
+		_mind_bear()
+		_mind_ending()
 	_dress()
 	if stage != before:
 		_announce(before, skip)
@@ -191,13 +217,17 @@ func tick() -> void:
 
 
 func save_state() -> Dictionary:
-	return {"stage": stage, "clock": clock(), "trail": trail, "found": found, "heard": heard,
+	var d := {"stage": stage, "clock": clock(), "trail": trail, "found": found, "heard": heard,
 		"told": told, "fed": fed, "hearth": hearth, "raised": raised,
 		"ford": ford, "counter_at": counter_at, "flame": flame,
 		"price": price, "price_at": price_at, "ash": ash, "ash_at": ash_at,
 		"depot": depot, "depot_at": depot_at, "fort": fort, "channel": channel,
 		"isle": isle, "dry": dry, "mound": mound, "deer": deer, "oak": oak, "gap": gap,
-		"mouth": mouth, "hall": hall}
+		"mouth": mouth, "hall": hall, "cave": cave, "bear": bear, "ending": ending}
+	_store_wake(d, "ford_wake", _ford_wake)
+	_store_wake(d, "ash_wake", _ash_wake)
+	_store_wake(d, "depot_wake", _depot_wake)
+	return d
 
 
 ## A save from before this beat has no entry. If its first night is already underway, leave that world
@@ -215,6 +245,9 @@ func load_state(d: Dictionary) -> void:
 		raised = false
 		ford = ""
 		counter_at = -1.0
+		_ford_wake = Vector3.INF
+		_ash_wake = Vector3.INF
+		_depot_wake = Vector3.INF
 		flame = ""
 		price = ""
 		price_at = -1.0
@@ -232,6 +265,9 @@ func load_state(d: Dictionary) -> void:
 		gap = ""
 		mouth = ""
 		hall = ""
+		cave = ""
+		bear = ""
+		ending = ""
 		_prev_clock = clock()
 		_clear_price()
 		_clear_ash()
@@ -246,6 +282,9 @@ func load_state(d: Dictionary) -> void:
 		_clear_gap()
 		_clear_mouth()
 		_clear_hall()
+		_clear_cave()
+		_clear_bear()
+		_clear_ending()
 		return
 	stage = clampi(int(d.stage), 0, 3)
 	trail = bool(d.get("trail", false))
@@ -257,6 +296,9 @@ func load_state(d: Dictionary) -> void:
 	raised = bool(d.get("raised", false))
 	ford = str(d.get("ford", ""))
 	counter_at = float(d.get("counter_at", -1.0))
+	_ford_wake = _unpack_wake(d, "ford_wake")
+	_ash_wake = _unpack_wake(d, "ash_wake")
+	_depot_wake = _unpack_wake(d, "depot_wake")
 	flame = str(d.get("flame", ""))
 	price = str(d.get("price", ""))
 	price_at = float(d.get("price_at", -1.0))
@@ -274,6 +316,9 @@ func load_state(d: Dictionary) -> void:
 	gap = str(d.get("gap", ""))
 	mouth = str(d.get("mouth", ""))
 	hall = str(d.get("hall", ""))
+	cave = str(d.get("cave", ""))
+	bear = str(d.get("bear", ""))
+	ending = str(d.get("ending", ""))
 	_prev_clock = float(d.get("clock", clock()))
 	if trail:
 		_spawn_trail()
@@ -349,6 +394,21 @@ func load_state(d: Dictionary) -> void:
 	_clear_hall()
 	if hall != "":
 		_lay_hall()
+	if hall != "taken":
+		cave = ""
+	_clear_cave()
+	if cave != "":
+		_lay_cave()
+	if cave != "open":
+		bear = ""
+	_clear_bear()
+	if bear != "":
+		_lay_bear()
+	if bear != "down":
+		ending = ""
+	_clear_ending()
+	if ending != "":
+		_lay_ending()
 	_dress()
 
 
@@ -442,7 +502,35 @@ func _dress() -> void:
 		fire.fx.light_scale = 1.6
 
 
-## Cuts on the morning after the signal. The first sits beside the cold fires; each next one is close
+## 05:30 opens the cuts once. Atek has to be alive, and the canopy has to be one he placed.
+## The hideout this trail builds is not that canopy. A shelter raised after this sunrise is too late.
+func _morning_earned() -> bool:
+	return _atek_alive() and _player_canopy()
+
+
+func _atek_alive() -> bool:
+	var who: Node = world.player
+	if who == null or not is_instance_valid(who):
+		return false
+	var stats = who.get("stats")
+	if stats == null:
+		return false
+	return not bool(stats.dead)
+
+
+func _player_canopy() -> bool:
+	if world.structures_root == null:
+		return false
+	for node: Node in world.structures_root.get_children():
+		var piece := node as BuildingPiece
+		if piece == null or not piece.built or piece.piece_id != &"canopy":
+			continue
+		if ForestWorld.is_player_structure(piece.structure_id):
+			return true
+	return false
+
+
+## Cuts on the morning he earned. The first sits beside the cold fires; each next one is close
 ## enough to see from the last, and they end at a shelter. Nothing is marked on the map.
 func _spawn_trail() -> void:
 	if get_node_or_null("chisel_0") == null:
@@ -594,6 +682,57 @@ func _mind_camp() -> void:
 		Events.notify.emit(Loc.t("MSG_FORD"), &"good")
 
 
+## Death brings him here while a freed post is still his. The depot wins, then the ash gate, then the ford.
+## "held" is the garrison he just cleared; "kept" is the night he beat. A lost post, a ford he slipped past,
+## and a gate he has not taken are not home. INF means the bed, his fire, or the start of the valley.
+## The spot is the one taken when the hut went up. The hut's pad reshapes the bank, so a fresh search
+## would walk him off the post he actually holds.
+func respawn_at() -> Vector3:
+	if depot == "held" or depot == "kept":
+		return _held_wake(_depot_wake, _depot_spot())
+	if ash == "held" or ash == "kept":
+		return _held_wake(_ash_wake, _ash_spot())
+	if ford == "held" or ford == "kept":
+		return _held_wake(_ford_wake, _ford_spot(0.0))
+	return Vector3.INF
+
+
+func _held_wake(saved: Vector3, post: Vector2) -> Vector3:
+	if _wake_set(saved):
+		return saved
+	return _wake_at(post)
+
+
+## Beside the post, outside the hut wall. The door faces +Z; a side step stays clear of it.
+func _wake_at(post: Vector2) -> Vector3:
+	if world == null:
+		return Vector3.INF
+	var away := post - SPAWN
+	if away.length() < 1.0:
+		away = Vector2(1.0, 0.0)
+	var side := Vector2(-away.y, away.x).normalized()
+	var stand := _step_onto(post, side, 3.6)
+	return world.ground_point(stand.x, stand.y) + Vector3.UP * 0.4
+
+
+func _wake_set(v: Vector3) -> bool:
+	return is_finite(v.x) and is_finite(v.y) and is_finite(v.z)
+
+
+func _store_wake(d: Dictionary, key: String, v: Vector3) -> void:
+	if _wake_set(v):
+		d[key] = [v.x, v.y, v.z]
+
+
+func _unpack_wake(d: Dictionary, key: String) -> Vector3:
+	if not d.has(key):
+		return Vector3.INF
+	var a: Array = d[key]
+	if a.size() < 3:
+		return Vector3.INF
+	return Vector3(float(a[0]), float(a[1]), float(a[2]))
+
+
 func _mind_ford() -> void:
 	if not raised:
 		return
@@ -655,6 +794,9 @@ func _lay_ford() -> void:
 func _ensure_hut(post: Vector2) -> void:
 	if world.structures_root.get_node_or_null("ford_hut") != null:
 		return
+	# Before the hut flattens its pad. That reshape makes the bank search step away from the post.
+	if not _wake_set(_ford_wake):
+		_ford_wake = _wake_at(post)
 	var pos: Vector3 = world.ground_point(post.x, post.y)
 	world.spawn_structure(&"piece", Transform3D(Basis(), pos),
 		{"piece": "hut", "built": true}, "ford_hut")
@@ -844,6 +986,7 @@ func _take_route() -> void:
 	_lay_flame()
 
 
+## The cold sacred hearth in the Ruins of Arun, in the sandy basin.
 func _hearth_at() -> Vector2:
 	return Layout.point("aruun")
 
@@ -2372,7 +2515,7 @@ func _deer_bank() -> Vector2:
 		for s in samples:
 			var a := TAU * float(s) / float(samples)
 			var p: Vector2 = TAVREN + Vector2(cos(a), sin(a)) * ring
-			if not _dry(p.x, p.y):
+			if not ForestWorld.in_playable(p.x, p.y) or not _dry(p.x, p.y):
 				continue
 			var wood := float(world.painted_forest_at(p.x, p.y))
 			var score: float = wood * 6.0 - float(ring) * 0.0008
@@ -3188,6 +3331,446 @@ func _clear_hall() -> void:
 			hut.free()
 
 
+func _mind_cave() -> void:
+	if hall != "taken":
+		if cave != "":
+			cave = ""
+			_clear_cave()
+		return
+	if cave == "":
+		_shut_the_cave()
+	if cave == "shut" and _all_down("cave_watch_"):
+		_open_the_cave()
+	_lay_cave()
+
+
+func _shut_the_cave() -> void:
+	cave = "shut"
+	world.add_journal("JOURNAL_CAVE")
+	Events.notify.emit(Loc.t("MSG_CAVE"), &"warn")
+	if fort == "spared":
+		world.add_journal("JOURNAL_CAVE_ECHO")
+		Events.notify.emit(Loc.t("MSG_CAVE_ECHO"), &"warn")
+
+
+func _open_the_cave() -> void:
+	cave = "open"
+	world.add_journal("JOURNAL_CAVE_OPEN")
+	Events.notify.emit(Loc.t("MSG_CAVE_OPEN"), &"good")
+
+
+func _cave_count() -> int:
+	if fort == "spared":
+		return 2
+	return 1
+
+
+func _cave_spot() -> Vector2:
+	return _step_onto(_hall_spot(), _gap_dir(), 36.0)
+
+
+func _lay_cave() -> void:
+	if cave != "shut" and cave != "open":
+		return
+	_ensure_cave_arch()
+	_ensure_cave_guide()
+	if cave == "shut":
+		_free_cave("cave_mark_")
+		_ensure_cave_fall()
+		_ensure_cave_watch()
+	else:
+		_free_node("cave_fall")
+		_free_cave("cave_watch_")
+		_ensure_cave_marks()
+
+
+func _ensure_cave_arch() -> void:
+	if get_node_or_null("cave_arch") != null:
+		return
+	var at := _cave_spot()
+	var n := Node3D.new()
+	n.name = "cave_arch"
+	add_child(n)
+	var pos: Vector3 = world.ground_point(at.x, at.y)
+	n.global_position = pos
+	n.look_at(n.global_position + Vector3(_gap_dir().x, 0, _gap_dir().y), Vector3.UP)
+	var left := Graybox.part(n, Graybox.cylinder(0.28, 0.36, 2.2), Color(0.22, 0.2, 0.18), Vector3(-1.05, 1.1, 0))
+	var right := Graybox.part(n, Graybox.cylinder(0.28, 0.36, 2.2), Color(0.22, 0.2, 0.18), Vector3(1.05, 1.1, 0))
+	var lintel := Graybox.part(n, Graybox.box(Vector3(2.5, 0.4, 0.7)), Color(0.26, 0.24, 0.22), Vector3(0, 2.2, 0))
+	var dark := Graybox.part(n, Graybox.box(Vector3(1.5, 1.6, 0.4)), Color(0.01, 0.01, 0.012), Vector3(0, 0.95, -0.2))
+	left.visibility_range_end = 40.0
+	right.visibility_range_end = 40.0
+	lintel.visibility_range_end = 40.0
+	dark.visibility_range_end = 36.0
+
+
+func _ensure_cave_fall() -> void:
+	if get_node_or_null("cave_fall") != null:
+		return
+	var at := _cave_spot()
+	var n := Node3D.new()
+	n.name = "cave_fall"
+	add_child(n)
+	var pos: Vector3 = world.ground_point(at.x, at.y)
+	n.global_position = pos
+	n.look_at(n.global_position + Vector3(_gap_dir().x, 0, _gap_dir().y), Vector3.UP)
+	var a := Graybox.part(n, Graybox.box(Vector3(1.1, 0.7, 0.8)), Color(0.4, 0.38, 0.34), Vector3(-0.45, 0.4, 0.15))
+	var b := Graybox.part(n, Graybox.box(Vector3(0.9, 0.55, 0.7)), Color(0.46, 0.44, 0.4), Vector3(0.5, 0.32, 0.05))
+	var c := Graybox.part(n, Graybox.box(Vector3(0.7, 0.4, 0.55)), Color(0.34, 0.32, 0.3), Vector3(0.05, 0.85, 0.1))
+	a.visibility_range_end = 36.0
+	b.visibility_range_end = 36.0
+	c.visibility_range_end = 36.0
+
+
+func _ensure_cave_guide() -> void:
+	if get_node_or_null("guide") != null:
+		return
+	var side := Vector2(-_gap_dir().y, _gap_dir().x)
+	var at := _step_onto(_cave_spot(), side, 3.6)
+	var pos: Vector3 = world.ground_point(at.x, at.y)
+	var person: StaticBody3D = StoryPerson.new()
+	person.name = "guide"
+	person.set("name_key", "NPC_CAVE")
+	person.set("model_path", FEMALE)
+	person.set("lines", CAVE_LINES)
+	add_child(person)
+	person.global_position = pos
+
+
+func _ensure_cave_marks() -> void:
+	if get_node_or_null("cave_mark_0") != null:
+		return
+	var dir := _gap_dir()
+	for i in 3:
+		var here := _step_onto(_cave_spot(), dir, 4.0 + float(i) * 7.0)
+		var n := Node3D.new()
+		n.name = "cave_mark_%d" % i
+		add_child(n)
+		var pos: Vector3 = world.ground_point(here.x, here.y)
+		n.global_position = pos + Vector3(0, 0.02, 0)
+		n.look_at(n.global_position + Vector3(dir.x, 0, dir.y), Vector3.UP)
+		var log := Graybox.part(n, Graybox.cylinder(0.05, 0.07, 0.5), Color(0.32, 0.3, 0.28), Vector3(0, 0.08, 0), Vector3(90, 0, 0))
+		var cut := Graybox.part(n, Graybox.box(Vector3(0.1, 0.05, 0.04)), Color(0.55, 0.52, 0.46), Vector3(0, 0.09, 0.22))
+		log.visibility_range_end = 20.0
+		cut.visibility_range_end = 20.0
+
+
+func _ensure_cave_watch() -> void:
+	if _living("cave_watch_") > 0:
+		return
+	_free_cave("cave_watch_")
+	var spot := _cave_spot()
+	var home: Vector3 = world.ground_point(spot.x, spot.y)
+	_cave_group = TribeGroup.new("cave", &"kharum", home, home)
+	_cave_group.guards = true
+	var dir := _gap_dir()
+	for i in _cave_count():
+		var at := _step_onto(spot, -dir, 2.4 + float(i) * 1.8)
+		var pos: Vector3 = world.ground_point(at.x, at.y)
+		var n: HumanNPC = HumanNPC.new()
+		n.setup("cave_watch_%d" % i, &"kharum", "NM3" if i == 0 else "NM2", world.factions, world, pos, pos, 10100 + i)
+		n.group = _cave_group
+		n.name = "cave_watch_%d" % i
+		_cave_group.members.append(n)
+		add_child(n)
+		n.global_position = pos
+
+
+func _free_cave(prefix: String) -> void:
+	var gone: Array[Node] = []
+	for c in get_children():
+		if str(c.name).begins_with(prefix):
+			gone.append(c)
+	for c in gone:
+		if _cave_group:
+			_cave_group.members.erase(c)
+		c.free()
+
+
+func _clear_cave() -> void:
+	_free_cave("cave_watch_")
+	_free_cave("cave_mark_")
+	_free_node("cave_fall")
+	_free_node("cave_arch")
+	_free_node("guide")
+	_cave_group = null
+
+
+func _mind_bear() -> void:
+	if cave != "open":
+		if bear != "":
+			bear = ""
+			_clear_bear()
+		return
+	if bear == "":
+		_open_the_den()
+	if bear == "den" and _bear_fell():
+		_drop_the_bear()
+	_lay_bear()
+
+
+func _open_the_den() -> void:
+	bear = "den"
+	world.add_journal("JOURNAL_BEAR")
+	Events.notify.emit(Loc.t("MSG_BEAR"), &"warn")
+	if fort == "spared":
+		world.add_journal("JOURNAL_BEAR_ECHO")
+		Events.notify.emit(Loc.t("MSG_BEAR_ECHO"), &"warn")
+
+
+func _drop_the_bear() -> void:
+	bear = "down"
+	world.add_journal("JOURNAL_BEAR_DOWN")
+	Events.notify.emit(Loc.t("MSG_BEAR_DOWN"), &"good")
+
+
+func _bear_fell() -> bool:
+	var b := get_node_or_null("den_bear")
+	if b == null or not b.has_method("is_dead") or not bool(b.is_dead()):
+		return false
+	if fort == "spared":
+		return _all_down("den_watch_")
+	return true
+
+
+func _bear_spot() -> Vector2:
+	return _step_onto(_cave_spot(), _gap_dir(), 28.0)
+
+
+func _lay_bear() -> void:
+	if bear != "den" and bear != "down":
+		return
+	_ensure_den_bones()
+	_ensure_den_bear(bear == "down")
+	if bear == "den" and fort == "spared":
+		_ensure_den_watch()
+	else:
+		_free_den("den_watch_")
+
+
+func _ensure_den_bones() -> void:
+	if get_node_or_null("den_bone_0") != null:
+		return
+	var at := _bear_spot()
+	var n := Node3D.new()
+	n.name = "den_bone_0"
+	add_child(n)
+	var pos: Vector3 = world.ground_point(at.x, at.y)
+	n.global_position = pos
+	var skull := Graybox.part(n, Graybox.box(Vector3(0.45, 0.28, 0.38)), Color(0.82, 0.78, 0.68), Vector3(0.4, 0.16, 0.2))
+	var rib := Graybox.part(n, Graybox.box(Vector3(0.7, 0.08, 0.22)), Color(0.74, 0.7, 0.6), Vector3(-0.35, 0.08, -0.15))
+	skull.visibility_range_end = 28.0
+	rib.visibility_range_end = 28.0
+
+
+func _ensure_den_bear(dead: bool) -> void:
+	var node := get_node_or_null("den_bear")
+	if node != null and not node.is_queued_for_deletion():
+		if dead and node.has_method("is_dead") and not bool(node.is_dead()):
+			node.die(&"player")
+		if node.has_method("is_dead") and bool(node.is_dead()):
+			node.remove_from_group("carcass")
+			node.remove_from_group("animal")
+			node.remove_from_group("interactable")
+		return
+	var at := _bear_spot()
+	var pos: Vector3 = world.ground_point(at.x, at.y)
+	var beast := Animal.new()
+	beast.name = "den_bear"
+	beast.setup(&"bear", world, pos, 11007, "den_bear")
+	beast.set_meta("cave_den", true)
+	add_child(beast)
+	beast.global_position = pos
+	if dead:
+		beast.die(&"player")
+		beast.remove_from_group("carcass")
+		beast.remove_from_group("animal")
+		beast.remove_from_group("interactable")
+
+
+func _ensure_den_watch() -> void:
+	if _living("den_watch_") > 0:
+		return
+	_free_den("den_watch_")
+	var spot := _bear_spot()
+	var home: Vector3 = world.ground_point(spot.x, spot.y)
+	_den_group = TribeGroup.new("den", &"kharum", home, home)
+	_den_group.guards = true
+	var side := Vector2(-_gap_dir().y, _gap_dir().x)
+	var at := _step_onto(spot, side, 4.2)
+	var pos: Vector3 = world.ground_point(at.x, at.y)
+	var n: HumanNPC = HumanNPC.new()
+	n.setup("den_watch_0", &"kharum", "NM1", world.factions, world, pos, pos, 10200)
+	n.group = _den_group
+	n.name = "den_watch_0"
+	_den_group.members.append(n)
+	add_child(n)
+	n.global_position = pos
+
+
+func _free_den(prefix: String) -> void:
+	var gone: Array[Node] = []
+	for c in get_children():
+		if str(c.name).begins_with(prefix):
+			gone.append(c)
+	for c in gone:
+		if _den_group:
+			_den_group.members.erase(c)
+		c.free()
+
+
+func _clear_bear() -> void:
+	var beast := get_node_or_null("den_bear")
+	if beast:
+		beast.remove_from_group("animal")
+		beast.remove_from_group("carcass")
+		beast.remove_from_group("interactable")
+		beast.name = "den_bear_gone"
+		beast.queue_free()
+	_free_den("den_bone_")
+	_free_den("den_watch_")
+	_den_group = null
+
+
+func _mind_ending() -> void:
+	if bear != "down":
+		if ending != "":
+			ending = ""
+			_clear_ending()
+		return
+	if ending == "":
+		_open_the_choice()
+	_lay_ending()
+
+
+func _open_the_choice() -> void:
+	ending = "choice"
+	world.add_journal("JOURNAL_LAST")
+	Events.notify.emit(Loc.t("MSG_LAST"), &"warn")
+
+
+func _on_seal() -> void:
+	if ending != "choice":
+		return
+	ending = "won"
+	world.add_journal("JOURNAL_END_WON")
+	Events.notify.emit(Loc.t("MSG_END_WON"), &"good")
+	_show_ending()
+
+
+func _on_leave() -> void:
+	if ending != "choice":
+		return
+	ending = "lost"
+	world.add_journal("JOURNAL_END_LOST")
+	Events.notify.emit(Loc.t("MSG_END_LOST"), &"danger")
+	_show_ending()
+
+
+func _lay_ending() -> void:
+	if ending != "choice" and ending != "won" and ending != "lost":
+		return
+	_ensure_last_word()
+	_show_ending()
+
+
+func _ensure_last_word() -> void:
+	if get_node_or_null("last_word") != null:
+		return
+	var side := Vector2(-_gap_dir().y, _gap_dir().x)
+	var at := _step_onto(_bear_spot(), -side, 3.2)
+	var pos: Vector3 = world.ground_point(at.x, at.y)
+	var person := LastWord.new()
+	person.name = "last_word"
+	person.sealed.connect(_on_seal)
+	person.abandoned.connect(_on_leave)
+	add_child(person)
+	person.global_position = pos
+
+
+func _show_ending() -> void:
+	var up := ending == "won" or ending == "lost"
+	if not up:
+		_free_node("ending_card")
+		_hold_player(false)
+		return
+	var card := get_node_or_null("ending_card")
+	if card == null:
+		card = _build_ending_card()
+	var won := ending == "won"
+	var title: Label = card.find_child("title", true, false)
+	var body: Label = card.find_child("body", true, false)
+	var dim: ColorRect = card.find_child("dim", true, false)
+	title.text = Loc.t("END_WON_TITLE" if won else "END_LOST_TITLE")
+	body.text = Loc.t("END_WON_BODY" if won else "END_LOST_BODY")
+	title.add_theme_color_override("font_color", UITheme.GOLD_HI if won else UITheme.DANGER.lightened(0.2))
+	dim.color = Color(0.04, 0.07, 0.045, 0.92) if won else Color(0.14, 0.02, 0.015, 0.93)
+	_hold_player(true)
+
+
+func _build_ending_card() -> CanvasLayer:
+	var card := CanvasLayer.new()
+	card.name = "ending_card"
+	card.layer = 30
+	add_child(card)
+	var veil := Control.new()
+	veil.name = "veil"
+	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	veil.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.add_child(veil)
+	var dim := ColorRect.new()
+	dim.name = "dim"
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	veil.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	veil.add_child(center)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	box.custom_minimum_size = Vector2(640, 0)
+	center.add_child(box)
+	var title := UITheme.caption("", 42, UITheme.GOLD_HI, 600)
+	title.name = "title"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var body := UITheme.caption("", 20, Color(UITheme.BONE, 0.92), 500)
+	body.name = "body"
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.custom_minimum_size = Vector2(640, 0)
+	box.add_child(body)
+	var leave := Button.new()
+	leave.name = "leave"
+	leave.text = Loc.t("MENU_MAIN_MENU")
+	leave.pressed.connect(func() -> void: Game.to_main_menu())
+	box.add_child(leave)
+	return card
+
+
+func _hold_player(held: bool) -> void:
+	var p = world.player if world != null else null
+	if p == null:
+		return
+	if held:
+		if _ending_mouse < 0:
+			_ending_mouse = int(Input.mouse_mode)
+		p.input_enabled = false
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		return
+	if _ending_mouse < 0:
+		return
+	p.input_enabled = true
+	Input.mouse_mode = _ending_mouse as Input.MouseMode
+	_ending_mouse = -1
+
+
+func _clear_ending() -> void:
+	_free_node("last_word")
+	_free_node("ending_card")
+	_hold_player(false)
+
+
 func _clear_channel() -> void:
 	_free_channel("channel_watch_")
 	_free_channel("channel_reed_")
@@ -3309,3 +3892,55 @@ func _announce(before: int, skip: bool) -> void:
 		key = "MSG_SIGNAL_MID"
 	if key != "":
 		Events.notify.emit(Loc.t(key), &"warn")
+
+
+## The person at the den. One line, then seal the cave or leave it open.
+class LastWord extends StaticBody3D:
+	signal sealed
+	signal abandoned
+	var heard := 0
+
+	func _ready() -> void:
+		collision_layer = 1
+		collision_mask = 0
+		add_to_group("interactable")
+		var shape := CollisionShape3D.new()
+		var capsule := CapsuleShape3D.new()
+		capsule.radius = 0.32
+		capsule.height = 1.65
+		shape.shape = capsule
+		shape.position.y = 0.85
+		add_child(shape)
+		var model := AssetLib.instance("res://assets/models/humans/SK_Human_SapiensM.gltf")
+		add_child(model)
+		HumanNPC._tune_skin(model)
+		var players := model.find_children("*", "AnimationPlayer", true, false)
+		if players.is_empty():
+			return
+		var anim: AnimationPlayer = players[0]
+		if anim.has_animation("idle"):
+			anim.get_animation("idle").loop_mode = Animation.LOOP_LINEAR
+			anim.play("idle")
+
+	func get_display_name() -> String:
+		return Loc.t("NPC_LAST")
+
+	func get_interactions(_player: Node) -> Array:
+		if heard < 1:
+			return [{"action": &"interact", "text": Loc.t("ACT_SPEAK"), "hold": 0.35, "enabled": true}]
+		return [
+			{"action": &"interact", "text": Loc.t("ACT_SEAL"), "hold": 0.45, "enabled": true},
+			{"action": &"alt_interact", "text": Loc.t("ACT_LEAVE"), "hold": 0.45, "enabled": true},
+		]
+
+	func perform_interaction(_player: Node, action: StringName) -> void:
+		if heard < 1:
+			if action != &"interact":
+				return
+			heard = 1
+			Events.notify.emit(Loc.t("CAVE_LAST_LINE"), &"warn")
+			return
+		if action == &"interact":
+			sealed.emit()
+		elif action == &"alt_interact":
+			abandoned.emit()

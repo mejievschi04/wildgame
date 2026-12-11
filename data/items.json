@@ -65,7 +65,7 @@
 	{"id": "sinew_cord", "category": "resource", "weight": 0.05, "max_stack": 20, "icon": "#b9a082"},
 	{"id": "leather_strips", "category": "resource", "weight": 0.15, "max_stack": 30, "icon": "#9a7655"},
 	{"id": "reed_bundle", "category": "resource", "weight": 0.35, "max_stack": 20, "fuel_seconds": 180, "icon": "#a6a15f"},
-	{"id": "bone_needle", "category": "tool", "weight": 0.05, "max_stack": 1, "tags": ["tool_needle"], "icon": "#e0d6c0"},
+	{"id": "bone_needle", "category": "tool", "weight": 0.05, "max_stack": 1, "tags": ["tool_needle", "equippable"], "icon": "#e0d6c0"},
 	{
 		"id": "bone",
 		"category": "resource",
@@ -552,7 +552,8 @@
 		"weight": 1,
 		"max_stack": 1,
 		"tags": [
-			"tool_pot"
+			"tool_pot",
+			"equippable"
 		],
 		"icon": "#a0603a"
 	},
@@ -562,5 +563,10 @@
 	{"id": "meat_spoiled", "category": "food", "weight": 0.4, "max_stack": 10, "food": 4, "sickness_chance": 0.85, "icon": "#6f7a4a"},
 	{"id": "ochre", "category": "resource", "weight": 0.3, "max_stack": 20, "icon": "#8a2e14"},
 	{"id": "calcite", "category": "resource", "weight": 0.4, "max_stack": 20, "icon": "#d9d2c0"},
-	{"id": "ivory", "category": "resource", "weight": 0.8, "max_stack": 10, "icon": "#c9b98f"}
+	{"id": "ivory", "category": "resource", "weight": 0.8, "max_stack": 10, "icon": "#c9b98f"},
+	{"id": "coal", "category": "resource", "weight": 0.6, "max_stack": 20, "fuel_seconds": 200, "icon": "#1c1e22"},
+	{"id": "copper", "category": "resource", "weight": 0.8, "max_stack": 12, "icon": "#b45a32"},
+	{"id": "silver", "category": "resource", "weight": 0.5, "max_stack": 8, "icon": "#c5c8cc"},
+	{"id": "gold", "category": "resource", "weight": 1.2, "max_stack": 8, "icon": "#d4a017"},
+	{"id": "diamond", "category": "resource", "weight": 0.15, "max_stack": 5, "icon": "#d5eef2"}
 ]

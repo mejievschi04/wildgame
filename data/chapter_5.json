@@ -1,0 +1,62 @@
+{
+	"chapter": 5,
+	"title_key": "CHAPTER_V",
+	"quests": [
+		{
+			"id": "mq25",
+			"title_key": "MQ25_TITLE",
+			"journal": "JOURNAL_MQ25",
+			"done_journal": "JOURNAL_MQ25_DONE",
+			"objectives": [
+				{"id": "ridge", "kind": "ridge", "text_key": "MQ25_RIDGE"}
+			]
+		},
+		{
+			"id": "mq26",
+			"title_key": "MQ26_TITLE",
+			"journal": "JOURNAL_MQ26",
+			"done_journal": "JOURNAL_MQ26_DONE",
+			"objectives": [
+				{"id": "mammoths", "kind": "mammoths", "text_key": "MQ26_MAMMOTHS"}
+			]
+		},
+		{
+			"id": "mq27",
+			"title_key": "MQ27_TITLE",
+			"journal": "JOURNAL_MQ27",
+			"done_journal": "JOURNAL_MQ27_DONE",
+			"objectives": [
+				{"id": "contact", "kind": "contact", "text_key": "MQ27_CONTACT"}
+			]
+		},
+		{
+			"id": "mq28",
+			"title_key": "MQ28_TITLE",
+			"journal": "JOURNAL_MQ28",
+			"done_journal": "JOURNAL_MQ28_DONE",
+			"objectives": [
+				{"id": "marsh", "kind": "marsh", "text_key": "MQ28_MARSH"},
+				{"id": "wild", "kind": "wild", "text_key": "MQ28_WILD"}
+			]
+		},
+		{
+			"id": "mq29",
+			"title_key": "MQ29_TITLE",
+			"journal": "JOURNAL_MQ29",
+			"done_journal": "JOURNAL_MQ29_DONE",
+			"objectives": [
+				{"id": "obsidian", "kind": "obsidian", "text_key": "MQ29_OBSIDIAN"}
+			]
+		},
+		{
+			"id": "mq30",
+			"title_key": "MQ30_TITLE",
+			"journal": "JOURNAL_MQ30",
+			"done_journal": "JOURNAL_MQ30_DONE",
+			"objectives": [
+				{"id": "routes", "kind": "routes", "text_key": "MQ30_ROUTES"},
+				{"id": "trade", "kind": "trade", "text_key": "MQ30_TRADE"}
+			]
+		}
+	]
+}

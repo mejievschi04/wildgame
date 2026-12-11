@@ -77,6 +77,10 @@ func clock_hours() -> float:
 	return world.day_night.day * 24.0 + world.day_night.time_hours
 
 
+func _pressure_day() -> int:
+	return world.day_night.day if world != null and world.day_night != null else 1
+
+
 static func is_dangerous(def: Dictionary) -> bool:
 	return str(def.get("diet", "prey")) != "prey"
 
@@ -127,15 +131,17 @@ func balance() -> void:
 		rest[i] = rest[j]
 		rest[j] = tmp
 	var night: bool = world.day_night.is_night() if world.day_night else false
+	var day := _pressure_day()
+	var cap := DayPressure.animal_cap(day)
 	var budget := {
-		"predator": (PREDATOR_GROUPS_NIGHT if night else PREDATOR_GROUPS_DAY) - _active_groups("predator"),
-		"defensive": DEFENSIVE_GROUPS - _active_groups("defensive"),
+		"predator": DayPressure.predator_groups(day, night) - _active_groups("predator"),
+		"defensive": DayPressure.defensive_groups(day) - _active_groups("defensive"),
 	}
 	var camp := _camp_points()
 	var danger_spawned := false
 	var total := living().size()
 	for species: StringName in common + rest:
-		if total >= MAX_TOTAL:
+		if total >= cap:
 			break
 		var def := ItemDB.get_animal(species)
 		if not can_respawn(species):
@@ -152,13 +158,17 @@ func balance() -> void:
 				continue
 			if species == &"wolf" and world.day_night and not wolf_roams(world.day_night.day, night, str(home.get("id", ""))):
 				continue
-		elif have >= int(def.get("max", 4)):
+		elif have >= DayPressure.prey_room(day, int(def.get("max", 4))):
 			continue
 		var group: Array = def.get("group", [1, 2])
 		var n := _rng.randi_range(int(group[0]), int(group[1]))
-		if not dangerous:
-			n = mini(n, int(def.get("max", 4)) - have)
-		n = mini(n, MAX_TOTAL - total)
+		if dangerous:
+			if diet == "predator":
+				n += DayPressure.pack_extra(day)
+		else:
+			n += DayPressure.prey_extra(day)
+			n = mini(n, DayPressure.prey_room(day, int(def.get("max", 4))) - have)
+		n = mini(n, cap - total)
 		if n <= 0:
 			continue
 		var spawned: Array[Animal] = []
@@ -355,9 +365,10 @@ func _near_camp(pos: Vector3, camp: Array[Vector3], radius: float = CAMP_SAFE_RA
 func _visit_danger(around: Vector3, camp: Array[Vector3]) -> void:
 	if world.day_night == null or not world.is_inside_tree() or world.day_night.day < DANGER_FROM_DAY:
 		return
+	var day := world.day_night.day
 	var budget := {
-		"predator": (PREDATOR_GROUPS_NIGHT if world.day_night.is_night() else PREDATOR_GROUPS_DAY) - _active_groups("predator"),
-		"defensive": DEFENSIVE_GROUPS - _active_groups("defensive"),
+		"predator": DayPressure.predator_groups(day, world.day_night.is_night()) - _active_groups("predator"),
+		"defensive": DayPressure.defensive_groups(day) - _active_groups("defensive"),
 	}
 	var hunters: Array[StringName] = []
 	var herds: Array[StringName] = []
@@ -375,7 +386,8 @@ func _visit_danger(around: Vector3, camp: Array[Vector3]) -> void:
 	var species: StringName = pool[_rng.randi_range(0, pool.size() - 1)]
 	var def := ItemDB.get_animal(species)
 	var group: Array = def.get("group", [1, 1])
-	var n := mini(_rng.randi_range(int(group[0]), int(group[1])), int(def.get("max", 1)))
+	var extra := DayPressure.pack_extra(day) if str(def.get("diet", "")) == "predator" else 0
+	var n := mini(_rng.randi_range(int(group[0]), int(group[1])) + extra, int(def.get("max", 1)) + extra)
 	if n <= 0:
 		return
 	for a in _spawn_visit(species, n, around, camp):
@@ -420,6 +432,7 @@ func spawn(species: StringName, pos: Vector3, id: String = "") -> Animal:
 	_seq += 1
 	var a := Animal.new()
 	a.setup(species, world, pos, ForestWorld.SEED + _seq * 7919, id)
+	DayPressure.embolden(a, _pressure_day())
 	a.rotation.y = _rng.randf() * TAU
 	add_child(a)
 	a.died.connect(_on_died)
@@ -427,7 +440,7 @@ func spawn(species: StringName, pos: Vector3, id: String = "") -> Animal:
 
 
 func _good_spot(x: float, z: float) -> bool:
-	return absf(x) < ForestWorld.PLAYABLE - 6.0 and absf(z) < ForestWorld.PLAYABLE - 6.0 \
+	return ForestWorld.in_playable(x, z, 6.0) \
 		and world.height_at(x, z) > 0.6 and world.normal_at(x, z).y > 0.85 \
 		and not world.blocks_flora(x, z)
 

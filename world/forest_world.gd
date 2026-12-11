@@ -1,16 +1,22 @@
 class_name ForestWorld
 extends Node3D
-## Baked open world (8 × 8 km playable): the southwest coast, central valley, three clan territories
-## and the snowy northeastern range. Resources and locations use a deterministic scatter seed.
-## Deterministic seed → generated nodes have stable ids, so saves only store changed state.
+## Baked open world. The terrain mesh is still the 8.4 km square; the playable valley is a wide
+## rectangle, 8 × 4 km (twice as wide as it is deep, like Oros). Resources and locations use a
+## deterministic scatter seed, so saves only store changed state.
 
 const SIZE := 8400.0
 const HALF := SIZE * 0.5
 const SEED := 20261121
 const WATER_LEVEL := 0.0
-const PLAYABLE := 4000.0
+## East–west half-extent. This was the single PLAYABLE (4000): both axes ran −4000…4000, an 8 × 8 km square.
+const PLAYABLE_X := 4000.0
+## North–south half-extent. Width:depth = 8000:4000.
+const PLAYABLE_Z := 2000.0
 const Layout := preload("res://world/world_layout.gd")
 const CampaignScript := preload("res://world/campaign.gd")
+const MissionsScript := preload("res://world/missions.gd")
+const ChapterScript := preload("res://world/chapter.gd")
+const EndingsScript := preload("res://world/endings.gd")
 static var SPAWN := Layout.point("player_camp")
 static var OLD_CAMP := SPAWN + Vector2(55.0, -58.0)
 ## Standing water outside the rivers (x, z, radius x, radius z): the Great Freshwater Lake and the swamp's pools,
@@ -91,6 +97,12 @@ var _map_t := 0.0
 var player: Node = null
 ## Opening beats (the three fires on the first night, and what follows them).
 var campaign
+## Side errands. Not a campaign beat: each can be taken, left, or finished on its own.
+var missions
+## Chapter I, Aren on the bank. Not the valley campaign and not the errands.
+var chapter
+## The four cards of chapter VIII. Quiet until the inheritance is closed.
+var endings
 
 var _noise := FastNoiseLite.new()
 var _landform := FastNoiseLite.new()
@@ -243,13 +255,25 @@ func _ready() -> void:
 	campaign.name = "Campaign"
 	campaign.world = self
 	add_child(campaign)
+	missions = MissionsScript.new()
+	missions.name = "Missions"
+	missions.world = self
+	add_child(missions)
+	chapter = ChapterScript.new()
+	chapter.name = "Chapter"
+	chapter.bind(self)
+	add_child(chapter)
+	endings = EndingsScript.new()
+	endings.name = "Endings"
+	endings.bind(self)
+	add_child(endings)
 
 
 ## Paints the world map once per seed in the background (it is cached on disk afterwards).
 func _start_map_paint() -> void:
 	# relief.png is the overhead map: the real ground, lit so each ridge has a face.
 	var relief := load(Layout.TERRAIN_DIR + "relief.png") as Texture2D
-	map_image = relief.get_image() if relief else MapData.cached()
+	map_image = MapData.fit_playable(relief.get_image() if relief else MapData.cached())
 	if map_image:
 		return
 	var heights := _bake
@@ -271,7 +295,7 @@ func get_map_image() -> Image:
 		WorkerThreadPool.wait_for_task_completion(_map_task)
 		_map_task = -1
 		if map_image == null:
-			map_image = MapData.cached()
+			map_image = MapData.fit_playable(MapData.cached())
 	return map_image
 
 
@@ -666,9 +690,14 @@ static func cold_at(x: float, z: float) -> float:
 	return maxf(tundra_at(x, z), taiga_at(x, z))
 
 
+## True inside the playable rectangle, `margin` metres in from the long and short edges.
+static func in_playable(x: float, z: float, margin: float = 0.0) -> bool:
+	return absf(x) < PLAYABLE_X - margin and absf(z) < PLAYABLE_Z - margin
+
+
 ## Dry, walkable ground well inside the map (hunting grounds, forage spots).
 func habitat_ok_for_people(p: Vector3) -> bool:
-	return height_at(p.x, p.z) > WATER_LEVEL + 0.4 and absf(p.x) < PLAYABLE - 20.0 and absf(p.z) < PLAYABLE - 20.0
+	return height_at(p.x, p.z) > WATER_LEVEL + 0.4 and in_playable(p.x, p.z, 20.0)
 
 
 func height_at(x: float, z: float) -> float:
@@ -1028,10 +1057,13 @@ func _build_bounds() -> void:
 	var walls := StaticBody3D.new()
 	walls.name = "Bounds"
 	walls.collision_layer = 1
-	var lim := PLAYABLE + 14.0
-	for side: Vector3 in [Vector3(lim, 0, 0), Vector3(-lim, 0, 0), Vector3(0, 0, lim), Vector3(0, 0, -lim)]:
-		var size := Vector3(1, 80, SIZE) if side.x != 0.0 else Vector3(SIZE, 80, 1)
-		Graybox.add_shape(walls, Graybox.box_shape(size), side + Vector3(0, 20, 0))
+	# East and west close the long sides; north and south close the short sides of the 2:1 valley.
+	var lim_x := PLAYABLE_X + 14.0
+	var lim_z := PLAYABLE_Z + 14.0
+	Graybox.add_shape(walls, Graybox.box_shape(Vector3(1, 80, SIZE)), Vector3(lim_x, 20, 0))
+	Graybox.add_shape(walls, Graybox.box_shape(Vector3(1, 80, SIZE)), Vector3(-lim_x, 20, 0))
+	Graybox.add_shape(walls, Graybox.box_shape(Vector3(SIZE, 80, 1)), Vector3(0, 20, lim_z))
+	Graybox.add_shape(walls, Graybox.box_shape(Vector3(SIZE, 80, 1)), Vector3(0, 20, -lim_z))
 	add_child(walls)
 
 
@@ -1216,6 +1248,26 @@ func _scatter_kind(kind: StringName, count: int, radius: float, accept: Callable
 		placed += 1
 
 
+## A surface find on the camp's side of the river. Tries the asked spot, then neighbouring dry gravel.
+func _lay_find(kind: StringName, z_off: float, from_water: float) -> bool:
+	for dz: float in [0.0, 5.0, -5.0, 11.0, -11.0, 18.0, -18.0]:
+		var z := SPAWN.y + z_off + dz
+		var rx := river_x(z)
+		var side := signf(SPAWN.x - rx)
+		if side == 0.0:
+			side = 1.0
+		for dist: float in [from_water, from_water + 6.0, from_water + 12.0, from_water + 20.0]:
+			var x := rx + side * dist
+			if not in_playable(x, z) or height_at(x, z) < 0.6 or normal_at(x, z).y < 0.68:
+				continue
+			if in_cave_cut(x, z, 2.0) or not is_scatter_site_free(x, z, 1.1):
+				continue
+			_occupy(x, z, 1.4)
+			_spawn_node(kind, x, z, _rng.randf_range(0.9, 1.15))
+			return true
+	return false
+
+
 func _scatter() -> void:
 	# Guaranteed starter resources around the spawn clearing (first 5-minute loop).
 	var starters := [
@@ -1286,6 +1338,22 @@ func _scatter() -> void:
 			_occupy(at.x, at.y, 1.2)
 			_spawn_node(&"deadwood", at.x, at.y, _rng.randf_range(0.9, 1.1))
 	_scatter_kind(&"deadwood", 120, 1.3, anywhere)
+	# Surface finds in the starter valley: lumps and nuggets on the bank, picked up by hand. Appended last so
+	# older save ids stay put. The wider wilds place more of these per chunk (Vegetation._place_minerals).
+	var walked := func(x: float, z: float, _h: float) -> bool:
+		return Vector2(x, z).distance_to(SPAWN) > 35.0 and Vector2(x, z).distance_to(OLD_CAMP) > 9.0
+	for row: Array in [
+		[&"coal_seam", 22.0, 13.0], [&"coal_seam", -20.0, 16.0],
+		[&"copper_nugget", 36.0, 18.0], [&"gold_nugget", -8.0, 20.0],
+		[&"silver_flake", 52.0, 26.0], [&"diamond_crystal", -48.0, 30.0],
+	]:
+		if not _lay_find(StringName(row[0]), float(row[1]), float(row[2])):
+			_lay_find(StringName(row[0]), float(row[1]) + 9.0, float(row[2]) + 4.0)
+	_scatter_kind(&"coal_seam", 4, 1.4, on_bank, 36)
+	_scatter_kind(&"copper_nugget", 3, 1.4, walked, 40)
+	_scatter_kind(&"gold_nugget", 3, 1.3, walked, 40)
+	_scatter_kind(&"silver_flake", 1, 1.3, walked, 48)
+	_scatter_kind(&"diamond_crystal", 1, 1.2, walked, 60)
 
 
 var _wetness := -1.0
@@ -1463,9 +1531,12 @@ func get_warmth_at(pos: Vector3) -> float:
 func get_stations_near(pos: Vector3) -> Array:
 	var out: Array = []
 	for c: Campfire in get_tree().get_nodes_in_group("campfire"):
-		if c.is_lit() and c.global_position.distance_to(pos) <= Campfire.STATION_RADIUS:
+		if c.is_crafting_station() and c.global_position.distance_to(pos) <= Campfire.STATION_RADIUS:
 			out.append(&"campfire")
 			break
+	for p: BuildingPiece in pieces_near(pos, Campfire.STATION_RADIUS):
+		if p.built and p.piece_id in [&"drying_rack", &"smoker"] and not out.has(p.piece_id):
+			out.append(p.piece_id)
 	return out
 
 
@@ -1942,6 +2013,9 @@ func collect_save() -> Dictionary:
 		"factions": factions.save_state() if factions else {}, "npcs": camps.save_state() if camps else {},
 		"caves": cave_system.save_state() if cave_system else {},
 		"campaign": campaign.save_state() if campaign else {},
+		"missions": missions.save_state() if missions else {},
+		"chapter": chapter.save_state() if chapter else {},
+		"endings": endings.save_state() if endings else {},
 	}
 
 
@@ -1965,8 +2039,8 @@ func apply_save(d: Dictionary) -> void:
 	camp_left = bool(d.get("camp_left", false))
 	journal.clear()
 	if current and d.has("map_fog"):
-		var raw := Marshalls.base64_to_raw(str(d.map_fog)).decompress(MapData.FOG_RES * MapData.FOG_RES, FileAccess.COMPRESSION_DEFLATE)
-		if raw.size() == MapData.FOG_RES * MapData.FOG_RES:
+		var raw := Marshalls.base64_to_raw(str(d.map_fog)).decompress(MapData.fog_len(), FileAccess.COMPRESSION_DEFLATE)
+		if raw.size() == MapData.fog_len():
 			map_fog = raw
 			map_fog_rev += 1
 	var wp: Array = d.get("waypoint", []) if current else []
@@ -2013,6 +2087,12 @@ func apply_save(d: Dictionary) -> void:
 		camps.build_city_services(d.get("city_services", []))
 	if campaign:
 		campaign.load_state(d.get("campaign", {}))
+	if missions:
+		missions.load_state(d.get("missions", {}))
+	if chapter:
+		chapter.load_state(d.get("chapter", {}))
+	if endings:
+		endings.load_state(d.get("endings", {}))
 	if is_inside_tree():
 		for n in get_tree().get_nodes_in_group("building"):
 			if n is BuildingPiece and (n as BuildingPiece).built:

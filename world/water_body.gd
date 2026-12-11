@@ -67,6 +67,7 @@ func perform_interaction(player: Node, action: StringName) -> void:
 				player.stats.add_condition(&"food_poisoning", 90.0)
 				Events.toast(Loc.t("MSG_FEEL_SICK"), &"danger")
 			player.world.add_journal("JOURNAL_WATER")
+			Events.drank.emit()
 		&"alt_interact":
 			var inv: Inventory = player.inventory
 			var i := inv.first_slot_of(&"waterskin_empty")

@@ -634,7 +634,9 @@ func _update_days() -> void:
 	var prefix := "DAY_" if opening else ("HOLD_" if holding else "WEEK_")
 	_day_title.text = Loc.t("DAY_HEADER" if opening else ("HOLD_HEADER" if holding else "WEEK_HEADER"))
 	var story := ""
-	if w.campaign:
+	if w.chapter and w.chapter.hud_line() != "":
+		story = w.chapter.hud_line()
+	elif w.campaign:
 		if w.campaign.stage == 1:
 			story = Loc.t("STORY_SIGNAL")
 		elif w.campaign.stage == 2:

@@ -1,0 +1,64 @@
+{
+	"chapter": 7,
+	"title_key": "CHAPTER_VII",
+	"quests": [
+		{
+			"id": "mq37",
+			"title_key": "MQ37_TITLE",
+			"journal": "JOURNAL_MQ37",
+			"done_journal": "JOURNAL_MQ37_DONE",
+			"objectives": [
+				{"id": "roofs", "kind": "roofs", "text_key": "MQ37_ROOFS"},
+				{"id": "wind", "kind": "wind", "text_key": "MQ37_WIND"}
+			]
+		},
+		{
+			"id": "mq38",
+			"title_key": "MQ38_TITLE",
+			"journal": "JOURNAL_MQ38",
+			"done_journal": "JOURNAL_MQ38_DONE",
+			"objectives": [
+				{"id": "cache", "kind": "cache", "text_key": "MQ38_CACHE"},
+				{"id": "bring", "kind": "bring", "text_key": "MQ38_BRING"}
+			]
+		},
+		{
+			"id": "mq39",
+			"title_key": "MQ39_TITLE",
+			"journal": "JOURNAL_MQ39",
+			"done_journal": "JOURNAL_MQ39_DONE",
+			"objectives": [
+				{"id": "herd", "kind": "herd", "text_key": "MQ39_HERD"},
+				{"id": "follow", "kind": "follow", "text_key": "MQ39_FOLLOW"}
+			]
+		},
+		{
+			"id": "mq40",
+			"title_key": "MQ40_TITLE",
+			"journal": "JOURNAL_MQ40",
+			"done_journal": "JOURNAL_MQ40_DONE",
+			"objectives": [
+				{"id": "wood", "kind": "wood", "text_key": "MQ40_WOOD"},
+				{"id": "keep", "kind": "keep", "text_key": "MQ40_KEEP"}
+			]
+		},
+		{
+			"id": "mq41",
+			"title_key": "MQ41_TITLE",
+			"journal": "JOURNAL_MQ41",
+			"done_journal": "JOURNAL_MQ41_DONE",
+			"objectives": [
+				{"id": "choice", "kind": "choice", "text_key": "MQ41_CHOICE"}
+			]
+		},
+		{
+			"id": "mq42",
+			"title_key": "MQ42_TITLE",
+			"journal": "JOURNAL_MQ42",
+			"done_journal": "JOURNAL_MQ42_DONE",
+			"objectives": [
+				{"id": "storm", "kind": "storm", "text_key": "MQ42_STORM"}
+			]
+		}
+	]
+}

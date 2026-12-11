@@ -79,11 +79,12 @@ func _compute() -> void:
 	for id: String in named:
 		var v: Array = named[id]
 		places.append(Vector2(float(v[0]), float(v[1])))
-	var n := int(ForestWorld.PLAYABLE * 2.0 / STEP)
-	for iz in n:
-		for ix in n:
-			var x := -ForestWorld.PLAYABLE + (ix + rng.randf()) * STEP
-			var z := -ForestWorld.PLAYABLE + (iz + rng.randf()) * STEP
+	var nx := int(ForestWorld.PLAYABLE_X * 2.0 / STEP)
+	var nz := int(ForestWorld.PLAYABLE_Z * 2.0 / STEP)
+	for iz in nz:
+		for ix in nx:
+			var x := -ForestWorld.PLAYABLE_X + (ix + rng.randf()) * STEP
+			var z := -ForestWorld.PLAYABLE_Z + (iz + rng.randf()) * STEP
 			var r1 := rng.randf()
 			var r2 := rng.randf()
 			var h := world.height_at(x, z)

@@ -1,0 +1,248 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "SM_Jungle_03"
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "M_SM_Jungle_03Bark",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  },
+  {
+   "alphaMode": "MASK",
+   "doubleSided": true,
+   "name": "M_SM_Jungle_03Foliage",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.8500000238418579
+   },
+   "alphaCutoff": 0.4
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SM_Jungle_03",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  },
+  {
+   "sampler": 0,
+   "source": 3
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_Jungle_03Bark_nor_gl",
+   "uri": "textures/T_SM_Jungle_03Bark_nor_gl.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_Jungle_03Bark_diff",
+   "uri": "textures/T_SM_Jungle_03Bark_diff.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_Jungle_03Bark_arm",
+   "uri": "textures/T_SM_Jungle_03Bark_arm.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "T_SM_Jungle_03Card_D",
+   "uri": "textures/T_SM_Jungle_03Card_D.png"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 10144,
+   "max": [
+    9.182411193847656,
+    11.715571403503418,
+    10.300091743469238
+   ],
+   "min": [
+    -4.4304890632629395,
+    -0.2665516436100006,
+    -3.8678722381591797
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 10144,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 10144,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 15375,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 9424,
+   "max": [
+    9.735334396362305,
+    12.21395206451416,
+    10.82406997680664
+   ],
+   "min": [
+    -5.135684013366699,
+    3.7740695476531982,
+    -4.621960639953613
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 9424,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 9424,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5123,
+   "count": 14136,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 121728,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 121728,
+   "byteOffset": 121728,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 81152,
+   "byteOffset": 243456,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 30750,
+   "byteOffset": 324608,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 113088,
+   "byteOffset": 355360,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 113088,
+   "byteOffset": 468448,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 75392,
+   "byteOffset": 581536,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 28272,
+   "byteOffset": 656928,
+   "target": 34963
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 685200,
+   "uri": "SM_Jungle_03.bin"
+  }
+ ]
+}

@@ -23,7 +23,7 @@
 	{"id": "porridge", "result": "porridge", "group": "food", "ingredients": {"grain": 2, "berries": 2}, "tool": "tool_pot", "station": "campfire", "time": 5.0},
 	{"id": "stew", "result": "stew", "group": "food", "ingredients": {"meat_raw": 1, "wild_carrot": 1, "herb": 1}, "tool": "tool_pot", "station": "campfire", "time": 6.0},
 	{"id": "fish_stew", "result": "fish_stew", "group": "food", "ingredients": {"fish_raw": 1, "wild_carrot": 1, "herb": 1}, "tool": "tool_pot", "station": "campfire", "time": 6.0},
-	{"id": "meat_dried", "result": "meat_dried", "group": "food", "count": 2, "ingredients": {"meat_raw": 2, "herb": 1}, "station": "campfire", "time": 5.0},
+	{"id": "meat_dried", "result": "meat_dried", "group": "food", "count": 2, "ingredients": {"meat_raw": 2, "herb": 1}, "station": "drying_rack", "time": 5.0},
 	{"id": "trail_mix", "result": "trail_mix", "group": "food", "count": 2, "ingredients": {"hazelnuts": 3, "berries": 3}, "time": 2.0},
 	{"id": "meat_skewer", "result": "meat_skewer", "group": "food", "ingredients": {"meat_raw": 1, "mushroom": 2, "stick": 1}, "station": "campfire", "time": 4.0},
 	{"id": "bone_broth", "result": "bone_broth", "group": "food", "ingredients": {"bone": 2, "herb": 1, "wild_carrot": 1}, "tool": "tool_pot", "station": "campfire", "time": 6.0},

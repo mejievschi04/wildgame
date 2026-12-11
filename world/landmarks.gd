@@ -20,10 +20,11 @@ func build(w: ForestWorld, avoid: Array[Vector2]) -> void:
 	world = w
 	var rng := RandomNumberGenerator.new()
 	rng.seed = ForestWorld.SEED + 8123
-	var n := int(ForestWorld.PLAYABLE * 2.0 / SPACING)
-	for gx in n:
-		for gz in n:
-			var c := Vector2(-ForestWorld.PLAYABLE + (gx + 0.5) * SPACING, -ForestWorld.PLAYABLE + (gz + 0.5) * SPACING)
+	var nx := int(ForestWorld.PLAYABLE_X * 2.0 / SPACING)
+	var nz := int(ForestWorld.PLAYABLE_Z * 2.0 / SPACING)
+	for gx in nx:
+		for gz in nz:
+			var c := Vector2(-ForestWorld.PLAYABLE_X + (gx + 0.5) * SPACING, -ForestWorld.PLAYABLE_Z + (gz + 0.5) * SPACING)
 			var kind: StringName = KINDS[rng.randi() % KINDS.size()]
 			var yaw := rng.randf() * TAU
 			var at := Vector2.INF
@@ -46,7 +47,7 @@ func build(w: ForestWorld, avoid: Array[Vector2]) -> void:
 
 
 func _site_ok(p: Vector2, avoid: Array[Vector2]) -> bool:
-	if absf(p.x) > ForestWorld.PLAYABLE - 30.0 or absf(p.y) > ForestWorld.PLAYABLE - 30.0:
+	if not ForestWorld.in_playable(p.x, p.y, 30.0):
 		return false
 	var h := world.height_at(p.x, p.y)
 	if h < 2.0 or h > 150.0 or world.normal_at(p.x, p.y).y < 0.93:

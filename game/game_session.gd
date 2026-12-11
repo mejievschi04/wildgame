@@ -58,8 +58,12 @@ func _start_new() -> void:
 	player.respawn_point = player.global_position
 	player.rotation.y = -PI * 0.5  # face east, towards the river
 	player.head.rotation.x = deg_to_rad(-18.0)
-	world.day_night.time_hours = 10.0
+	world.day_night.day = 1
+	world.day_night.time_hours = FirstNight.START_HOUR
 	world.add_journal("JOURNAL_START")
+	FirstNight.start(self)
+	if world.chapter:
+		world.chapter.begin(player)
 
 
 func _apply_save(d: Dictionary) -> void:
@@ -136,9 +140,6 @@ func save_to(slot: String) -> bool:
 
 
 func _process(delta: float) -> void:
-	var dn := world.day_night
-	if dn.day >= 2 and dn.time_hours >= 6.0 and not player.dead:
-		world.add_journal("JOURNAL_FIRST_NIGHT")
 	_autosave_t += delta
 	if _autosave_t >= AUTOSAVE_INTERVAL:
 		_autosave_t = 0.0
@@ -207,8 +208,9 @@ func _on_player_died(cause: StringName) -> void:
 	death_screen.show_death(cause)
 
 
-## After a death: he comes to at his bed (or by his fire, or where the valley first took him in) some hours
-## later. The pack's materials and food stay where he fell, marked on the map; tools and weapons stay with him.
+## After a death: he comes to at the last bed he owns, or else at a freed outpost he still holds, or else at
+## the bed he slept in (or by his fire, or where the valley first took him in) some hours later. The pack's
+## materials and food stay where he fell, marked on the map; tools and weapons stay with him.
 func respawn() -> void:
 	if not player.dead:
 		return
@@ -237,8 +239,17 @@ func respawn() -> void:
 	save_to("autosave")
 
 
-## Where he comes to: the last bed he slept in; failing that, his own fire or shelter; failing that, the start.
+## Where he comes to. The last bed he placed himself, anywhere he owns one. A freed outpost (depot, else the
+## ash gate, else the ford) is home only while he has no bed of his own. Then the last bed he slept in, then
+## his own fire or shelter, then the start.
 func respawn_spot() -> Vector3:
+	var owned := _last_owned_bed()
+	if owned != Vector3.INF:
+		return owned
+	if world.campaign != null:
+		var post: Vector3 = world.campaign.respawn_at()
+		if post != Vector3.INF:
+			return post
 	var p := player.respawn_point
 	var start := world.spawn_position()
 	if p == Vector3.ZERO or p.distance_to(start) < 2.0:
@@ -248,6 +259,27 @@ func respawn_spot() -> Vector3:
 			return g + Vector3.UP * 0.3
 		return start
 	return p
+
+
+## The newest leaf bed carrying a player id. Story beds and clan beds are not his. A blueprint is not a bed yet.
+func _last_owned_bed() -> Vector3:
+	if world == null or world.structures_root == null:
+		return Vector3.INF
+	var best: Node3D = null
+	var best_n := -1
+	for n: Node in world.structures_root.get_children():
+		if n.is_queued_for_deletion() or str(n.get("structure_type")) != "bed":
+			continue
+		var id := str(n.get("structure_id"))
+		if not ForestWorld.is_player_structure(id) or not n is Node3D:
+			continue
+		var num := int(id.substr(2))
+		if num >= best_n:
+			best_n = num
+			best = n as Node3D
+	if best == null:
+		return Vector3.INF
+	return best.global_position + Vector3(0, 0.4, 0)
 
 
 func _unhandled_input(event: InputEvent) -> void:

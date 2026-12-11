@@ -254,8 +254,13 @@ func test_storage_door_rack_persist() -> void:
 	rack.perform_interaction(p, &"interact")
 	eq(rack.drying.size(), 1, "meat hung")
 	rack.simulate(BuildingPiece.DRY_TIME + 1.0)
+	var heard: Array[StringName] = []
+	var on_craft := func(id: StringName) -> void: heard.append(id)
+	Events.crafted.connect(on_craft)
 	rack.perform_interaction(p, &"interact")
+	Events.crafted.disconnect(on_craft)
 	eq(p.inventory.count_of(&"meat_dried"), 1, "dried meat taken")
+	check(&"meat_dried" in heard, "taking dried meat is a craft")
 	var bp: BuildingPiece = s.world.spawn_structure(&"piece", Transform3D(Basis(), p.global_position + Vector3(6, 0, 0)), {"piece": "fence"})
 	bp.delivered[&"stick"] = 2
 	var data: Dictionary = JSON.parse_string(JSON.stringify(s.build_save()))

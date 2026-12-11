@@ -3,7 +3,7 @@ extends Control
 ## Circular radar, north-up like Red Dead: the land stays put, the arrow turns with you.
 ## The face is the same hide as the world map; the ring is bone and leather, Far Cry Primal's material.
 
-const SPAN := 0.12  # uv across the circle; about a kilometre, so the valley reads
+const SPAN_METRES := 960.0  # diameter of the radar; about a kilometre, so the valley reads
 const DIAMETER := 188.0
 const CLAN_COLOR := {
 	"north": Color("224a73"),
@@ -76,7 +76,7 @@ shader_type canvas_item;
 uniform sampler2D map_tex : repeat_disable, filter_linear;
 uniform sampler2D fog_tex : repeat_disable, filter_linear;
 uniform vec2 center_uv = vec2(0.5);
-uniform float span = 0.12;
+uniform vec2 span = vec2(0.12, 0.24);
 uniform bool has_map = false;
 void fragment() {
 	vec2 p = UV - vec2(0.5);
@@ -103,7 +103,7 @@ void fragment() {
 	blank.fill(Color(1, 1, 1, 1))
 	_fog_tex = ImageTexture.create_from_image(blank)
 	_mat.set_shader_parameter("fog_tex", _fog_tex)
-	_mat.set_shader_parameter("span", SPAN)
+	_mat.set_shader_parameter("span", _span_uv())
 	_face = ColorRect.new()
 	_face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -159,9 +159,15 @@ func _ensure_map() -> void:
 	_mat.set_shader_parameter("has_map", true)
 
 
+## Uv span of the radar so a circle on the dial is a circle on the ground.
+func _span_uv() -> Vector2:
+	return Vector2(SPAN_METRES / (2.0 * ForestWorld.PLAYABLE_X), SPAN_METRES / (2.0 * ForestWorld.PLAYABLE_Z))
+
+
 func _to_local(x: float, z: float) -> Vector2:
 	var uv := MapData.to_uv(x, z)
-	return size * 0.5 + (uv - _center) / SPAN * size
+	var span := _span_uv()
+	return size * 0.5 + Vector2((uv.x - _center.x) / span.x, (uv.y - _center.y) / span.y) * size
 
 
 func _draw_chrome() -> void:

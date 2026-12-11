@@ -96,6 +96,8 @@ static func _texture(kind: String) -> Texture2D:
 		blobs = [[Vector2(24, 30), Vector2(7, 18)], [Vector2(40, 30), Vector2(7, 18)]]
 	elif kind == "pad":  # elephant-like round footprint
 		blobs = [[Vector2(32, 32), Vector2(24, 26)]]
+	elif kind == "foot":  # a bare human print
+		blobs = [[Vector2(32, 36), Vector2(13, 22)]]
 	else:
 		blobs = [[Vector2(32, 40), Vector2(11, 10)], [Vector2(20, 22), Vector2(4, 5)], [Vector2(28, 16), Vector2(4, 5)],
 			[Vector2(36, 16), Vector2(4, 5)], [Vector2(44, 22), Vector2(4, 5)]]

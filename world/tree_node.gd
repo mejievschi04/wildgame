@@ -416,8 +416,9 @@ func _add_lod() -> void:
 		mi.visibility_range_end_margin = 6.0
 		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# shadows are drawn only out to the quality's shadow distance (65 m on medium): only trees within it cast one,
-	# all through the cheap LOD (behind the camera too: every caster counts in the shadow pass)
+	# Shadows reach the quality's shadow distance (65 m on medium). Behind the camera too: every caster
+	# is in the shadow pass. The crown is a solid cone, not the leaf cards: alpha-tested needles in the
+	# shadow map were most of a spruce stand's frame, and the canopy light is the colour pass.
 	var casters: Array[Node] = [_tree_shadow]
 	casters.append_array(_tree_shadow.find_children("*", "GeometryInstance3D", true, false))
 	for node in casters:
@@ -441,29 +442,88 @@ static func shadow_reach() -> float:
 	return float(Settings.quality().shadow_dist) + 10.0
 
 
-## One cheap copy of each leaf material, shared by every shadow tree of that kind. The silhouette
-## (wind and alpha) stays; snow, cloud shade and the normal map are not written into the shadow map.
-static var _shadow_leaf: Dictionary = {}
+## Bark-only shadow mesh and one crown cone, shared by every shadow tree of that model.
+static var _shadow_proxy: Dictionary = {}  # mesh key -> {bark: ArrayMesh, cone: CylinderMesh, at: Vector3}
 
 
-static func _shadow_leaf_mat(mat: ShaderMaterial) -> ShaderMaterial:
-	var key := mat.get_instance_id()
-	var cached: ShaderMaterial = _shadow_leaf.get(key)
-	if cached != null:
-		return cached
-	var cheap := mat.duplicate() as ShaderMaterial
-	cheap.set_shader_parameter(&"shadow_caster", true)
-	_shadow_leaf[key] = cheap
-	return cheap
+static func _shadow_key(src: Mesh) -> String:
+	if src.resource_path != "":
+		return src.resource_path
+	var n := 0
+	for s in src.get_surface_count():
+		n += src.surface_get_array_index_len(s)
+	return "%d|%d|%s" % [src.get_surface_count(), n, src.get_aabb()]
+
+
+## The leaf cards stay on the visible tree. The shadow keeps the bark and a capped cone the size of the crown,
+## so a stand still sits in shade without testing every needle in the shadow map.
+static func _shadow_proxy_for(mi: MeshInstance3D) -> Dictionary:
+	var src := mi.mesh
+	var key := _shadow_key(src)
+	if _shadow_proxy.has(key):
+		return _shadow_proxy[key]
+	var bark := ArrayMesh.new()
+	var crown := AABB()
+	var have := false
+	for s in src.get_surface_count():
+		var mat := mi.get_active_material(s)
+		var arrays := src.surface_get_arrays(s)
+		var leaf := mat is ShaderMaterial and (mat as ShaderMaterial).shader == AssetLib.FOLIAGE_SHADER
+		if leaf:
+			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			for p in verts:
+				if not have:
+					crown = AABB(p, Vector3.ZERO)
+					have = true
+				else:
+					crown = crown.expand(p)
+			continue
+		var si := bark.get_surface_count()
+		bark.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		if mat:
+			bark.surface_set_material(si, mat)
+	var cone: CylinderMesh = null
+	var at := Vector3.ZERO
+	if have and crown.size.y > 0.4 and maxf(crown.size.x, crown.size.z) > 0.4:
+		var footprint := maxf(crown.size.x, crown.size.z)
+		var wide := footprint / crown.size.y
+		cone = CylinderMesh.new()
+		cone.bottom_radius = footprint * 0.48
+		cone.top_radius = cone.bottom_radius * clampf((wide - 0.25) * 1.1, 0.08, 0.8)
+		cone.height = crown.size.y
+		cone.radial_segments = 8
+		cone.rings = 1
+		cone.cap_top = true
+		cone.cap_bottom = true
+		at = crown.get_center()
+	var built := {"bark": bark, "cone": cone, "at": at}
+	_shadow_proxy[key] = built
+	return built
 
 
 func _cheap_shadow(mi: MeshInstance3D) -> void:
 	if mi == null or mi.mesh == null:
 		return
-	for s in mi.mesh.get_surface_count():
-		var mat := mi.get_active_material(s)
-		if mat is ShaderMaterial and (mat as ShaderMaterial).shader == AssetLib.FOLIAGE_SHADER:
-			mi.set_surface_override_material(s, _shadow_leaf_mat(mat as ShaderMaterial))
+	var built: Dictionary = _shadow_proxy_for(mi)
+	var bark: ArrayMesh = built.bark
+	var cone: CylinderMesh = built.cone
+	if bark.get_surface_count() > 0:
+		mi.mesh = bark
+		for s in mi.get_surface_override_material_count():
+			mi.set_surface_override_material(s, null)
+	elif cone != null:
+		mi.mesh = cone
+		mi.position += built.at
+		return
+	if cone == null:
+		return
+	var crown := MeshInstance3D.new()
+	crown.name = "CrownShadow"
+	crown.mesh = cone
+	crown.position = built.at
+	crown.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	crown.visibility_range_end = mi.visibility_range_end
+	mi.add_child(crown)
 
 
 func _drop_lod() -> void:

@@ -1,0 +1,65 @@
+{
+	"chapter": 6,
+	"title_key": "CHAPTER_VI",
+	"quests": [
+		{
+			"id": "mq31",
+			"title_key": "MQ31_TITLE",
+			"journal": "JOURNAL_MQ31",
+			"done_journal": "JOURNAL_MQ31_DONE",
+			"objectives": [
+				{"id": "marks", "kind": "marks", "text_key": "MQ31_MARKS"},
+				{"id": "who", "kind": "who", "text_key": "MQ31_WHO"}
+			]
+		},
+		{
+			"id": "mq32",
+			"title_key": "MQ32_TITLE",
+			"journal": "JOURNAL_MQ32",
+			"done_journal": "JOURNAL_MQ32_DONE",
+			"objectives": [
+				{"id": "party", "kind": "party", "text_key": "MQ32_PARTY"},
+				{"id": "fate", "kind": "fate", "text_key": "MQ32_FATE"}
+			]
+		},
+		{
+			"id": "mq33",
+			"title_key": "MQ33_TITLE",
+			"journal": "JOURNAL_MQ33",
+			"done_journal": "JOURNAL_MQ33_DONE",
+			"objectives": [
+				{"id": "speak", "kind": "speak", "text_key": "MQ33_SPEAK"},
+				{"id": "terms", "kind": "terms", "text_key": "MQ33_TERMS"}
+			]
+		},
+		{
+			"id": "mq34",
+			"title_key": "MQ34_TITLE",
+			"journal": "JOURNAL_MQ34",
+			"done_journal": "JOURNAL_MQ34_DONE",
+			"objectives": [
+				{"id": "warn", "kind": "warn", "text_key": "MQ34_WARN"},
+				{"id": "ready", "kind": "ready", "text_key": "MQ34_READY"}
+			]
+		},
+		{
+			"id": "mq35",
+			"title_key": "MQ35_TITLE",
+			"journal": "JOURNAL_MQ35",
+			"done_journal": "JOURNAL_MQ35_DONE",
+			"objectives": [
+				{"id": "choice", "kind": "choice", "text_key": "MQ35_CHOICE"}
+			]
+		},
+		{
+			"id": "mq36",
+			"title_key": "MQ36_TITLE",
+			"journal": "JOURNAL_MQ36",
+			"done_journal": "JOURNAL_MQ36_DONE",
+			"objectives": [
+				{"id": "end", "kind": "end", "text_key": "MQ36_END"},
+				{"id": "cost", "kind": "cost", "text_key": "MQ36_COST"}
+			]
+		}
+	]
+}

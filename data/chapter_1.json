@@ -1,0 +1,65 @@
+{
+	"chapter": 1,
+	"title_key": "CHAPTER_I",
+	"quests": [
+		{
+			"id": "mq01",
+			"title_key": "MQ01_TITLE",
+			"journal": "JOURNAL_MQ01",
+			"done_journal": "JOURNAL_MQ01_DONE",
+			"objectives": [
+				{"id": "wounds", "kind": "wounds", "text_key": "MQ_WOUNDS"},
+				{"id": "water", "kind": "water", "text_key": "MQ_WATER"}
+			]
+		},
+		{
+			"id": "mq02",
+			"title_key": "MQ02_TITLE",
+			"journal": "JOURNAL_MQ02",
+			"done_journal": "JOURNAL_MQ02_DONE",
+			"objectives": [
+				{"id": "gather", "kind": "gather", "text_key": "MQ_GATHER"},
+				{"id": "tool", "kind": "tool", "text_key": "MQ_TOOL"}
+			]
+		},
+		{
+			"id": "mq03",
+			"title_key": "MQ03_TITLE",
+			"journal": "JOURNAL_MQ03",
+			"done_journal": "JOURNAL_MQ03_DONE",
+			"objectives": [
+				{"id": "fire", "kind": "fire", "text_key": "MQ_FIRE"},
+				{"id": "warm", "kind": "warm", "text_key": "MQ_WARM"}
+			]
+		},
+		{
+			"id": "mq04",
+			"title_key": "MQ04_TITLE",
+			"journal": "JOURNAL_MQ04",
+			"done_journal": "JOURNAL_MQ04_DONE",
+			"objectives": [
+				{"id": "food", "kind": "food", "text_key": "MQ_FOOD"},
+				{"id": "prepare", "kind": "prepare", "text_key": "MQ_PREPARE"}
+			]
+		},
+		{
+			"id": "mq05",
+			"title_key": "MQ05_TITLE",
+			"journal": "JOURNAL_MQ05",
+			"done_journal": "",
+			"objectives": [
+				{"id": "shelter", "kind": "shelter", "text_key": "MQ_SHELTER"},
+				{"id": "night", "kind": "night", "text_key": "MQ_NIGHT"}
+			]
+		},
+		{
+			"id": "mq06",
+			"title_key": "MQ06_TITLE",
+			"journal": "JOURNAL_MQ06",
+			"done_journal": "JOURNAL_MQ06_DONE",
+			"objectives": [
+				{"id": "tracks", "kind": "tracks", "text_key": "MQ_TRACKS"}
+			]
+		}
+	]
+}

@@ -35,6 +35,7 @@ varying float v_snow;  // snow lying on the branches (the cold north): more on t
 global uniform float wind_strength;
 global uniform vec2 wind_direction;
 global uniform float rain_amount;
+global uniform vec3 canopy_transmit;  // DayNight: yellow-green at noon, gold when the sun is low, black at night
 
 void vertex() {
 	v_ao = 1.0;
@@ -96,7 +97,13 @@ void fragment() {
 	if (shadow_caster) {
 		ALBEDO = c.rgb;
 	} else {
-		ALBEDO = c.rgb * color_mul * mix(1.0, v_ao, 0.5) * mix(1.0, 0.58, v_cloud);
+		// The outside of the crown keeps the leaf. The inside is darker and sky-lit (blue-green), so a stand
+		// reads as a volume with cold shade, not a flat card.
+		vec3 leaf = c.rgb * color_mul;
+		float shade = clamp(1.0 - v_ao, 0.0, 1.0);
+		leaf *= mix(1.0, v_ao, crown ? 0.55 : 0.35);
+		leaf = mix(leaf, leaf * vec3(0.84, 0.94, 1.04), shade * 0.4);
+		ALBEDO = leaf * mix(1.0, 0.58, v_cloud);
 		// White clumps on the upper boughs. The lower needles stay dark, so the tree reads as a black comb.
 		// A warm crown has no snow on any leaf, so the clump hash is skipped for the whole tree.
 		float snow = 0.0;
@@ -111,7 +118,8 @@ void fragment() {
 		if (use_normal && near_leaf) {
 			NORMAL_MAP = texture(normal_tex, UV).rgb;
 		}
-		BACKLIGHT = backlight_color * (crown ? v_ao : 1.0);
+		// Sun through the leaf. canopy_transmit carries the hour: gold in the afternoon, a yellower green at noon.
+		BACKLIGHT = backlight_color * canopy_transmit * (crown ? 2.8 : 2.0) * (crown ? v_ao : 1.0);
 		float wet = clamp(rain_amount, 0.0, 1.0);
 		ALBEDO *= mix(1.0, 0.78, wet);
 		float dry_rough = (use_rough && near_leaf) ? texture(rough_tex, UV).g : 0.86;

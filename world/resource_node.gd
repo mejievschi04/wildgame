@@ -32,7 +32,9 @@ func setup(p_id: String, p_kind: StringName, size_scale: float = 1.0, yaw: float
 	regrow_seconds = float(cfg.get("regrow", 0.0))
 	collision_layer = 1 if bool(cfg.get("blocking", true)) else 4
 	collision_mask = 0
-	add_to_group("interactable")
+	# Rock outcrops stay in the world as stone. They are not mined.
+	if kind != &"rock":
+		add_to_group("interactable")
 	add_to_group("persistent")
 	add_to_group("resource_node")
 	if kind in [&"sticks", &"stones"]:
@@ -85,8 +87,12 @@ func _build_scattered() -> void:
 ## most of them under the fog. Undergrowth now goes with the ferns' range for the quality setting; the few big
 ## rocks still carry far. Trees have their own LOD (TreeNode).
 const DRAW_RANGE := {&"bush": 15.0, &"shrub": 15.0, &"wild_grass": 0.0, &"hazel": 25.0, &"sticks": 10.0,
-	&"stones": 10.0, &"loose_stone": 30.0, &"deadwood": 45.0, &"flint": 10.0}
-const UNDERGROWTH := [&"bush", &"shrub", &"hazel", &"wild_grass", &"sticks", &"stones", &"flint"]
+	&"stones": 10.0, &"loose_stone": 30.0, &"deadwood": 45.0, &"flint": 10.0,
+	&"coal_seam": 12.0, &"copper_nugget": 14.0, &"silver_flake": 16.0, &"gold_nugget": 18.0, &"diamond_crystal": 20.0}
+const UNDERGROWTH := [&"bush", &"shrub", &"hazel", &"wild_grass", &"sticks", &"stones", &"flint",
+	&"coal_seam", &"copper_nugget", &"silver_flake", &"gold_nugget", &"diamond_crystal"]
+## Nuggets and lumps lying on the ground. Picked up by hand; nothing here is broken out of a rock.
+const MINERALS: Array[StringName] = [&"coal_seam", &"copper_nugget", &"silver_flake", &"gold_nugget", &"diamond_crystal"]
 
 
 func _draw_range() -> void:
@@ -139,7 +145,7 @@ func cut_down() -> void:
 	_cut = true
 	remaining = 0
 	if regrow_left <= 0.0 and regrow_seconds > 0.0:
-		regrow_left = regrow_seconds
+		regrow_left = _paced_regrow()
 	_refresh()
 
 
@@ -148,6 +154,8 @@ func get_display_name() -> String:
 
 
 func get_interactions(player: Node) -> Array:
+	if kind == &"rock":
+		return []
 	if kind == &"shrub":
 		if _cut or remaining <= 0:
 			return []
@@ -181,7 +189,21 @@ func perform_interaction(player: Node, action: StringName) -> void:
 		return
 	_give_hand_yield(player)
 	_consume_one()
-	Sfx.play(&"stone_knock" if kind in [&"stones", &"loose_stone"] else &"rustle", global_position + Vector3.UP * 0.3, -4.0)
+	Sfx.play(&"stone_knock" if kind in [&"stones", &"loose_stone"] or kind in MINERALS else &"rustle", global_position + Vector3.UP * 0.3, -4.0)
+
+
+func _clock_day() -> int:
+	var n: Node = self
+	while n:
+		if n is ForestWorld:
+			var clock: DayNight = (n as ForestWorld).day_night
+			return clock.day if clock != null else 1
+		n = n.get_parent()
+	return 1
+
+
+func _paced_regrow() -> float:
+	return DayPressure.regrow_for(kind, regrow_seconds, _clock_day())
 
 
 func _give_hand_yield(player: Node) -> void:
@@ -194,11 +216,16 @@ func _give_hand_yield(player: Node) -> void:
 	var book := SkillBook.of(player)
 	if book:
 		more = book.gather_extra()
+	var day := _clock_day()
 	for id: String in (cfg.hand_yield as Dictionary).keys():
-		player.give_item(StringName(id), int(cfg.hand_yield[id]) * mult + more)
+		var n := DayPressure.easy_yield(day, StringName(id), int(cfg.hand_yield[id]) * mult) + more
+		if n > 0:
+			player.give_item(StringName(id), n)
 	SkillBook.note(player, &"gather")
 	if kind == &"bush" and bears_fruit():
-		player.give_item(&"berries", 1 + more)
+		var berries := DayPressure.easy_yield(day, &"berries", 1) + more
+		if berries > 0:
+			player.give_item(&"berries", berries)
 	var extra: Dictionary = cfg.get("hand_bonus", {})  # e.g. a few seeds now and then
 	for id: String in extra.keys():
 		if randf() < float(extra[id]):
@@ -207,6 +234,8 @@ func _give_hand_yield(player: Node) -> void:
 
 ## LMB swing with the equipped item. Returns true when the hit landed (tool wears).
 func on_hit(player: Node, item: ItemData) -> bool:
+	if kind == &"rock":
+		return false
 	if kind in [&"shrub", &"bush"]:
 		return _cut_shrub(player, item)
 	if kind in [&"hazel", &"deadwood"]:
@@ -216,7 +245,7 @@ func on_hit(player: Node, item: ItemData) -> bool:
 		_cut = true
 		remaining = 0
 		if regrow_left <= 0.0:
-			regrow_left = regrow_seconds
+			regrow_left = _paced_regrow()
 		_refresh()
 		if fiber > 0:
 			player.give_item(&"fiber", _boosted(player, fiber))
@@ -266,7 +295,7 @@ func _cut_shrub(player: Node, item: ItemData) -> bool:
 	_cut = true
 	remaining = 0
 	if regrow_left <= 0.0:
-		regrow_left = regrow_seconds
+		regrow_left = _paced_regrow()
 	_refresh()
 	if take > 0:
 		player.give_item(&"fiber", _boosted(player, take))
@@ -347,7 +376,7 @@ func _give(player: Node, yields: Dictionary) -> void:
 	SkillBook.note(player, &"gather")
 
 
-## Optional "hit_bonus": {item: chance} -- e.g. a flint nodule cracked out of a boulder now and then.
+## Optional "hit_bonus": {item: chance} rolled after a hit that lands.
 func _roll_bonus(player: Node) -> void:
 	var bonus: Dictionary = cfg.get("hit_bonus", {})
 	for id: String in bonus.keys():
@@ -358,7 +387,7 @@ func _roll_bonus(player: Node) -> void:
 func _consume_one() -> void:
 	remaining -= 1
 	if regrow_seconds > 0.0 and regrow_left <= 0.0:
-		regrow_left = regrow_seconds
+		regrow_left = _paced_regrow()
 	_refresh()
 
 
@@ -384,12 +413,12 @@ func _refresh() -> void:
 		_full_parts[i].visible = not depleted and i < visible_parts
 	for p in _depleted_parts:
 		p.visible = depleted
-	if kind in [&"rock", &"flint", &"clay", &"deadwood"]:
+	if kind in [&"rock", &"flint", &"clay", &"deadwood"] or kind in MINERALS:
 		var k := lerpf(0.45 if kind != &"deadwood" else 0.7, 1.0, float(remaining) / float(capacity))
 		for p in _full_parts:
 			p.scale = p.get_meta("base_scale", Vector3.ONE) * k
 	if _shape:
-		var hide_when_empty := kind != &"bush" and (_scattered_mesh != null or kind in [&"sticks", &"stones", &"mushroom", &"rock", &"flint", &"clay", &"wild_grain", &"wild_carrot", &"herbs", &"flax", &"reeds"])
+		var hide_when_empty := kind != &"bush" and (_scattered_mesh != null or kind in [&"sticks", &"stones", &"mushroom", &"rock", &"flint", &"clay", &"wild_grain", &"wild_carrot", &"herbs", &"flax", &"reeds"] or kind in MINERALS)
 		_shape.set_deferred("disabled", _cut or (depleted and hide_when_empty))
 		if _scattered_mesh and not depleted:
 			var ratio := lerpf(0.45, 1.0, float(remaining) / float(capacity)) if kind == &"rock" else 1.0
@@ -544,6 +573,8 @@ func _build(s: float) -> void:
 					Vector3(rngh.randf_range(-0.5, 0.15), 0.0, rngh.randf_range(-0.4, 0.4))))
 			_full(nuts)
 			_shape = Graybox.add_shape(self, Graybox.box_shape(Vector3(1.8, 1.2, 1.8) * s), Vector3(0, 0.55 * s, 0))
+		&"coal_seam", &"copper_nugget", &"silver_flake", &"gold_nugget", &"diamond_crystal":
+			_build_mineral(s)
 		&"wild_grain", &"wild_carrot", &"herbs", &"flax", &"reeds", &"clay":
 			var plant := Node3D.new()
 			_visual.add_child(plant)
@@ -568,13 +599,72 @@ func _aabb_shape(art: Node3D, s: float, shrink: float) -> CollisionShape3D:
 	return cs
 
 
-func _tint(root: Node3D, c: Color) -> void:
+func _tint(root: Node3D, c: Color, rough := -1.0, emission := 0.0) -> void:
 	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		var m := mi.mesh.surface_get_material(0)
 		if m is BaseMaterial3D:
 			var d := (m as BaseMaterial3D).duplicate() as BaseMaterial3D
 			d.albedo_color = c
+			if rough >= 0.0:
+				d.roughness_texture = null
+				d.metallic_texture = null
+				d.roughness = rough
+				d.metallic = 0.85 if rough < 0.5 else 0.0
+			if emission > 0.0:
+				d.emission_enabled = true
+				d.emission = c
+				d.emission_energy_multiplier = emission
 			mi.material_override = d
+
+
+## A pocket of gravel with the find sitting on it: coal, native metal, or a loose crystal.
+func _build_mineral(s: float) -> void:
+	var look := _mineral_look()
+	var gravel := int(look.gravel)
+	for i in gravel:
+		var a := TAU * float(i) / float(gravel)
+		var st := _art(AssetLib.ROCKS[&"small"][i % 3], Vector3.ONE * float(look.gscale) * s)
+		st.position = Vector3(cos(a) * 0.16, 0.0, sin(a) * 0.14) * s
+		st.rotation = Vector3(0.2 * i, a, 0.1)
+		var host: Color = look.host
+		if i == 0 and (look.stain as Color).a > 0.5:
+			host = look.stain
+		_tint(st, host)
+		_full(st)
+	for i in int(look.count):
+		var a := TAU * (float(i) + 0.5) / float(maxi(int(look.count), 1))
+		var st := _art(AssetLib.ROCKS[&"small"][(i + 1) % 3], Vector3.ONE * float(look.nscale) * s)
+		st.position = Vector3(cos(a) * 0.1, 0.04, sin(a) * 0.08) * s
+		st.rotation = Vector3(0.5, a * 1.7, 0.3)
+		_tint(st, look.ore as Color, float(look.rough), float(look.glow))
+		_full(st)
+	if bool(look.gem):
+		var shard := Node3D.new()
+		_visual.add_child(shard)
+		Graybox.part_mat(shard, Graybox.box(Vector3(0.045, 0.11, 0.04)),
+			Graybox.mat(look.ore as Color, 0.08, 0.55),
+			Vector3(0.02, 0.1, 0.0) * s, Vector3(24, 30, 48), Vector3.ONE * s)
+		_full(shard)
+	_shape = Graybox.add_shape(self, Graybox.box_shape(Vector3(0.55, 0.28, 0.55) * s), Vector3(0, 0.1 * s, 0))
+
+
+func _mineral_look() -> Dictionary:
+	match kind:
+		&"coal_seam":
+			return {"host": Color(0.28, 0.26, 0.24), "ore": Color(0.07, 0.07, 0.075), "stain": Color(0, 0, 0, 0),
+				"gravel": 3, "count": 3, "gscale": 2.1, "nscale": 1.45, "rough": 0.92, "glow": 0.0, "gem": false}
+		&"copper_nugget":
+			return {"host": Color(0.45, 0.42, 0.38), "ore": Color(0.74, 0.38, 0.2), "stain": Color(0.25, 0.46, 0.3),
+				"gravel": 3, "count": 2, "gscale": 2.0, "nscale": 1.35, "rough": 0.32, "glow": 0.0, "gem": false}
+		&"silver_flake":
+			return {"host": Color(0.48, 0.49, 0.5), "ore": Color(0.84, 0.86, 0.88), "stain": Color(0, 0, 0, 0),
+				"gravel": 2, "count": 2, "gscale": 1.8, "nscale": 1.05, "rough": 0.22, "glow": 0.0, "gem": false}
+		&"gold_nugget":
+			return {"host": Color(0.5, 0.45, 0.36), "ore": Color(0.86, 0.66, 0.2), "stain": Color(0, 0, 0, 0),
+				"gravel": 3, "count": 2, "gscale": 1.9, "nscale": 1.2, "rough": 0.28, "glow": 0.0, "gem": false}
+		_:
+			return {"host": Color(0.5, 0.5, 0.48), "ore": Color(0.78, 0.9, 0.96), "stain": Color(0, 0, 0, 0),
+				"gravel": 2, "count": 0, "gscale": 1.7, "nscale": 1.0, "rough": 0.12, "glow": 0.4, "gem": true}
 
 
 func _tree_shapes(h: float) -> void:

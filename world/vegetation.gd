@@ -157,8 +157,8 @@ func _stream_near(pos: Vector2, immediate := true, lead := Vector2.ZERO) -> void
 		if wanted.has(key):
 			continue
 		var origin := Vector2(key.x * CHUNK, key.y * CHUNK)
-		if origin.x >= ForestWorld.PLAYABLE or origin.x + CHUNK <= -ForestWorld.PLAYABLE \
-				or origin.y >= ForestWorld.PLAYABLE or origin.y + CHUNK <= -ForestWorld.PLAYABLE:
+		if origin.x >= ForestWorld.PLAYABLE_X or origin.x + CHUNK <= -ForestWorld.PLAYABLE_X \
+				or origin.y >= ForestWorld.PLAYABLE_Z or origin.y + CHUNK <= -ForestWorld.PLAYABLE_Z:
 			continue
 		wanted[key] = true
 		if not _active.has(key):
@@ -226,7 +226,7 @@ func _mask_at(mask: Image, x: float, z: float) -> float:
 func _ok_ground(x: float, z: float) -> bool:
 	var h := world.height_at(x, z)
 	return h > 0.55 and h < 125.0 and world.normal_at(x, z).y > 0.86 \
-		and absf(x) < ForestWorld.PLAYABLE and absf(z) < ForestWorld.PLAYABLE and world.creek_distance(x, z) > 4.5 and not world.in_cave_cut(x, z, 2.0)
+		and ForestWorld.in_playable(x, z) and world.creek_distance(x, z) > 4.5 and not world.in_cave_cut(x, z, 2.0)
 
 
 func _chunk(key: Vector2i, origin: Vector2, ferns: Array[Mesh], mask: Image, root: Node3D) -> void:
@@ -284,6 +284,7 @@ func _chunk(key: Vector2i, origin: Vector2, ferns: Array[Mesh], mask: Image, roo
 	_build_steps.append(_place_understory.bind(key, origin, species, root, occupied))
 	_build_steps.append(_place_deadwood.bind(key, origin, region, root, occupied))
 	_build_steps.append(_place_forest_floor.bind(key, origin, root, occupied))
+	_build_steps.append(_place_minerals.bind(key, origin, region, root, occupied))
 
 
 func _place_tree_batch(key: Vector2i, origin: Vector2, root: Node3D, occupied: Array[Vector2],
@@ -320,7 +321,7 @@ func _place_ground_cover(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 	for kind: StringName in [&"sticks", &"stones"]:
 		for i in 2:
 			var at := origin + Vector2(_rng.randf_range(2.0, CHUNK - 2.0), _rng.randf_range(2.0, CHUNK - 2.0))
-			if absf(at.x) >= ForestWorld.PLAYABLE or absf(at.y) >= ForestWorld.PLAYABLE or at.distance_to(ForestWorld.SPAWN) < 10.0:
+			if not ForestWorld.in_playable(at.x, at.y) or at.distance_to(ForestWorld.SPAWN) < 10.0:
 				continue
 			if world.height_at(at.x, at.y) <= 0.55 or world.normal_at(at.x, at.y).y < 0.86:
 				continue
@@ -472,7 +473,7 @@ func _place_outcrops(key: Vector2i, origin: Vector2, root: Node3D, occupied: Arr
 	for i in OUTCROP_TRIES:
 		var x := origin.x + rng.randf_range(3.0, CHUNK - 3.0)
 		var z := origin.y + rng.randf_range(3.0, CHUNK - 3.0)
-		if absf(x) > ForestWorld.PLAYABLE - 4.0 or absf(z) > ForestWorld.PLAYABLE - 4.0:
+		if not ForestWorld.in_playable(x, z, 4.0):
 			continue
 		var n := world.normal_at(x, z)
 		var slope := 1.0 - n.y  # 0.05 ≈ 18°, 0.29 ≈ 45°
@@ -678,7 +679,10 @@ func _place_understory(key: Vector2i, origin: Vector2, species: StringName, root
 		# only logs and stumps cast shadows: leaf cards in the shadow pass cost as much again as drawing them
 		var leafy := not (mesh == _log_mesh or mesh in _stump_meshes)
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if leafy else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		mmi.visibility_range_end = SAPLING_RANGE
+		# Sapling cards used to draw out to 110 m. Past the ferns they were a second forest of triangles
+		# (the spruce stand); the real trunks carry the wood further, and a young tree is lost in them.
+		var leaf_far := maxf(float(Settings.quality().fern_range), SAPLING_NEAR + 8.0)
+		mmi.visibility_range_end = leaf_far if leafy else SAPLING_RANGE
 		mmi.visibility_range_end_margin = 10.0
 		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		root.add_child(mmi)
@@ -763,7 +767,7 @@ func _place_deadwood(key: Vector2i, origin: Vector2, region: StringName, root: N
 	var placed := 0
 	for i in tries:
 		var at := origin + Vector2(rng.randf_range(2.0, CHUNK - 2.0), rng.randf_range(2.0, CHUNK - 2.0))
-		if absf(at.x) >= ForestWorld.PLAYABLE or absf(at.y) >= ForestWorld.PLAYABLE:
+		if not ForestWorld.in_playable(at.x, at.y):
 			continue
 		if world.water_distance(at.x, at.y) < 8.0 or not _ok_ground(at.x, at.y) \
 				or ForestWorld.tundra_at(at.x, at.y) > 0.5:
@@ -877,7 +881,7 @@ func _place_rocks(key: Vector2i, origin: Vector2, root: Node3D, avoid: Array[Vec
 		var x := origin.x + rng.randf() * CHUNK
 		var z := origin.y + rng.randf() * CHUNK
 		var h := world.height_at(x, z)
-		if h < -0.9 or h > 1.0 or absf(x) > ForestWorld.PLAYABLE or absf(z) > ForestWorld.PLAYABLE:
+		if h < -0.9 or h > 1.0 or not ForestWorld.in_playable(x, z):
 			continue
 		var id := "region_%d_%d_river_stone_%d" % [key.x, key.y, i]
 		add.call(id, x, z, rng.randf_range(0.25, 0.9), 0.25, false)
@@ -926,7 +930,7 @@ func _place_flint(key: Vector2i, origin: Vector2, region: StringName, root: Node
 	for want in wants:
 		for attempt in 10:
 			var at := origin + Vector2(r.randf_range(2.0, CHUNK - 2.0), r.randf_range(2.0, CHUNK - 2.0))
-			if absf(at.x) >= ForestWorld.PLAYABLE or absf(at.y) >= ForestWorld.PLAYABLE:
+			if not ForestWorld.in_playable(at.x, at.y):
 				continue
 			var rd := world.water_distance(at.x, at.y)
 			if want == "river" and (rd < 6.0 or rd > 24.0):
@@ -941,6 +945,65 @@ func _place_flint(key: Vector2i, origin: Vector2, region: StringName, root: Node
 			world.spawn_region_resource(root, id, &"flint", at, r.randf_range(0.85, 1.2), r.randf() * TAU)
 			break
 	return out
+
+
+## Coal, native copper, silver, placer gold and the odd crystal, lying in gravel. Own RNG, and it runs after the
+## chunk's other steps, so tree, flint and plant ids stay where they were. Nothing here is broken out of bedrock.
+const MINERAL_MIN_FROM_SPAWN := 260.0
+const MINERAL_RIVER := {
+	&"coal_seam": 0.42, &"copper_nugget": 0.16, &"gold_nugget": 0.22, &"diamond_crystal": 0.03,
+}
+const MINERAL_REGION := {
+	&"kharum": {&"coal_seam": 0.28, &"copper_nugget": 0.45, &"silver_flake": 0.14, &"diamond_crystal": 0.05},
+	&"canyon": {&"coal_seam": 0.35, &"copper_nugget": 0.3, &"silver_flake": 0.08, &"diamond_crystal": 0.06},
+	&"sakhal": {&"silver_flake": 0.22, &"copper_nugget": 0.12, &"diamond_crystal": 0.04, &"coal_seam": 0.1},
+	&"tundra": {&"silver_flake": 0.12, &"copper_nugget": 0.1, &"coal_seam": 0.12},
+	&"ilmar": {&"coal_seam": 0.22, &"copper_nugget": 0.1},
+	&"steppe": {&"gold_nugget": 0.1, &"copper_nugget": 0.06},
+	&"aruun": {&"gold_nugget": 0.1, &"copper_nugget": 0.08},
+	&"swamp": {&"coal_seam": 0.2},
+}
+
+
+func _place_minerals(key: Vector2i, origin: Vector2, region: StringName, root: Node3D, occupied: Array[Vector2]) -> void:
+	var center := origin + Vector2(CHUNK, CHUNK) * 0.5
+	if center.distance_to(ForestWorld.SPAWN) < MINERAL_MIN_FROM_SPAWN:
+		return
+	var r := RandomNumberGenerator.new()
+	r.seed = int(hash(Vector3i(key.x, key.y, ForestWorld.SEED + 5903)))
+	var wants: Array[Dictionary] = []
+	for kind: StringName in MINERAL_RIVER:
+		if r.randf() < float(MINERAL_RIVER[kind]):
+			wants.append({"kind": kind, "river": true})
+	var table: Dictionary = MINERAL_REGION.get(region, {})
+	for kind: StringName in table:
+		if r.randf() < float(table[kind]):
+			wants.append({"kind": kind, "river": false})
+	var n := 0
+	for want: Dictionary in wants:
+		var kind := StringName(want.kind)
+		var river := bool(want.river)
+		for _attempt in 12:
+			var at := origin + Vector2(r.randf_range(2.0, CHUNK - 2.0), r.randf_range(2.0, CHUNK - 2.0))
+			if not ForestWorld.in_playable(at.x, at.y) or world.in_cave_cut(at.x, at.y, 3.0):
+				continue
+			var h := world.height_at(at.x, at.y)
+			if h <= 0.55:
+				continue
+			var slope := world.normal_at(at.x, at.y).y
+			var wd := world.water_distance(at.x, at.y)
+			if river:
+				if wd < 6.0 or wd > 22.0 or slope < 0.82:
+					continue
+			elif wd < 8.0 or slope < 0.7 or h < 2.0:
+				continue
+			if not world.is_scatter_site_free(at.x, at.y, 1.6) or _within_clearance(at.x, at.y, occupied):
+				continue
+			occupied.append(at)
+			world.spawn_region_resource(root, "region_%d_%d_%s_%d" % [key.x, key.y, kind, n], kind, at,
+				r.randf_range(0.85, 1.15), r.randf() * TAU)
+			n += 1
+			break
 
 
 ## Wild food / fibre plants per region (chance per chunk), plus reeds and clay on river banks anywhere.
@@ -979,7 +1042,7 @@ func _place_plants(key: Vector2i, origin: Vector2, region: StringName, root: Nod
 	for want in wants:
 		for attempt in 8:
 			var at := origin + Vector2(r.randf_range(2.0, CHUNK - 2.0), r.randf_range(2.0, CHUNK - 2.0))
-			if absf(at.x) >= ForestWorld.PLAYABLE or absf(at.y) >= ForestWorld.PLAYABLE:
+			if not ForestWorld.in_playable(at.x, at.y):
 				continue
 			var rd := world.water_distance(at.x, at.y)
 			var bank := want in [&"reeds", &"clay"]
@@ -1009,7 +1072,7 @@ func _ok_tree_ground(x: float, z: float) -> bool:
 	# conifers cling to steep mountainsides (up to ~54°); in the valleys trees want gentler ground
 	return h > 1.5 and h < ForestWorld.treeline(x, z) \
 		and world.normal_at(x, z).y > (0.58 if h > 35.0 else 0.72) \
-		and absf(x) < ForestWorld.PLAYABLE and absf(z) < ForestWorld.PLAYABLE and world.creek_distance(x, z) > 5.5 and not world.in_cave_cut(x, z, 4.0)
+		and ForestWorld.in_playable(x, z) and world.creek_distance(x, z) > 5.5 and not world.in_cave_cut(x, z, 4.0)
 
 
 ## The forest's lower storey, as in The Forest, Far Cry Primal and RDR2, where the eye never sees far between the

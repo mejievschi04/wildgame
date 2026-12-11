@@ -1,0 +1,64 @@
+{
+	"chapter": 2,
+	"title_key": "CHAPTER_II",
+	"quests": [
+		{
+			"id": "mq07",
+			"title_key": "MQ07_TITLE",
+			"journal": "JOURNAL_MQ07",
+			"done_journal": "JOURNAL_MQ07_DONE",
+			"objectives": [
+				{"id": "prints", "kind": "tracks:kin", "text_key": "MQ07_PRINTS"},
+				{"id": "camp", "kind": "camp:aruun", "text_key": "MQ07_CAMP"}
+			]
+		},
+		{
+			"id": "mq08",
+			"title_key": "MQ08_TITLE",
+			"journal": "JOURNAL_MQ08",
+			"done_journal": "JOURNAL_MQ08_DONE",
+			"objectives": [
+				{"id": "marks", "kind": "cave:three_fires", "text_key": "MQ08_MARKS"}
+			]
+		},
+		{
+			"id": "mq09",
+			"title_key": "MQ09_TITLE",
+			"journal": "JOURNAL_MQ09",
+			"done_journal": "JOURNAL_MQ09_DONE",
+			"objectives": [
+				{"id": "trail", "kind": "tracks:deer", "text_key": "MQ09_TRAIL"},
+				{"id": "meat", "kind": "craft:meat_dried", "text_key": "MQ09_MEAT"}
+			]
+		},
+		{
+			"id": "mq10",
+			"title_key": "MQ10_TITLE",
+			"journal": "JOURNAL_MQ10",
+			"done_journal": "JOURNAL_MQ10_DONE",
+			"objectives": [
+				{"id": "torch", "kind": "craft:torch", "text_key": "MQ10_TORCH"},
+				{"id": "refuge", "kind": "cave:kharum_cave", "text_key": "MQ10_REFUGE"}
+			]
+		},
+		{
+			"id": "mq11",
+			"title_key": "MQ11_TITLE",
+			"journal": "JOURNAL_MQ11",
+			"done_journal": "JOURNAL_MQ11_DONE",
+			"objectives": [
+				{"id": "kin", "kind": "npc:NPC_WOUNDED", "text_key": "MQ11_KIN"},
+				{"id": "bind", "kind": "craft:poultice", "text_key": "MQ11_BIND"}
+			]
+		},
+		{
+			"id": "mq12",
+			"title_key": "MQ12_TITLE",
+			"journal": "JOURNAL_MQ12",
+			"done_journal": "JOURNAL_MQ12_DONE",
+			"objectives": [
+				{"id": "road", "kind": "tracks:kin", "text_key": "MQ12_ROAD"}
+			]
+		}
+	]
+}

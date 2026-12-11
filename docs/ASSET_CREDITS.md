@@ -84,3 +84,18 @@ Rainbow Trout, Northern Pike and Largemouth Bass by vinish.dev. The game uses th
 | Asset | Files | Made by | Notes |
 |---|---|---|---|
 | Alder leaf atlas (Alnus glutinosa) | `assets/models/trees/textures/T_AlderLeaves_D.png` (albedo + alpha), `T_AlderLeaves_N.png` (normal, OpenGL), `T_AlderLeaves_ORM.png` (AO, roughness, metal) | the project, drawn procedurally by `tools/alder/gen_alder_atlas.js` | 4096×1024 (the pixel count of 2048²), the old card layout so the alder models keep their UVs. Replaces `T_LeavesCard_D.png`, whose lanceolate leaves were not an alder's. No source images: an ambientCG CC0 leaf set was considered (LeafSet001, https://ambientcg.com/view?id=LeafSet001) but its page does not name the species, and the species must not be swapped without reason. |
+
+## Jungle canopy (added beside the pachira)
+
+Both are CC0 1.0 scans. `tools/blender/scan_tree.py` decimated the trunk and boughs and rebaked the leaves to cards. Notes sit next to the files in `assets/models/trees/SM_Jungle_03_04_LICENSE.txt`. The spruce list is unchanged.
+
+| Asset | Files | Authors | License | Source |
+|---|---|---|---|---|
+| Island Tree 02 (`island_tree_02`) | `SM_Jungle_03.gltf` (+ LOD), 12 m | Rob Tuytel, Rico Cilliers | CC0 1.0 | https://polyhaven.com/a/island_tree_02 |
+| Island Tree 01 (`island_tree_01`) | `SM_Jungle_04.gltf` (+ LOD), 10 m | Rob Tuytel, Rico Cilliers | CC0 1.0 | https://polyhaven.com/a/island_tree_01 |
+
+## Club
+
+| Asset | Files | Author | License | Source |
+|---|---|---|---|---|
+| Neolithic Stone Club | `SM_Item_club.gltf` | Peter Nox | CC BY 4.0 | https://sketchfab.com/3d-models/neolithic-stone-club-4a14743e04cd46b9b5075af5997cc439 |

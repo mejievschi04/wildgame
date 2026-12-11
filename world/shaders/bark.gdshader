@@ -17,6 +17,7 @@ uniform float height_ref = 14.0;
 
 varying float v_cloud;
 varying float v_vary;
+varying float v_base;  // 0 at the root (cool, damp) … 1 up the trunk
 
 global uniform float wind_strength;
 global uniform vec2 wind_direction;
@@ -26,6 +27,7 @@ void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_cloud = cloud_shadow(wp);
 	v_vary = fract(sin(dot(floor(wp.xz * 0.12), vec2(12.9898, 78.233))) * 43758.5453);
+	v_base = smoothstep(0.0, 0.28, clamp(VERTEX.y / height_ref, 0.0, 1.0));
 	float h = clamp(VERTEX.y / height_ref, 0.0, 1.0);
 	h *= h;
 	float dist = distance(MODEL_MATRIX[3].xz, INV_VIEW_MATRIX[3].xz);
@@ -42,6 +44,9 @@ void vertex() {
 void fragment() {
 	vec3 alb = texture(albedo_tex, UV).rgb * albedo_tint.rgb;
 	alb *= mix(0.94, 1.05, v_vary);
+	// the root sits in the cool shade of the litter; the trunk above it keeps the bark
+	alb *= mix(0.82, 1.0, v_base);
+	alb = mix(alb * vec3(0.8, 0.9, 1.02), alb, v_base);
 	alb *= mix(1.0, 0.58, v_cloud);
 	float wet = clamp(rain_amount, 0.0, 1.0);
 	ALBEDO = alb * mix(1.0, 0.72, wet);

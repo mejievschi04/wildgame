@@ -181,10 +181,13 @@ void fragment() {
 			// Meadow: keep the scan's detail (its brightness) but give it living colour — lush green with
 			// drier, yellowed patches (the same macro noise drives the grass blades' colour).
 			float lum = dot(a, vec3(0.299, 0.587, 0.114));
-			float dry = smoothstep(0.5, 0.85, texture(macro_noise, wpos.xz * 0.004).r + (n1 - 0.5) * 0.3);
-			// (the scan is pale dry earth: at 55 % it showed through as khaki between the clumps)
-			vec3 meadow = mix(vec3(0.15, 0.22, 0.08), vec3(0.30, 0.29, 0.14), dry * 0.55);
-			a = mix(a, meadow * clamp(lum / 0.34, 0.6, 1.3), 0.75);
+			float dry = smoothstep(0.48, 0.82, texture(macro_noise, wpos.xz * 0.004).r + (n1 - 0.5) * 0.3);
+			float lush = smoothstep(0.38, 0.72, texture(macro_noise, wpos.xz * 0.009 + vec2(0.17, 0.63)).r);
+			// (the scan is pale dry earth: left alone it showed through as khaki between the clumps)
+			// two greens and a straw, so a field is not one colour; the scan's brightness stays in the grain
+			vec3 meadow = mix(vec3(0.11, 0.21, 0.055), vec3(0.28, 0.25, 0.11), dry * 0.55);
+			meadow = mix(meadow, vec3(0.09, 0.18, 0.05), lush * 0.4);
+			a = mix(a, meadow * clamp(lum / 0.32, 0.55, 1.45), 0.7);
 			// alpine turf: higher up the sward is shorter, olive and straw-coloured, patched with lichen
 			float alp = smoothstep(70.0, 220.0, h);
 			a = mix(a, a * vec3(1.08, 0.98, 0.72) * mix(1.0, 1.15, n2), alp * 0.65);
@@ -215,10 +218,11 @@ void fragment() {
 			// Forest floor: dark, damp litter with mossy patches (no bright bare dirt under the trees).
 			// moss and low green growth in broad patches, so a slope under open trees isn't one flat brown sheet
 			float moss = smoothstep(0.3, 0.62, n2 + (n1 - 0.5) * 0.5 + (texture(macro_noise, wpos.xz * 0.11).r - 0.5) * 0.35);
+			float damp = smoothstep(0.55, 0.82, n1);
 			float l0 = dot(a, vec3(0.299, 0.587, 0.114));
-			vec3 litter = vec3(0.30, 0.24, 0.16) * (l0 / 0.32);   // brown needles and leaves, not orange sand
-			vec3 green = vec3(0.16, 0.24, 0.08) * (l0 / 0.32);    // moss
-			a = mix(a, mix(litter, green, moss), 0.7) * 0.82;
+			vec3 litter = vec3(0.32, 0.22, 0.12) * (l0 / 0.32);   // brown needles and leaves, not orange sand
+			vec3 green = vec3(0.16, 0.26, 0.08) * (l0 / 0.32);    // moss
+			a = mix(a, mix(litter, green, moss), 0.78) * mix(0.9, 0.76, damp);
 		}
 		alb += a * w[i];
 		nrm += nrm_i * w[i];
@@ -286,13 +290,16 @@ void fragment() {
 	vec3 sward_col = mix(vec3(0.10, 0.115, 0.04), vec3(0.14, 0.15, 0.055), smoothstep(3.0, grass_radius * 0.6, cam_d));
 	alb = mix(alb, sward_col * (0.8 + 0.4 * n2), sward * 0.8);
 	// under the trees: dark, damp humus between the forest-floor plants
+	// out to where the 3D plants thin, so the walk through a stand is litter and moss, not the pale scan
 	float humus = smoothstep(0.35, 0.75, forest) * (1.0 - smoothstep(0.45, 0.65, slope)) * (1.0 - w[2] - w[4] - w[5])
-		* (1.0 - smoothstep(4.0, 11.0, cam_d)) * (1.0 - wet);
+		* (1.0 - smoothstep(22.0, 80.0, cam_d)) * (1.0 - wet);
 	// ... broken by low moss and sward in broad patches: in an open grove a sunlit slope was one sheet of bare earth
 	float mossy = smoothstep(0.35, 0.65, n2 + (n1 - 0.5) * 0.5 + (texture(macro_noise, wpos.xz * 0.11).r - 0.5) * 0.35);
-	// brown needles and moss (lighter than before: the canopy's shade already darkens it, as in The Forest's woods)
-	vec3 humus_col = mix(vec3(0.14, 0.105, 0.065), vec3(0.085, 0.115, 0.045), mossy * 0.85);
-	alb = mix(alb, humus_col * (0.8 + 0.4 * n2), clamp(humus, 0.0, 1.0) * 0.6);
+	float pocket = smoothstep(0.6, 0.85, n1);
+	// brown needles, moss, and a damper pocket. The canopy's shade darkens it further.
+	vec3 humus_col = mix(vec3(0.2, 0.14, 0.08), vec3(0.1, 0.16, 0.05), mossy * 0.85);
+	humus_col = mix(humus_col, humus_col * 0.8, pocket * 0.45);
+	alb = mix(alb, humus_col * (0.85 + 0.3 * n2), clamp(humus, 0.0, 1.0) * 0.62);
 	alb = mix(alb, alb * vec3(0.82, 0.95, 0.72), far * w[1] * (1.0 - wet));
 	// beyond the impostors: the ground under a canopy is in its shade and reads as a dark green mass of crowns
 	float canopy = smoothstep(0.25, 0.8, forest);

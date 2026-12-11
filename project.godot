@@ -125,6 +125,10 @@ water_glint={
 "type": "vec3",
 "value": Vector3(1, 0.97, 0.9)
 }
+canopy_transmit={
+"type": "vec3",
+"value": Vector3(0.58, 0.7, 0.26)
+}
 water_moon_dir={
 "type": "vec3",
 "value": Vector3(0, 1, 0)

@@ -25,18 +25,7 @@
 			"stick": 20
 		}
 	},
-	"rock": {
-		"hit_tag": "tool_hammer",
-		"hit_yield": {
-			"stone": 1
-		},
-		"hit_bonus": {
-			"flint": 0.15
-		},
-		"capacity": 8,
-		"regrow": 0,
-		"blocking": true
-	},
+	"rock": {"capacity": 8, "blocking": true},
 	"flint": {
 		"hit_tag": "tool_hammer",
 		"hit_yield": {
@@ -185,5 +174,10 @@
 	},
 	"ochre_vein": {"hand_yield": {"ochre": 1}, "capacity": 3, "hold": 1.2, "regrow": 0, "blocking": false},
 	"calcite": {"hit_tag": "tool_hammer", "hit_yield": {"calcite": 1}, "capacity": 3, "regrow": 0, "blocking": true},
-	"tusk": {"hand_yield": {"ivory": 3}, "capacity": 1, "hold": 2.5, "regrow": 0, "blocking": true}
+	"tusk": {"hand_yield": {"ivory": 3}, "capacity": 1, "hold": 2.5, "regrow": 0, "blocking": true},
+	"coal_seam": {"hand_yield": {"coal": 1}, "capacity": 3, "hold": 0.7, "regrow": 0, "blocking": false},
+	"copper_nugget": {"hand_yield": {"copper": 1}, "capacity": 2, "hold": 0.8, "regrow": 0, "blocking": false},
+	"silver_flake": {"hand_yield": {"silver": 1}, "capacity": 1, "hold": 0.9, "regrow": 0, "blocking": false},
+	"gold_nugget": {"hand_yield": {"gold": 1}, "capacity": 2, "hold": 0.85, "regrow": 0, "blocking": false},
+	"diamond_crystal": {"hand_yield": {"diamond": 1}, "capacity": 1, "hold": 1.1, "regrow": 0, "blocking": false}
 }

@@ -1,14 +1,23 @@
 class_name CraftScreen
 extends Control
 ## The craft page of the inventory screen. Same hide and the same vitals ring, with the recipe on a stone card.
-## Pick a recipe, press once, it is made immediately.
+## Hold the make button for the recipe's craft time. Keep holding to make as many as the badge shows.
 
-const GROUPS: Array[StringName] = [&"arms", &"ranged", &"tools", &"materials", &"shelter", &"fire", &"food", &"other"]
+const MARKS := {
+	&"tools": "tools", &"weapons": "arms", &"food": "food",
+	&"medical": "hand", &"camp": "fire", &"materials": "materials",
+}
 
 var player: Player
-var _group: StringName = &"arms"
+var _group: StringName = &"tools"
 var _selected: RecipeData
 var _dirty := true
+var _holding := false
+var _hold_t := 0.0
+var _hold_latch := false
+var _row_down := false
+var _hold_bar: VitalGauge
+var _kit := FirstNightKit.new()
 var _group_buttons: Array[Button] = []
 var _list: VBoxContainer
 var _title: Label
@@ -66,7 +75,7 @@ func bind(p: Player) -> void:
 ## Called when this page is shown. Stays on a section that can actually be made.
 func shown() -> void:
 	if player and not _group_has_any(_group):
-		for g: StringName in GROUPS:
+		for g: StringName in RecipeData.GROUPS:
 			if _group_has_any(g):
 				_group = g
 				break
@@ -78,7 +87,7 @@ func _categories() -> Control:
 	left.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_theme_constant_override("separation", 0)
 	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for g: StringName in GROUPS:
+	for g: StringName in RecipeData.GROUPS:
 		var tb := Button.new()
 		tb.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		tb.focus_mode = Control.FOCUS_NONE
@@ -170,15 +179,22 @@ func _detail() -> Control:
 	_make.add_theme_color_override("font_disabled_color", Color(UITheme.INK, 0.55))
 	_make.add_theme_font_override("font", UITheme.display_font(600, 2))
 	_make.add_theme_font_size_override("font_size", 24)
-	_make.pressed.connect(_craft_now)
+	_hold_bar = VitalGauge.new()
+	_hold_bar.show_icon = false
+	_hold_bar.fill = UITheme.GOLD
+	_hold_bar.custom_minimum_size = Vector2(0, 10)
+	_hold_bar.visible = false
+	detail.add_child(_hold_bar)
 	detail.add_child(_make)
 	return card
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not is_visible_in_tree() or player == null:
+		_reset_hold()
 		return
 	_paint_state()
+	_advance_hold(delta)
 	if not _dirty:
 		return
 	_dirty = false
@@ -218,7 +234,7 @@ func _pick_group(g: StringName) -> void:
 func _refresh() -> void:
 	var shown: Array[RecipeData] = []
 	for r: RecipeData in ItemDB.all_recipes():
-		if _cat_of(r) == _group:
+		if _listed(r) and _cat_of(r) == _group:
 			shown.append(r)
 	shown.sort_custom(func(a: RecipeData, b: RecipeData) -> bool:
 		var ca := _can_make(a)
@@ -228,7 +244,7 @@ func _refresh() -> void:
 		return ItemDB.get_item(a.result).display_name() < ItemDB.get_item(b.result).display_name())
 	for b in _group_buttons:
 		_paint_group(b, b.get_meta("group") == _group)
-	if _selected == null or _cat_of(_selected) != _group:
+	if _selected == null or _cat_of(_selected) != _group or not _listed(_selected):
 		_selected = null
 		for r in shown:
 			if _can_make(r) > 0:
@@ -307,7 +323,8 @@ func _row(r: RecipeData) -> Button:
 func _on_row_click(ev: InputEvent, r: RecipeData) -> void:
 	if ev is InputEventMouseButton and ev.pressed and ev.double_click and ev.button_index == MOUSE_BUTTON_LEFT:
 		_selected = r
-		_craft_now()
+		_row_down = true
+		_dirty = true
 
 
 func _need_line(r: RecipeData) -> String:
@@ -330,8 +347,7 @@ func _refresh_detail() -> void:
 		_icon.texture = null
 		_extra.text = ""
 		_can.text = ""
-		_make.text = Loc.t("CRAFT_DO").to_upper()
-		_make.disabled = true
+		_paint_make()
 		_fill_effects(null)
 		return
 	var d := ItemDB.get_item(r.result)
@@ -352,12 +368,12 @@ func _refresh_detail() -> void:
 	if r.station != &"":
 		lines.append("[color=%s]%s[/color]" % [UITheme.GOOD.to_html(false) if check.station_ok else UITheme.BAD.to_html(false),
 			Loc.t("REQ_STATION_%s" % String(r.station).to_upper())])
+	lines.append(Loc.t("CRAFT_TIME", {"s": r.craft_time}))
 	_extra.text = "\n".join(lines)
 	_fill_effects(d)
 	var n := _can_make(r)
 	_can.text = Loc.t("CRAFT_CAN", {"n": n}) if n > 0 else ""
-	_make.text = Loc.t("CRAFT_DO").to_upper()
-	_make.disabled = n <= 0
+	_paint_make()
 
 
 ## What the finished thing does to the body: a meal, a drink, a bandage.
@@ -437,12 +453,50 @@ func _need_row(id: StringName, need: int) -> Control:
 	return row
 
 
-func _craft_now() -> void:
+func _advance_hold(delta: float) -> void:
+	var down := _wants_hold()
+	if not down:
+		_hold_latch = false
+		if _holding:
+			_holding = false
+			_hold_t = 0.0
+		_paint_make()
+		return
+	if _hold_latch or _selected == null or _can_make(_selected) <= 0:
+		_holding = false
+		_hold_t = 0.0
+		_paint_make()
+		return
+	_holding = true
+	_hold_t += delta
+	var need := maxf(_selected.craft_time, 0.05)
+	while _holding and _hold_t >= need:
+		_hold_t -= need
+		_complete_one()
+		if _selected == null:
+			break
+		need = maxf(_selected.craft_time, 0.05)
+	_paint_make()
+
+
+func _wants_hold() -> bool:
+	if _row_down and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		_row_down = false
+	if _make != null and _make.button_pressed:
+		return true
+	if Input.is_action_pressed("ui_accept"):
+		return true
+	return _row_down
+
+
+func _complete_one() -> void:
 	var r := _selected
 	if r == null or _can_make(r) <= 0 or player == null:
+		_stop_hold()
 		return
 	var res := Crafting.craft(r, player.inventory, _stations())
 	if not res.ok:
+		_stop_hold()
 		return
 	Sfx.play(&"craft", null, -3.0)
 	Events.crafted.emit(r.id)
@@ -457,9 +511,47 @@ func _craft_now() -> void:
 		player.world.spawn_pickup(ItemStack.new(r.result, int(res.leftover)), player.global_position + Vector3(0, 0.5, 0))
 		Events.toast(Loc.t("MSG_INVENTORY_FULL"), &"warn")
 	_dirty = true
+	if int(res.leftover) > 0 or _can_make(r) <= 0:
+		_stop_hold()
+
+
+func _stop_hold() -> void:
+	_holding = false
+	_hold_t = 0.0
+	_hold_latch = true
+
+
+func _reset_hold() -> void:
+	_holding = false
+	_hold_t = 0.0
+	_hold_latch = false
+	_row_down = false
+	if _hold_bar:
+		_hold_bar.visible = false
+		_hold_bar.ratio = 0.0
+
+
+func _paint_make() -> void:
+	if _make == null:
+		return
+	var n := _can_make(_selected) if _selected != null else 0
+	_make.disabled = n <= 0 and not _holding
+	var label := Loc.t("CRAFT_DO").to_upper()
+	if _holding and _selected != null:
+		var p := clampf(_hold_t / maxf(_selected.craft_time, 0.05), 0.0, 1.0)
+		label = "%s  %d%%" % [label, roundi(p * 100.0)]
+		if _hold_bar:
+			_hold_bar.visible = true
+			_hold_bar.ratio = p
+	elif _hold_bar:
+		_hold_bar.visible = false
+		_hold_bar.ratio = 0.0
+	_make.text = label
 
 
 func _pick(r: RecipeData) -> void:
+	if _selected != r:
+		_hold_t = 0.0
 	_selected = r
 	_dirty = true
 
@@ -468,7 +560,7 @@ func _paint_group(b: Button, on: bool) -> void:
 	var g: StringName = b.get_meta("group")
 	var n := 0
 	for r: RecipeData in ItemDB.all_recipes():
-		if _cat_of(r) == g and _can_make(r) > 0:
+		if _listed(r) and _cat_of(r) == g and _can_make(r) > 0:
 			n += 1
 	b.text = Loc.t("CRAFT_CAT_%s" % String(g).to_upper()).to_upper()
 	if n > 0:
@@ -486,12 +578,12 @@ func _paint_group(b: Button, on: bool) -> void:
 	b.add_theme_color_override("font_hover_color", ink if on else UITheme.GOLD_HI)
 	b.add_theme_color_override("font_pressed_color", ink)
 	b.add_theme_color_override("font_focus_color", ink)
-	b.icon = UITheme.icon(str(g), ink, 22)
+	b.icon = UITheme.icon(str(MARKS.get(g, "dots")), ink, 22)
 
 
 func _group_has_any(g: StringName) -> bool:
 	for r: RecipeData in ItemDB.all_recipes():
-		if _cat_of(r) == g and _can_make(r) > 0:
+		if _listed(r) and _cat_of(r) == g and _can_make(r) > 0:
 			return true
 	return false
 
@@ -514,26 +606,14 @@ func _stations() -> Array:
 
 
 func _cat_of(r: RecipeData) -> StringName:
-	var d := ItemDB.get_item(r.result)
-	if r.result == &"bow" or d.has_tag(&"arrow"):
-		return &"ranged"
-	if r.result in [&"torch", &"campfire_kit", &"bonfire_kit"]:
-		return &"fire"
-	if r.result in [&"leaf_bed_kit", &"waterskin", &"waterskin_empty"]:
-		return &"shelter"
-	if d.is_wearable():
-		return &"arms"
-	if r.group == &"food":
-		return &"food"
-	if r.group == &"materials":
-		return &"materials"
-	if r.group == &"medical":
-		return &"other"
-	if d.has_tag(&"weapon") or r.group == &"weapons":
-		return &"arms"
-	if r.group == &"tools":
-		return &"tools"
-	return &"other"
+	return r.group if r.group in RecipeData.GROUPS else &"materials"
+
+
+## The evening kit is the only list until that night is won.
+func _listed(r: RecipeData) -> bool:
+	if player == null or not FirstNight.limits_lists(player):
+		return true
+	return _kit.allowed_recipe(r.id)
 
 
 func _item_tex(id: StringName) -> Texture2D:
@@ -556,6 +636,5 @@ func _first_up(t: String) -> String:
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
 		return
-	if event.is_action_pressed("ui_accept"):
-		_craft_now()
+	if event.is_action_pressed("ui_accept") or event.is_action_released("ui_accept"):
 		get_viewport().set_input_as_handled()

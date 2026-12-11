@@ -9,6 +9,8 @@ shader_type spatial;
 #include "res://world/shaders/biome.gdshaderinc"
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx, world_vertex_coords;
 
+global uniform vec3 canopy_transmit;  // DayNight: warm light through a blade when the sun is behind it
+
 uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D atlas_jungle : source_color, filter_linear_mipmap_anisotropic, repeat_disable;  // forest floor, south
 uniform sampler2D height_tex : filter_nearest;        // (GRID+1)² terrain heights, R32F
@@ -264,9 +266,9 @@ void fragment() {
 	albedo *= vec3(1.0 + 0.10 * v_hue, 1.0 + 0.02 * v_hue, 1.0 - 0.08 * v_hue);   // no two clumps the same green
 	albedo = mix(albedo, vec3(0.46, 0.40, 0.26), v_tundra * 0.72);  // dead straw, not a rusty meadow
 	ALBEDO = albedo * mix(0.45, 1.0, smoothstep(0.0, 0.45, top)) * mix(1.0, 0.58, v_cloud);  // self-shadowed base
-	ROUGHNESS = 0.78;
-	SPECULAR = 0.3;
-	BACKLIGHT = albedo * 0.55 * top;  // sun through the blades
+	ROUGHNESS = 0.82;
+	SPECULAR = 0.08;  // a blade is matte; 0.3 mirrored the sky and read as plastic
+	BACKLIGHT = mix(albedo * 0.22, canopy_transmit, 0.7) * top;  // sun through the blades, warm when the sun is low
 	AO = mix(0.5, 1.0, top);
 	AO_LIGHT_AFFECT = 0.35;
 }

@@ -11,7 +11,7 @@ static func check(recipe: RecipeData, inv: Inventory, stations: Array) -> Dictio
 		var have := inv.count_of(id)
 		if have < need:
 			missing[id] = need - have
-	var tool_ok := recipe.required_tag == &"" or inv.has_tag(recipe.required_tag)
+	var tool_ok := recipe.required_tag == &"" or _hand_has(inv, recipe.required_tag)
 	var station_ok := recipe.station == &"" or stations.has(recipe.station)
 	return {
 		"ok": missing.is_empty() and tool_ok and station_ok,
@@ -30,3 +30,8 @@ static func craft(recipe: RecipeData, inv: Inventory, stations: Array) -> Dictio
 		inv.remove_item(id, int(recipe.ingredients[id]))
 	var leftover := inv.add_item(recipe.result, recipe.result_count)
 	return {"ok": true, "leftover": leftover}
+
+
+## The required tool has to be in the hand. A tagged stone in the bag does not count.
+static func _hand_has(inv: Inventory, tag: StringName) -> bool:
+	return inv.hand != null and inv.hand.get_data() != null and inv.hand.get_data().has_tag(tag)

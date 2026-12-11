@@ -312,6 +312,11 @@ func is_lit() -> bool:
 	return lit
 
 
+## Flames, or coals that are still hot enough to cook. Crafting uses the same gate as the spit.
+func is_crafting_station() -> bool:
+	return _can_cook()
+
+
 ## Heat output now (0 cold .. 1.2 roaring): flames by state, then the coals as they cool.
 func heat() -> float:
 	if eternal:

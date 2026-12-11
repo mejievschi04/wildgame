@@ -117,6 +117,10 @@ func _hour() -> float:
 	return world.day_night.time_hours if world and world.day_night else 12.0
 
 
+func _pressure_day() -> int:
+	return world.day_night.day if world != null and world.day_night != null else 1
+
+
 func _night_key() -> int:
 	# The night of day N runs from its evening into the small hours of day N+1.
 	var day := world.day_night.day
@@ -166,8 +170,7 @@ func _plan() -> void:
 	var chance := clampf(0.35 + 0.12 * key + 0.15 * hostile, 0.0, 0.9)
 	if rng.randf() > chance:
 		return
-	var span := (24.0 - RAID_START) + RAID_END
-	_plan_hour = fposmod(RAID_START + rng.randf() * span, 24.0)
+	_plan_hour = DayPressure.raid_hour(_pressure_day(), rng.randf(), RAID_END)
 
 
 ## Decides once per day whether a war party comes by daylight, and at what hour.
@@ -185,7 +188,7 @@ func _plan_daylight() -> void:
 	var hostile := who.values().count(3.0)
 	if rng.randf() > clampf(0.12 + 0.07 * day + 0.1 * hostile, 0.0, DAY_CHANCE_MAX):
 		return
-	_day_hour = rng.randf_range(DAY_START, DAY_END)
+	_day_hour = DayPressure.day_raid_hour(_pressure_day(), rng.randf(), DAY_START, DAY_END)
 
 
 func _due_daylight(hour: float) -> bool:
@@ -247,7 +250,7 @@ func _update(dt: float) -> void:
 				c.queue_free()
 		if not enabled:
 			return
-		_launch_due(SPAWN_DIST)
+		_launch_due(DayPressure.raid_distance(_pressure_day(), false))
 		return
 	_total_t += dt
 	_phase_t += dt
@@ -341,7 +344,8 @@ func _set_phase(p: StringName) -> void:
 				n.raid_order(&"approach", _approach_target())
 		&"stalk":
 			_voice_t = rng.randf_range(0.5, 2.0)
-			_stalk_for = rng.randf_range(STALK_TIME.x, STALK_TIME.y)
+			var stalk := DayPressure.stalk_span(_pressure_day())
+			_stalk_for = rng.randf_range(stalk.x, stalk.y)
 			_shift_t = rng.randf_range(7.0, 11.0)
 			_feint_t = rng.randf_range(5.0, 9.0)
 			_assign_stalk_spots()
@@ -652,5 +656,5 @@ func _end() -> void:
 func simulate(seconds: float) -> void:
 	if not enabled or active() or world == null or world.day_night == null:
 		return
-	if _launch_due(SPAWN_DIST_ASLEEP):
+	if _launch_due(DayPressure.raid_distance(_pressure_day(), true)):
 		wake_player = true

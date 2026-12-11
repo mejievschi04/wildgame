@@ -133,16 +133,17 @@ func _compute_band(band: int, mask: Image) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = ForestWorld.SEED + 4242 + band
 	var chunks := {}  # Vector2i -> {"sp:i": Array[Transform3D]}
-	var lim := ForestWorld.PLAYABLE - 10.0
-	var rows := int(ceil(2.0 * lim / STEP))
+	var lim_x := ForestWorld.PLAYABLE_X - 10.0
+	var lim_z := ForestWorld.PLAYABLE_Z - 10.0
+	var rows := int(ceil(2.0 * lim_z / STEP))
 	var r0 := rows * band / BANDS
 	var r1 := rows * (band + 1) / BANDS
 	for r in range(r0, r1):
 		if _abort:
 			return
-		var z := -lim + r * STEP
-		var x := -lim
-		while x < lim:
+		var z := -lim_z + r * STEP
+		var x := -lim_x
+		while x < lim_x:
 			var px := x + rng.randf() * STEP
 			var pz := z + rng.randf() * STEP
 			x += STEP

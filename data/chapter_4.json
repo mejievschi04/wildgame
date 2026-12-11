@@ -1,0 +1,63 @@
+{
+	"chapter": 4,
+	"title_key": "CHAPTER_IV",
+	"quests": [
+		{
+			"id": "mq19",
+			"title_key": "MQ19_TITLE",
+			"journal": "JOURNAL_MQ19",
+			"done_journal": "JOURNAL_MQ19_DONE",
+			"objectives": [
+				{"id": "site", "kind": "site", "text_key": "MQ19_SITE"}
+			]
+		},
+		{
+			"id": "mq20",
+			"title_key": "MQ20_TITLE",
+			"journal": "JOURNAL_MQ20",
+			"done_journal": "JOURNAL_MQ20_DONE",
+			"objectives": [
+				{"id": "homes", "kind": "homes", "text_key": "MQ20_HOMES"}
+			]
+		},
+		{
+			"id": "mq21",
+			"title_key": "MQ21_TITLE",
+			"journal": "JOURNAL_MQ21",
+			"done_journal": "JOURNAL_MQ21_DONE",
+			"objectives": [
+				{"id": "craft", "kind": "craft", "text_key": "MQ21_CRAFT"},
+				{"id": "tools", "kind": "tools", "text_key": "MQ21_TOOLS"}
+			]
+		},
+		{
+			"id": "mq22",
+			"title_key": "MQ22_TITLE",
+			"journal": "JOURNAL_MQ22",
+			"done_journal": "JOURNAL_MQ22_DONE",
+			"objectives": [
+				{"id": "store", "kind": "store", "text_key": "MQ22_STORE"},
+				{"id": "keep", "kind": "keep", "text_key": "MQ22_KEEP"}
+			]
+		},
+		{
+			"id": "mq23",
+			"title_key": "MQ23_TITLE",
+			"journal": "JOURNAL_MQ23",
+			"done_journal": "JOURNAL_MQ23_DONE",
+			"objectives": [
+				{"id": "fangs", "kind": "fangs", "text_key": "MQ23_FANGS"}
+			]
+		},
+		{
+			"id": "mq24",
+			"title_key": "MQ24_TITLE",
+			"journal": "JOURNAL_MQ24",
+			"done_journal": "JOURNAL_MQ24_DONE",
+			"objectives": [
+				{"id": "members", "kind": "members", "text_key": "MQ24_MEMBERS"},
+				{"id": "grow", "kind": "grow", "text_key": "MQ24_GROW"}
+			]
+		}
+	]
+}
