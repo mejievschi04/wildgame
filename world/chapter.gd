@@ -51,6 +51,7 @@ var _saw_night := false
 var _by_fire := false
 var _hidden := false
 var _left := false
+var steps := ChapterSteps.new(self)
 
 
 static func quest_ids() -> PackedStringArray:
@@ -143,10 +144,11 @@ func _exit_tree() -> void:
 	_unlisten()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if dormant or world == null:
 		return
 	tick()
+	steps.tick(delta)
 
 
 func bind(w: ForestWorld) -> void:
@@ -175,7 +177,7 @@ func active_id() -> String:
 
 
 func hud_line() -> String:
-	if dormant or active == "":
+	if dormant or active == "" or _campaign_counts():
 		return ""
 	var quest := _quest(active)
 	if quest.is_empty():
@@ -190,6 +192,20 @@ func hud_line() -> String:
 	if step == "":
 		return title
 	return "%s. %s" % [title, step]
+
+
+## The valley has a step running against the clock: the hud belongs to it until it is settled.
+func _campaign_counts() -> bool:
+	var c: Node = world.get("campaign") if world != null else null
+	if c == null:
+		return false
+	var stage: Variant = c.get("stage")
+	if stage is int and int(stage) in [1, 2]:
+		return true
+	for post: StringName in [&"ford", &"ash", &"depot"]:
+		if str(c.get(post)) == "held":
+			return true
+	return str(c.get("price")) == "wait"
 
 
 func wants_examine(player: Node) -> bool:
@@ -213,7 +229,8 @@ func note_crafted(recipe_id: StringName) -> void:
 	if recipe == null:
 		return
 	var current := active
-	_mark_system(current, "craft", String(recipe_id))
+	steps.on_crafted(recipe)
+	_mark_kind(current, "craft:%s" % recipe_id)
 	if _bare_tool(recipe):
 		_mark_kind(current, "gather")
 		_mark_kind(current, "tool")
@@ -227,6 +244,7 @@ func note_crafted(recipe_id: StringName) -> void:
 
 
 func note_item(item_id: StringName) -> void:
+	steps.on_item(item_id)
 	var item := ItemDB.get_item(item_id)
 	var current := active
 	if item != null and item.category == &"food":
@@ -331,7 +349,7 @@ func save_state() -> Dictionary:
 		"dormant": dormant, "active": active, "flags": flags.duplicate(), "closed": closed.duplicate(),
 		"wake": at, "tracks": pts, "tracks_laid": tracks_laid, "night_way": night_way,
 		"prev_hours": _prev_hours, "saw_night": _saw_night,
-		"by_fire": _by_fire, "hidden": _hidden, "left": _left,
+		"by_fire": _by_fire, "hidden": _hidden, "left": _left, "deeds": steps.deeds.duplicate(true),
 	}
 
 
@@ -351,6 +369,7 @@ func load_state(d: Dictionary) -> void:
 	_hidden = bool(d.get("hidden", false))
 	_left = bool(d.get("left", false))
 	tracks_laid = bool(d.get("tracks_laid", false))
+	steps.deeds = (d.get("deeds", {}) as Dictionary).duplicate(true)
 	track_points.clear()
 	for row: Variant in d.get("tracks", []):
 		var p: Array = row
@@ -373,6 +392,8 @@ func _listen() -> void:
 		Events.crafted.connect(note_crafted)
 	if not Events.item_gained.is_connected(_on_item):
 		Events.item_gained.connect(_on_item)
+	if not Events.player_died.is_connected(steps.on_player_died):
+		Events.player_died.connect(steps.on_player_died)
 
 
 func _unlisten() -> void:
@@ -385,6 +406,8 @@ func _unlisten() -> void:
 		Events.crafted.disconnect(note_crafted)
 	if Events.item_gained.is_connected(_on_item):
 		Events.item_gained.disconnect(_on_item)
+	if Events.player_died.is_connected(steps.on_player_died):
+		Events.player_died.disconnect(steps.on_player_died)
 
 
 func _on_item(item_id: StringName, _count: int) -> void:

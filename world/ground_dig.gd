@@ -1,10 +1,10 @@
 class_name GroundDig
 extends Node
-## A scoop of soil, not a block. Each click of the digging stick lifts one spadeful
+## A scoop of soil, not a block. Each click of the shovel lifts one spadeful
 ## (a quarter of a metre) and leaves a hole with a ragged lip. Soil in the hand
 ## goes back as loose ground: into the hole first, otherwise a low pile.
-## Dig deep enough in the right place and the stick turns up buried ore.
-## Rocks are not mined.
+## Dig deep enough in the right place and the shovel turns up buried ore.
+## The digging stick only sows, lifts roots and takes clay. Stone is broken with a pick (ResourceNode, Vegetation).
 
 const SOIL := &"soil"
 const BITE := 0.25
@@ -54,7 +54,7 @@ static func action_for(item: ItemData) -> StringName:
 		return &""
 	if item.id == SOIL or item.has_tag(&"ground_block"):
 		return &"place"
-	if item.has_tag(&"tool_hoe"):
+	if item.has_tag(&"tool_dig"):
 		return &"dig"
 	return &""
 
@@ -97,6 +97,8 @@ static func try_use(p) -> bool:
 	var item: ItemData = p.inventory.hand.get_data() if p.inventory.hand else null
 	var act := action_for(item)
 	if act == &"":
+		if item != null and item.has_tag(&"tool_hoe") and p.look_target == null and _bare_ground_ahead(p):
+			Events.toast(Loc.t("NEED_TOOL_DIG"), &"warn")
 		return false
 	var hit := _terrain_hit(p)
 	if hit.is_empty():
@@ -148,6 +150,8 @@ static func apply_saved(w: ForestWorld, data: Dictionary) -> void:
 static func _terrain_hit(p) -> Dictionary:
 	if p.camera == null or p.get_world_3d() == null:
 		return {}
+	if p.inventory.hand != null and action_for(p.inventory.hand.get_data()) == &"dig" and _meant_for_another(p):
+		return {}
 	var from: Vector3 = p.camera.global_position
 	var to: Vector3 = from - p.camera.global_transform.basis.z * REACH
 	var q := PhysicsRayQueryParameters3D.create(from, to, 1, [p.get_rid()])
@@ -158,6 +162,22 @@ static func _terrain_hit(p) -> Dictionary:
 	if not col is Node or not (col as Node).is_in_group("terrain"):
 		return {}
 	return hit
+
+
+## The swing has something else in its way: a bank of clay, an animal, a man.
+static func _meant_for_another(p) -> bool:
+	var clay := p.look_target as ResourceNode
+	if clay != null and clay.kind == &"clay":
+		return true
+	var ahead: Object = p.ray.get_collider() if p.ray != null and p.ray.is_colliding() else null
+	return ahead is Animal or ahead is HumanNPC
+
+
+static func _bare_ground_ahead(p) -> bool:
+	if p.ray == null or not p.ray.is_colliding():
+		return false
+	var ahead := p.ray.get_collider() as Node
+	return ahead != null and ahead.is_in_group("terrain")
 
 
 static func _teach(key: String, text: String) -> void:
@@ -241,7 +261,7 @@ func dig_at(x: float, z: float, tell := true) -> bool:
 		_grant(site)
 	if player:
 		player.give_item(SOIL, 1)
-		_wear_hoe()
+		_wear_tool()
 		SkillBook.note(player, &"gather")
 	Sfx.play(&"rustle", Vector3(x, _height(x, z, false), z), -6.0)
 	return true
@@ -621,11 +641,11 @@ func _spend_soil() -> void:
 	inv.remove_item(SOIL, 1)
 
 
-func _wear_hoe() -> void:
+func _wear_tool() -> void:
 	if player == null or player.inventory.hand == null:
 		return
 	var data: ItemData = player.inventory.hand.get_data()
-	if data == null or not data.has_tag(&"tool_hoe"):
+	if data == null or not data.has_tag(&"tool_dig"):
 		return
 	if player.inventory.wear_hand(1):
 		Events.toast(Loc.t("MSG_TOOL_BROKE", {"item": data.display_name()}), &"danger")

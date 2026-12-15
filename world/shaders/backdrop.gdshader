@@ -28,6 +28,7 @@ uniform float mist = 0.3;
 varying vec3 wpos;
 varying vec4 v_mask;
 varying float v_shadow;
+varying float ridge_light;
 varying float v_snow;
 varying vec3 v_sun_view;
 
@@ -38,6 +39,19 @@ vec2 to_uv(vec2 p) {
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_mask = COLOR;
+	// Trace the skyline in the height field once per vertex, not per fragment.
+	ridge_light = 1.0;
+	if (sun_dir.y > 0.0 && sun_dir.y < 0.95) {
+		float reach = 60.0;
+		for (int i = 0; i < 9; i++) {
+			vec3 probe = wpos + sun_dir * reach;
+			vec2 uv = to_uv(probe.xz);
+			if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
+			float rise = textureLod(height_tex, uv, 0.0).r - probe.y;
+			ridge_light = min(ridge_light, 1.0 - smoothstep(10.0, 45.0 + reach * 0.04, rise));
+			reach *= 1.7;
+		}
+	}
 }
 
 vec3 triplanar(vec3 p, vec3 n, float layer, float scale) {
@@ -102,11 +116,12 @@ void fragment() {
 	float hold = 1.0 - smoothstep(0.32 + 0.22 * smoothstep(snowline, snowline + 900.0, h), 0.62, slope + (n3 - 0.5) * 0.16);
 	float couloir = smoothstep(0.35, 0.8, flow) * smoothstep(snowline - 250.0, snowline + 100.0, h) * (1.0 - smoothstep(0.6, 0.85, slope));
 	float snow = clamp(max(above * hold, couloir * 0.9), 0.0, 1.0);
-	vec3 snow_col = vec3(0.92, 0.94, 0.98) * mix(0.82, 1.0, ao) * (0.94 + 0.08 * n3);
+	// 0.8, not 0.92+: a brighter snow clipped to a flat white cone in the sun and lost its ridges
+	vec3 snow_col = vec3(0.80, 0.83, 0.88) * mix(0.78, 1.0, ao) * (0.92 + 0.1 * n3);
 	col = mix(col, snow_col, snow);
 
 	// Gullies stay dark from the baked occlusion. The old loop sampled the height field up to 26 times per pixel.
-	v_shadow = mix(0.62, 1.0, ao);
+	v_shadow = mix(0.62, 1.0, ao) * mix(0.32, 1.0, ridge_light);
 	v_snow = snow;
 	v_sun_view = normalize((VIEW_MATRIX * vec4(sun_dir, 0.0)).xyz);
 
@@ -117,7 +132,7 @@ void fragment() {
 	vec2 tx = (sign(safe) * map_half - cam) / safe;
 	float inside = clamp(min(tx.x, tx.y), 0.0, dist);
 	float haze = 1.0 - exp(-inside * haze_density - (dist - inside) * haze_far_density);
-	haze *= mix(1.0, 0.5, smoothstep(400.0, 2800.0, h));
+	haze *= mix(1.0, 0.38, smoothstep(400.0, 2800.0, h));
 	float valley = (1.0 - smoothstep(350.0, 900.0, h + (n2 - 0.5) * 200.0)) * smoothstep(2500.0, 6000.0, dist);
 	haze = clamp(haze + valley * mist, 0.0, 1.0);
 

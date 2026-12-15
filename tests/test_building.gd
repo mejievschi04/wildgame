@@ -125,7 +125,7 @@ func test_sockets_and_occupancy() -> void:
 	check(res.xform.origin.distance_to(f.global_position + Vector3(2, 0, 0)) < 0.01, "foundation snaps to neighbour grid")
 	res = bc.evaluate(f.global_position, Vector3.UP, null, 0.0)
 	check(not res.valid, "cannot stack a foundation on another")
-	var room := _foundation(s, Vector3(36, 0, -30))
+	var room := _foundation(s, Vector3(22, 0, 18))  # (on dry ground: the river runs to the north-east)
 	_place(s, &"wall", "edge", room.global_position, 0)
 	var deck := room.global_position + Vector3(0, BuildingPiece.FOUNDATION_H, 0)
 	bc.piece_id = &"leaf_bed"

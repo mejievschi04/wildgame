@@ -180,6 +180,9 @@ func _stream_near(pos: Vector2, immediate := true, lead := Vector2.ZERO) -> void
 
 func _remove_chunk(key: Vector2i) -> void:
 	var root: Node3D = _active[key]
+	var rocks := root.get_node_or_null("Outcrops") as OutcropRocks
+	if rocks != null:
+		world.shelve_streamed(rocks)
 	world.unload_region_resources(root)
 	for child in root.get_children():
 		if child is TreeNode:
@@ -285,6 +288,147 @@ func _chunk(key: Vector2i, origin: Vector2, ferns: Array[Mesh], mask: Image, roo
 	_build_steps.append(_place_deadwood.bind(key, origin, region, root, occupied))
 	_build_steps.append(_place_forest_floor.bind(key, origin, root, occupied))
 	_build_steps.append(_place_minerals.bind(key, origin, region, root, occupied))
+	for strip in 4:
+		_build_steps.append(_reed_beds.bind(key, origin, root, strip))
+	var understory: Array[Vector2] = []
+	for row in 6:
+		_build_steps.append(_woodland_row.bind(key, origin, root, occupied, row, understory))
+	_build_steps.append(_woodland_ferns.bind(key, origin, root, understory))
+
+
+static var _reed_mesh: Mesh
+
+
+# Bent, tapered leaves and russet seed heads. One shared tuft for every shoreline.
+static func _rushes() -> Mesh:
+	if _reed_mesh:
+		return _reed_mesh
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 775
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true  # read as linear, the russet heads came out salmon pink
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.roughness = 0.86
+	st.set_material(mat)
+	for i in 44:
+		var dir := Vector3.RIGHT.rotated(Vector3.UP, rng.randf() * TAU)
+		var foot := dir * rng.randf_range(0.02, 0.48)
+		var side := dir.cross(Vector3.UP)
+		var stalk := i % 16 == 0
+		var h := rng.randf_range(1.1, 1.65) if stalk else rng.randf_range(0.42, 1.24)
+		var bend := dir * (0.13 if stalk else rng.randf_range(0.2, 0.66))
+		var color := Color("4c5c2a").lerp(Color("94803c"), rng.randf())
+		var last := foot
+		var width := 0.006 if stalk else 0.016
+		for j in range(1, 5):
+			var t := j * 0.25
+			var tip := foot + Vector3.UP * h * t + bend * t * t
+			var head := stalk and j == 4
+			var w := 0.014 if head else width
+			var end := w if stalk else 0.016 * (1.0 - t * t)
+			for k in [0, 1, 2, 2, 1, 3]:
+				var upper: bool = k >= 2
+				var shade := 0.35 + 0.65 * (t if upper else t - 0.25)
+				st.set_color(Color("55351f") if head else color.darkened(1.0 - shade))
+				st.set_normal((dir + Vector3.UP * 0.65).normalized())
+				st.add_vertex((tip if upper else last) + side * (end if upper else w) * (1.0 if k % 2 else -1.0))
+			width = end
+			last = tip
+	_reed_mesh = st.commit()
+	return _reed_mesh
+
+
+func _reed_beds(key: Vector2i, origin: Vector2, root: Node3D, strip: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector3i(key.x, key.y, 2844 + strip))
+	var reeds := []
+	for i in 28:
+		var p := origin + Vector2(rng.randf(), (strip + rng.randf()) * 0.25) * CHUNK
+		var h := world.height_at(p.x, p.y)
+		if h < -0.35 or h > 0.36 or ForestWorld.cold_at(p.x, p.y) > 0.45:
+			continue
+		var normal := world.normal_at(p.x, p.y)
+		var along := Vector2(-normal.z, normal.x).normalized()
+		for j in range(-4, 5):
+			var q := p + along * (j * 0.52) + Vector2(rng.randf(), rng.randf()) * 0.6
+			var at := world.ground_point(q.x, q.y)
+			if at.y < -0.48 or at.y > 0.48 or world.blocks_flora(q.x, q.y):
+				continue
+			var size := rng.randf_range(0.42, 0.97)
+			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * size)
+			reeds.append(Transform3D(basis, at - Vector3.UP * 0.08))
+	if not reeds.is_empty():
+		_multimesh(_rushes(), reeds, Vector3(origin.x, 0, origin.y), FERN_RANGE, root)
+
+
+func _woodland_row(key: Vector2i, origin: Vector2, root: Node3D, occupied: Array[Vector2], row: int, understory: Array[Vector2]) -> void:
+	if not is_instance_valid(root) or not root.is_inside_tree():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector3i(key.x, key.y, ForestWorld.SEED + 8580 + row))
+	for col in 6:
+		var p := origin + Vector2(col + rng.randf_range(0.12, 0.88), row + rng.randf_range(0.12, 0.88)) * 8.0
+		var h := world.height_at(p.x, p.y)
+		var chance := FarForest.woodland_cover(p.x, p.y, h)
+		var roll := rng.randf()
+		var size := rng.randf_range(0.68, 1.42)
+		var yaw := rng.randf() * TAU
+		if roll >= chance or h > ForestWorld.treeline(p.x, p.y) or not ForestWorld.in_playable(p.x, p.y):
+			continue
+		if world.normal_at(p.x, p.y).y < 0.8 or world.in_settlement(p.x, p.y) or world.in_cave_cut(p.x, p.y, 6.0):
+			continue
+		if not world.is_scatter_site_free(p.x, p.y, 2.0) or _within_clearance(p.x, p.y, occupied):
+			continue
+		var id := "region_%d_%d_wood_%d" % [key.x, key.y, row * 6 + col]
+		# Mixed waterside groves. Willow-sized trees at the gravel bars,
+		# occasional emergent conifers and younger stands between them.
+		var stand := 0.5 + 0.25 * sin(p.x * 0.097 + p.y * 0.13) + 0.25 * cos(p.y * 0.086)
+		var sp := &"alder" if h < 1.8 or roll < 0.12 + 0.43 * stand else &"spruce"
+		size *= lerpf(0.65, 1.14, stand)
+		if h < 9.0:
+			size *= lerpf(0.48, 1.0, smoothstep(1.0, 8.0, h))
+		if roll < 0.055 and h > 3.5:
+			size *= 1.42
+		var climate := climate_tree(id, p.x, p.y, sp)
+		if climate.is_empty():
+			continue
+		sp = climate[0]
+		if world.spawn_region_resource(root, id, tree_kind(sp), p, size * float(climate[1]), yaw, sp):
+			trees_loaded += 1
+		occupied.append(p)
+		if sp in [&"alder", &"spruce"] and h < 80.0 and ForestWorld.cold_at(p.x, p.y) < 0.35:
+			understory.append(p)
+
+
+# Shade plants around the new stands. Reuse two meshes per chunk to keep draw calls low.
+func _woodland_ferns(key: Vector2i, origin: Vector2, root: Node3D, trees: Array[Vector2]) -> void:
+	if trees.is_empty() or not is_instance_valid(root):
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector3i(key.x, key.y, 4775))
+	var ferns := []
+	var shrubs := []
+	for tree in trees:
+		var arc := rng.randf() * TAU
+		for i in 6:
+			var dir := Vector2.RIGHT.rotated(arc + rng.randf_range(-1.4, 1.4))
+			var at := tree + dir * rng.randf_range(0.8, 3.5)
+			var ground := world.ground_point(at.x, at.y)
+			if ground.y < 0.38 or world.blocks_flora(at.x, at.y):
+				continue
+			var shrub := i == 0 or i == 4
+			var sc := rng.randf_range(0.85, 1.55) if shrub else rng.randf_range(1.05, 1.85)
+			var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * sc), ground - Vector3.UP * 0.05)
+			if shrub:
+				shrubs.append(xf)
+			else:
+				ferns.append(xf)
+	var center := Vector3(origin.x + CHUNK * 0.5, 0.0, origin.y + CHUNK * 0.5)
+	_multimesh(_fern_meshes[rng.randi() % _fern_meshes.size()], ferns, center, FERN_RANGE, root)
+	_multimesh(_ground_prop_meshes[rng.randi() % _ground_prop_meshes.size()], shrubs, center, FERN_RANGE, root)
 
 
 func _place_tree_batch(key: Vector2i, origin: Vector2, root: Node3D, occupied: Array[Vector2],
@@ -390,7 +534,8 @@ func _place_ground_cover(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 ## Rock on the slopes (as the Carpathian hills of Far Cry Primal, where no hillside is bare earth): mossy outcrops
 ## breaking out of slopes of ~18–45°, each a big rock bedded deep into the hill and leaning with it, a few smaller
 ## rocks beside it and scree spilled downhill; the steeper the slope, the bigger and more frequent the slabs.
-## Decorative: a MultiMesh per rock mesh and one static body of shared convex shapes per chunk (scree has none). Own
+## A MultiMesh per rock mesh and one static body of shared convex shapes per chunk (scree has none): a pick breaks the
+## solid ones one at a time (OutcropRocks). Own
 ## RNG, so the chunk's resources keep their places and saved states.
 const OUTCROP_TRIES := 40
 const OUTCROP_RANGE := 260.0
@@ -438,7 +583,7 @@ func _place_outcrops(key: Vector2i, origin: Vector2, root: Node3D, occupied: Arr
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(hash(Vector3i(key.x, key.y, ForestWorld.SEED + 6151)))
 	var xfs: Dictionary = {}  # Mesh -> Array of Transform3D
-	var body := StaticBody3D.new()
+	var body := OutcropRocks.new()
 	body.name = "Outcrops"
 	body.collision_layer = 1
 	body.collision_mask = 0
@@ -450,6 +595,8 @@ func _place_outcrops(key: Vector2i, origin: Vector2, root: Node3D, occupied: Arr
 		var xf := Transform3D(b.scaled(Vector3.ONE * sc), world.ground_point(x, z) - up * h * sink)
 		if not xfs.has(mesh):
 			xfs[mesh] = []
+		if not solid and world.blocks_flora(x, z):
+			xf.basis = Basis.from_scale(Vector3.ZERO)
 		xfs[mesh].append(xf)
 		if solid:
 			if not _convex.has(mesh):
@@ -458,6 +605,7 @@ func _place_outcrops(key: Vector2i, origin: Vector2, root: Node3D, occupied: Arr
 			cs.shape = _convex[mesh]
 			cs.transform = Transform3D(b.scaled(Vector3.ONE * sc), xf.origin - body.position)
 			body.add_child(cs)
+			body.add_rock(mesh, (xfs[mesh] as Array).size() - 1, xf)
 	# a few rock shapes per chunk (each mesh is its own MultiMesh draw): neighbouring chunks pick other ones
 	var pick := func(all: Array, n: int) -> Array:
 		var list := all.duplicate()
@@ -482,7 +630,7 @@ func _place_outcrops(key: Vector2i, origin: Vector2, root: Node3D, occupied: Arr
 		if world.height_at(x, z) < 1.5 or world.water_distance(x, z) < 6.0 or world.creek_distance(x, z) < 5.0 \
 				or world.in_cave_cut(x, z, 6.0) or Vector2(x, z).distance_to(ForestWorld.SPAWN) < 30.0:
 			continue
-		if not world.is_scatter_site_free(x, z, 2.5) or _within_clearance(x, z, occupied):
+		if not world.is_scatter_site_free(x, z, 2.5, false) or _within_clearance(x, z, occupied):
 			continue
 		occupied.append(Vector2(x, z))
 		var down := Vector3(n.x, 0.0, n.z).normalized()
@@ -512,6 +660,42 @@ func _place_outcrops(key: Vector2i, origin: Vector2, root: Node3D, occupied: Arr
 			else:
 				put.call(smalls[rng.randi() % smalls.size()], px, pz, world.normal_at(px, pz),
 					rng.randf_range(2.5, 6.0), 0.3, 0.9, false)
+	# Broken shelves along the water and isolated weathered crags on gentle slopes.
+	# Separate seed keeps the original outcrops and resource ids fixed.
+	rng.seed = hash(Vector3i(key.x, key.y, ForestWorld.SEED + 8021))
+	var crags := 0
+	var shelves := 0
+	for attempt in 54:
+		var p := origin + Vector2(rng.randf(), rng.randf()) * CHUNK
+		var h := world.height_at(p.x, p.y)
+		var shore := h > -0.75 and h < 0.85
+		if shore:
+			if shelves >= 5:
+				continue
+		elif crags >= 1 or h < 1.0 or h > 180.0 or attempt > 7:
+			continue
+		var local := p - ForestWorld.SPAWN
+		if local.length() < 13.0 or (local.x > 0.0 and local.x < 50.0 and absf(local.y) < 5.0):
+			continue
+		if not ForestWorld.in_playable(p.x, p.y, 6.0) or world.in_cave_cut(p.x, p.y, 8.0) or world.in_settlement(p.x, p.y):
+			continue
+		var n := world.normal_at(p.x, p.y)
+		if n.y < 0.72 or not world.is_scatter_site_free(p.x, p.y, 3.5, false) or _within_clearance(p.x, p.y, occupied):
+			continue
+		if shore:
+			shelves += 1
+		else:
+			crags += 1
+		var axis := Vector2(-n.z, n.x).normalized()
+		var span := rng.randf_range(1.5, 3.5) if shore else rng.randf_range(3.0, 6.0)
+		for j in range(-2, 3):
+			var q := p + axis * (span * 0.43 * j) + Vector2(rng.randf(), rng.randf()) * 0.7
+			if not world.is_scatter_site_free(q.x, q.y, 1.5, false) or _within_clearance(q.x, q.y, occupied):
+				continue
+			var m: Mesh = bigs[rng.randi() % bigs.size()]
+			var sc := span * (1.0 - 0.34 * absf(j)) / maxf(m.get_aabb().size.x, 0.1)
+			put.call(m, q.x, q.y, n, sc, rng.randf_range(0.22, 0.45), 0.65, true)
+		occupied.append(p)
 	var center := Vector3(origin.x + CHUNK * 0.5, 0, origin.y + CHUNK * 0.5)
 	for mesh: Mesh in xfs.keys():
 		var list: Array = xfs[mesh]
@@ -522,6 +706,7 @@ func _place_outcrops(key: Vector2i, origin: Vector2, root: Node3D, occupied: Arr
 		for j in list.size():
 			var t: Transform3D = list[j]
 			mm.set_instance_transform(j, Transform3D(t.basis, t.origin - center))
+		body.drawn[mesh] = mm
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		mmi.position = center
@@ -535,8 +720,124 @@ func _place_outcrops(key: Vector2i, origin: Vector2, root: Node3D, occupied: Arr
 		root.add_child(mmi)
 	if body.get_child_count() > 0:
 		root.add_child(body)
+		body.settle(world, "region_%d_%d_outcrops" % [key.x, key.y])
 	else:
 		body.free()
+
+
+## The solid rocks of one chunk's outcrops. Each child shape is one rock; the arrays run in the same order and say
+## which MultiMesh instance draws it and how many blows it still takes. Only struck rocks are saved, by their place.
+class OutcropRocks extends StaticBody3D:
+	const MOST_BLOWS := 12
+	const BROKEN := 0
+
+	var save_id := ""
+	var drawn: Dictionary = {}  # Mesh -> MultiMesh
+	var _world: ForestWorld
+	var _meshes: Array[Mesh] = []
+	var _instances := PackedInt32Array()
+	var _left := PackedByteArray()
+	var _struck: Dictionary = {}  # rock index -> true
+
+	func add_rock(mesh: Mesh, instance: int, xf: Transform3D) -> void:
+		_meshes.append(mesh)
+		_instances.append(instance)
+		_left.append(RockBreak.blows(mesh.get_aabb().size * xf.basis.get_scale(), MOST_BLOWS))
+
+	func settle(w: ForestWorld, id: String) -> void:
+		_world = w
+		save_id = id
+		add_to_group("interactable")
+		add_to_group("persistent")
+		w.register_streamed(self)
+
+	func rock_count() -> int:
+		return _meshes.size()
+
+	func blows_left(rock: int) -> int:
+		return _left[rock]
+
+	## The rock the player's ray is on, or -1.
+	func aimed(player: Node) -> int:
+		var ray := player.get("ray") as RayCast3D
+		if ray == null or not ray.is_colliding() or ray.get_collider() != self:
+			return -1
+		return _rock_of(ray.get_collider_shape())
+
+	func _rock_of(shape: int) -> int:
+		var part := shape_owner_get_owner(shape_find_owner(shape)) as Node
+		return part.get_index() if part != null else -1
+
+	func get_display_name() -> String:
+		return Loc.t("NODE_ROCK")
+
+	func get_interactions(player: Node) -> Array:
+		var rock := aimed(player)
+		if rock < 0 or _left[rock] == BROKEN:
+			return []
+		var hand: ItemStack = player.inventory.hand
+		var ok := hand != null and hand.get_data().has_tag(RockBreak.TOOL)
+		return [{"action": &"primary_action", "text": Loc.t("ACT_HIT_ROCK") if ok else Loc.t("NEED_TOOL_PICK"),
+			"hold": 0.0, "enabled": ok, "swing": true}]
+
+	func perform_interaction(_player: Node, _action: StringName) -> void:
+		pass
+
+	func on_hit(player: Node, item: ItemData) -> bool:
+		var shape: Variant = player.get("blow_shape")
+		return hit_rock(_rock_of(int(shape)) if shape is int and int(shape) >= 0 else aimed(player), player, item)
+
+	func hit_rock(rock: int, player: Node, item: ItemData) -> bool:
+		if rock < 0 or rock >= _left.size() or _left[rock] == BROKEN:
+			return false
+		if item == null or not item.has_tag(RockBreak.TOOL):
+			Events.toast(Loc.t("NEED_TOOL_PICK"), &"warn")
+			return false
+		var blows := mini(RockBreak.force(item), _left[rock])
+		_left[rock] -= blows
+		_struck[rock] = true
+		RockBreak.pay(player, blows, _left[rock] == BROKEN)
+		var shape := get_child(rock) as CollisionShape3D
+		var box := _meshes[rock].get_aabb()
+		var middle := shape.global_transform * box.get_center()
+		if _left[rock] == BROKEN:
+			_remove_rock(rock)
+			RockBreak.shatter(self, middle, box.size * shape.global_basis.get_scale())
+		else:
+			RockBreak.strike(self, RockBreak.contact(player, self, middle), player)
+		return true
+
+	func _remove_rock(rock: int) -> void:
+		(drawn[_meshes[rock]] as MultiMesh).set_instance_transform(_instances[rock], Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
+		(get_child(rock) as CollisionShape3D).set_deferred("disabled", true)
+
+	func _place_key(rock: int) -> String:
+		var at := (get_child(rock) as CollisionShape3D).position
+		return "%d_%d" % [roundi(at.x * 10.0), roundi(at.z * 10.0)]
+
+	func get_save_id() -> String:
+		return save_id
+
+	func is_modified() -> bool:
+		return not _struck.is_empty()
+
+	func save_state() -> Dictionary:
+		var rocks := {}
+		for rock: int in _struck:
+			rocks[_place_key(rock)] = _left[rock]
+		return {"rocks": rocks}
+
+	func load_state(d: Dictionary) -> void:
+		var rocks: Dictionary = d.get("rocks", {})
+		if rocks.is_empty():
+			return
+		for rock in _left.size():
+			var key := _place_key(rock)
+			if rocks.has(key):
+				_left[rock] = clampi(int(rocks[key]), BROKEN, _left[rock])
+				_struck[rock] = true
+				if _left[rock] == BROKEN:
+					_remove_rock(rock)
 
 
 ## The forest's middle layer (Far Cry Primal never shows a wood as trunks standing on bare ground): leafy bushes,

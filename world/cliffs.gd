@@ -13,13 +13,13 @@ extends Node3D
 ## simplified convex hulls per rock, rebuilt as the player moves.
 
 const CELL := 256.0
-const STEP := 30.0             # sampling grid (jittered)
-const MIN_SLOPE := 0.42        # 1 - normal.y: ~55°. The flanks below that are the walkable slope and the paths.
-const FULL_SLOPE := 0.6        # ~66°: every sample gets a wall
+const STEP := 23.0             # sampling grid (jittered)
+const MIN_SLOPE := 0.285       # ~46 degrees. Leave gentle slopes and passes clear.
+const FULL_SLOPE := 0.50
 const MIN_HEIGHT := 28.0       # above the valley floors
 ## Near only: at a distance the eroded relief and the terrain's rock carry the range, and a scan seen from a
 ## kilometre reads as a dark patch stuck on the slope
-const VIS_RANGE := 900.0
+const VIS_RANGE := 1250.0
 const COLLIDE_RANGE := 180.0
 const KEEP_CLEAR := 90.0       # from the named places (passes, cave mouths) beyond the settlements' own radius
 
@@ -109,10 +109,11 @@ func _compute() -> void:
 			var size: Vector3 = sizes[e[0]]
 			var steep := smoothstep(MIN_SLOPE, FULL_SLOPE + 0.1, slope)
 			var sc := lerpf(float(e[1]), float(e[2]), clampf(steep * 0.7 + rng.randf() * 0.5, 0.0, 1.0))
+			# Keep walls low on the shoulders so their open backs remain buried.
+			sc *= lerpf(0.7, 1.0, smoothstep(0.29, 0.44, slope))
 			var radius := maxf(size.x, size.z) * sc * 0.42
 			if _crowded(taken, x, z, radius):
 				continue
-			_take(taken, x, z, radius)
 			# facing downhill (+Z of the model), turned a little either way; leaning back into the hill
 			var down := Vector3(nrm.x, 0.0, nrm.z).normalized()
 			var yaw := atan2(down.x, down.z) + rng.randf_range(-0.35, 0.35)
@@ -123,6 +124,12 @@ func _compute() -> void:
 			# bedded: the base below the ground in front of it, the back (open in a scan) inside the hill
 			var front := Vector2(x, z) + Vector2(face.x, face.z) * size.z * sc * 0.5
 			var base := minf(h, world.height_at(front.x, front.y)) - size.y * sc * rng.randf_range(0.12, 0.25)
+			var rear := Vector2(x, z) - Vector2(face.x, face.z) * size.z * sc * 0.45
+			if slope < 0.42:
+				base = minf(base, world.height_at(rear.x, rear.y) - size.y * sc * 0.92)
+				if base + size.y * sc < h + 0.8:
+					continue
+			_take(taken, x, z, radius)
 			var xf := Transform3D(b, Vector3(x, base, z))
 			_placed.append([e[0], xf, Vector2i(floori(x / CELL), floori(z / CELL))])
 
@@ -219,7 +226,7 @@ func _build_cell(key: Vector2i) -> void:
 
 
 ## The scan's material lifted toward the terrain's rock layer (the scans are darker and browner than the lifted,
-## greyed rock the terrain shader paints round them): lighter, less saturated, the cooler the higher the range.
+## greyed rock the terrain shader paints round them): lighter, and a little cooler than the scan's brown.
 func _toned(path: String) -> Material:
 	if _mats.has(path):
 		return _mats[path]
@@ -228,7 +235,7 @@ func _toned(path: String) -> Material:
 	if src is StandardMaterial3D:
 		var d := (src as StandardMaterial3D).duplicate() as StandardMaterial3D
 		var warm := path.contains("RockFace") or path.contains("Namaqua01")
-		d.albedo_color = Color(1.32, 1.27, 1.2) if warm else Color(1.38, 1.36, 1.34)
+		d.albedo_color = Color(1.32, 1.27, 1.2) if warm else Color(1.18, 1.24, 1.3)
 		m = d
 	_mats[path] = m
 	return m

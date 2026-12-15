@@ -271,12 +271,12 @@ func _row(r: RecipeData) -> Button:
 	b.custom_minimum_size.y = 76
 	b.focus_mode = Control.FOCUS_NONE
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var box := UITheme.stroke_box(UITheme.GOLD_HI if on else Color(0, 0, 0, 0.0), 12.0, 8.0)
+	var box := UITheme.flat(Color("#273739"), UITheme.GOLD_HI, 1, 2, 12.0)
+	box.border_width_left = 4
 	var idle := UITheme.cell_box(Color(1, 1, 1, 0.72 if n > 0 else 0.4), 8.0)
 	b.add_theme_stylebox_override("normal", box if on else idle)
-	b.add_theme_stylebox_override("hover", UITheme.stroke_box(UITheme.GOLD if on else Color(UITheme.BONE, 0.35), 12.0, 8.0))
-	b.add_theme_stylebox_override("pressed", UITheme.stroke_box(UITheme.GOLD, 12.0, 8.0))
-	b.add_theme_stylebox_override("hover_pressed", UITheme.stroke_box(UITheme.GOLD, 12.0, 8.0))
+	for state in ["hover", "pressed", "hover_pressed"]:
+		b.add_theme_stylebox_override(state, box if on else UITheme.cell_box(Color(1.2, 1.15, 1.0)))
 	b.add_theme_stylebox_override("focus", UITheme.rim_box(Color(UITheme.GOLD_HI, 0.6)))
 	var h := HBoxContainer.new()
 	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -303,7 +303,7 @@ func _row(r: RecipeData) -> Button:
 	var name := d.display_name()
 	if r.result_count > 1:
 		name += "  ×%d" % r.result_count
-	var nl := UITheme.caption(name, 18, UITheme.BONE_HI if n > 0 else Color(UITheme.BONE, 0.55), 600)
+	var nl := UITheme.caption(name, 19, UITheme.BONE_HI if n > 0 or on else Color(UITheme.BONE, 0.73), 600)
 	nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(nl)
 	var sub := UITheme.caption(_need_line(r), 14, UITheme.GOOD if n > 0 else UITheme.BAD, 400)

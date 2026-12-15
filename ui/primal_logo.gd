@@ -10,7 +10,7 @@ const GRIT_SHADER := """
 shader_type canvas_item;
 uniform sampler2D grain : repeat_enable, filter_linear;
 void fragment() {
-	vec4 c = COLOR * texture(TEXTURE, UV);
+	vec4 c = COLOR;
 	float g = texture(grain, SCREEN_UV * vec2(5.0, 2.8)).r;
 	float fine = texture(grain, SCREEN_UV * vec2(23.0, 13.0)).r;
 	c.rgb *= mix(0.74, 1.08, g) * mix(0.9, 1.05, fine);
@@ -29,6 +29,7 @@ func _ready() -> void:
 	add_child(frieze)
 	var title := Label.new()
 	title.text = "WILDBOUND"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_override("font", UITheme.display_font(700, int(7 * k)))
 	title.add_theme_font_size_override("font_size", int(84 * k))
 	title.add_theme_color_override("font_color", Color("#EFE3CB"))
@@ -48,6 +49,7 @@ func _ready() -> void:
 	var sub := HBoxContainer.new()
 	sub.add_theme_constant_override("separation", int(12 * k))
 	sub.mouse_filter = MOUSE_FILTER_IGNORE
+	sub.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(sub)
 	sub.add_child(_rule(k))
 	var s := UITheme.caption(Loc.t("GAME_SUBTITLE").to_upper(), int(17 * k), UITheme.GOLD, 500, int(5 * k))
@@ -77,13 +79,21 @@ class _Frieze:
 		mouse_filter = MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
-		var paint := Color("#C98A4B", 0.92)
+		var paint := UITheme.BONE_HI
 		var h := size.y
 		var mam := UITheme.tex("Mammoth")
 		var ms := mam.get_size() * (h / mam.get_size().y)
 		var hun := UITheme.tex("Hunters")
 		var hs := hun.get_size() * (h * 0.56 / hun.get_size().y)
-		draw_texture_rect(hun, Rect2(Vector2(size.x * 0.02, h - hs.y), hs), false, paint)
-		draw_texture_rect(mam, Rect2(Vector2(size.x * 0.02 + hs.x * 1.08, 0), ms), false, paint)
-		# A painted ground line under the scene.
-		draw_texture_rect(UITheme.tex("Stroke"), Rect2(Vector2(0, h - 3), Vector2(size.x * 0.98, 4)), false, Color(paint, 0.6))
+		var center := Vector2(size.x * 0.5, h * 0.53)
+		var radius := h * 0.41
+		for i in 37:
+			var dir := Vector2.RIGHT.rotated(PI + PI * i / 36.0)
+			draw_line(center + dir * (radius + 3), center + dir * (radius + (13 if i % 3 == 0 else 7)), UITheme.OCHRE, 1.4, true)
+		draw_circle(center, radius, Color("#DE7439"), true, -1.0, true)
+		draw_arc(center, radius * 0.88, PI, TAU, 48, UITheme.GOLD_HI, 1.4, true)
+		ms *= 0.76
+		hs *= 0.77
+		draw_texture_rect(hun, Rect2(Vector2(center.x - ms.x * 0.34 - hs.x, h - hs.y - 7), hs), false, paint)
+		draw_texture_rect(mam, Rect2(Vector2(center.x - ms.x * 0.28, h - ms.y - 6), ms), false, paint)
+		draw_texture_rect(UITheme.tex("Stroke"), Rect2(Vector2(size.x * 0.14, h - 9), Vector2(size.x * 0.72, 6)), false, UITheme.OCHRE)

@@ -53,6 +53,12 @@ func _ready() -> void:
 	var shade := _Shade.new()
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(shade)
+	var canvas := Control.new()
+	canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(canvas)
+	resized.connect(func() -> void: UITheme.fit_canvas(canvas, size))
+	UITheme.fit_canvas(canvas, size)
 	var root := VBoxContainer.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.offset_left = 32
@@ -61,7 +67,7 @@ func _ready() -> void:
 	root.offset_bottom = -12
 	root.add_theme_constant_override("separation", 14)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(root)
+	canvas.add_child(root)
 	root.add_child(_build_tabs())
 	var pages := Control.new()
 	pages.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -279,7 +285,7 @@ func _build_inventory_page() -> Control:
 	_pouch.add_theme_constant_override("h_separation", 10)
 	_pouch.add_theme_constant_override("v_separation", 10)
 	pscroll.add_child(_pouch)
-	_space_label = UITheme.caption("", 15, Color(UITheme.BONE, 0.72), 400, 1)
+	_space_label = UITheme.caption("", 17, Color(UITheme.BONE, 0.88), 400, 1)
 	mid.add_child(_space_label)
 
 	var card := PanelContainer.new()
@@ -309,7 +315,6 @@ func _build_inventory_page() -> Control:
 	_detail_bars = VBoxContainer.new()
 	_detail_bars.add_theme_constant_override("separation", 12)
 	detail.add_child(_detail_bars)
-	detail.add_child(_rule())
 	_weight_label = UITheme.caption("", 16, UITheme.BONE, 500, 1)
 	detail.add_child(_weight_label)
 	var fill := Control.new()
@@ -528,7 +533,7 @@ func _cell_button(icon: Texture2D, px: float, on: bool, tag: String, dim := fals
 	var art := TextureRect.new()
 	art.texture = icon
 	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var inset := px * 0.05
+	var inset := px * 0.09
 	art.offset_left = inset
 	art.offset_top = inset
 	art.offset_right = -inset
@@ -790,7 +795,7 @@ class _Shade extends Control:
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
-		draw_rect(r, Color(0.035, 0.025, 0.016, 0.72))
+		draw_rect(r, Color(UITheme.INK, 0.75))
 		draw_texture_rect(_top, r, false)
 		draw_texture_rect(_bot, r, false)
 		draw_texture_rect(UITheme.tex("Grain"), r, true, Color(1, 1, 1, 0.025))
@@ -810,7 +815,7 @@ class _Tab extends Button:
 		text = title
 		focus_mode = FOCUS_NONE
 		add_theme_font_override("font", UITheme.display_font(500, 1))
-		add_theme_font_size_override("font_size", 19)
+		add_theme_font_size_override("font_size", 21)
 		add_theme_constant_override("h_separation", 10)
 		var s := StyleBoxEmpty.new()
 		s.content_margin_left = 18
@@ -832,7 +837,10 @@ class _Tab extends Button:
 
 	func _draw() -> void:
 		if active:
-			draw_texture_rect(UITheme.tex("Stroke"), Rect2(Vector2(4, size.y - 11), Vector2(size.x - 8, 10)), false, UITheme.GOLD)
+			var y := size.y - 6
+			var x := size.x * 0.5
+			draw_line(Vector2(5, y), Vector2(size.x - 5, y), UITheme.GOLD, 2, true)
+			draw_colored_polygon(PackedVector2Array([Vector2(x - 7, y), Vector2(x, y - 6), Vector2(x + 7, y), Vector2(x, y + 6)]), UITheme.GOLD_HI)
 
 
 ## Cave paintings on the hide: the mammoth and the hunters (compact = one line, for the craft card).

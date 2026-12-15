@@ -32,9 +32,7 @@ func setup(p_id: String, p_kind: StringName, size_scale: float = 1.0, yaw: float
 	regrow_seconds = float(cfg.get("regrow", 0.0))
 	collision_layer = 1 if bool(cfg.get("blocking", true)) else 4
 	collision_mask = 0
-	# Rock outcrops stay in the world as stone. They are not mined.
-	if kind != &"rock":
-		add_to_group("interactable")
+	add_to_group("interactable")
 	add_to_group("persistent")
 	add_to_group("resource_node")
 	if kind in [&"sticks", &"stones"]:
@@ -154,8 +152,6 @@ func get_display_name() -> String:
 
 
 func get_interactions(player: Node) -> Array:
-	if kind == &"rock":
-		return []
 	if kind == &"shrub":
 		if _cut or remaining <= 0:
 			return []
@@ -178,7 +174,7 @@ func get_interactions(player: Node) -> Array:
 			return []
 		var tag := StringName(str(cfg.hit_tag))
 		var hand: ItemStack = player.inventory.hand
-		var ok := hand != null and hand.get_data().has_tag(tag)
+		var ok := hand != null and _takes(hand.get_data())
 		var text := Loc.t("ACT_HIT_%s" % String(kind).to_upper()) if ok else Loc.t("NEED_%s" % String(tag).to_upper())
 		return [{"action": &"primary_action", "text": text, "hold": 0.0, "enabled": ok, "swing": true}]
 	return []
@@ -234,8 +230,6 @@ func _give_hand_yield(player: Node) -> void:
 
 ## LMB swing with the equipped item. Returns true when the hit landed (tool wears).
 func on_hit(player: Node, item: ItemData) -> bool:
-	if kind == &"rock":
-		return false
 	if kind in [&"shrub", &"bush"]:
 		return _cut_shrub(player, item)
 	if kind in [&"hazel", &"deadwood"]:
@@ -255,15 +249,39 @@ func on_hit(player: Node, item: ItemData) -> bool:
 	if remaining <= 0 or not cfg.has("hit_tag"):
 		return false
 	var tag := StringName(str(cfg.hit_tag))
-	if item == null or not item.has_tag(tag):
+	if not _takes(item):
 		Events.toast(Loc.t("NEED_%s" % String(tag).to_upper()), &"warn")
 		return false
+	if kind == &"rock":
+		_break_rock(player, item)
+		return true
 	_give(player, cfg.hit_yield)
 	_roll_bonus(player)
 	_consume_one()
 	_shake()
 	Sfx.play(&"axe_chop" if String(kind).begins_with("tree") else &"stone_knock", global_position + Vector3.UP * 1.0)
 	return true
+
+
+func _takes(item: ItemData) -> bool:
+	if item == null:
+		return false
+	return item.has_tag(StringName(str(cfg.get("hit_tag", "")))) or (kind == &"clay" and item.has_tag(&"tool_dig"))
+
+
+func _break_rock(player: Node, item: ItemData) -> void:
+	var blows := mini(RockBreak.force(item), remaining)
+	remaining -= blows
+	RockBreak.pay(player, blows, remaining <= 0)
+	var box := AssetLib.aabb(_full_parts[0])
+	var middle: Vector3 = _visual.global_transform * (_full_parts[0].transform * box.get_center())
+	var size := box.size * _full_parts[0].scale.x
+	_refresh()
+	if remaining > 0:
+		_shake()
+		RockBreak.strike(self, RockBreak.contact(player, self, middle), player)
+	else:
+		RockBreak.shatter(self, middle, size)
 
 
 ## A knife or an axe. A shrub is cut. A bush is picked and left standing.
@@ -413,17 +431,16 @@ func _refresh() -> void:
 		_full_parts[i].visible = not depleted and i < visible_parts
 	for p in _depleted_parts:
 		p.visible = depleted
-	if kind in [&"rock", &"flint", &"clay", &"deadwood"] or kind in MINERALS:
+	if kind in [&"flint", &"obsidian", &"clay", &"deadwood"] or kind in MINERALS:
 		var k := lerpf(0.45 if kind != &"deadwood" else 0.7, 1.0, float(remaining) / float(capacity))
 		for p in _full_parts:
 			p.scale = p.get_meta("base_scale", Vector3.ONE) * k
 	if _shape:
-		var hide_when_empty := kind != &"bush" and (_scattered_mesh != null or kind in [&"sticks", &"stones", &"mushroom", &"rock", &"flint", &"clay", &"wild_grain", &"wild_carrot", &"herbs", &"flax", &"reeds"] or kind in MINERALS)
+		var hide_when_empty := kind != &"bush" and (_scattered_mesh != null or kind in [&"sticks", &"stones", &"mushroom", &"rock", &"flint", &"obsidian", &"clay", &"wild_grain", &"wild_carrot", &"herbs", &"flax", &"reeds"] or kind in MINERALS)
 		_shape.set_deferred("disabled", _cut or (depleted and hide_when_empty))
 		if _scattered_mesh and not depleted:
-			var ratio := lerpf(0.45, 1.0, float(remaining) / float(capacity)) if kind == &"rock" else 1.0
-			_shape.position = _scattered_basis * (_scattered_bounds.get_center() * ratio)
-			(_shape.shape as BoxShape3D).size = (_scattered_bounds.size * ratio).max(Vector3(0.32, 0.30, 0.32))
+			_shape.position = _scattered_basis * _scattered_bounds.get_center()
+			(_shape.shape as BoxShape3D).size = _scattered_bounds.size.max(Vector3(0.32, 0.30, 0.32))
 		if kind in [&"tree_pine", &"tree_birch"]:
 			_shape.shape = _get_meta_shape("stump_shape") if depleted else _get_meta_shape("trunk_shape")
 			_shape.position.y = (_shape.shape as CylinderShape3D).height * 0.5
@@ -470,6 +487,8 @@ func _build(s: float) -> void:
 			var rock := _art(AssetLib.pick(AssetLib.ROCKS[&"big"], node_id), Vector3.ONE * s)
 			_full(rock)
 			_shape = _aabb_shape(rock, s, 0.8)
+			capacity = RockBreak.blows(AssetLib.aabb(rock).size * s, 8)
+			remaining = capacity
 		&"flint":
 			var host := _art(AssetLib.pick(AssetLib.ROCKS[&"medium"], node_id), Vector3.ONE * s)
 			_full(host)
@@ -482,6 +501,8 @@ func _build(s: float) -> void:
 				_tint(nod, dark)
 				_full(nod)
 			_shape = _aabb_shape(host, s, 0.85)
+		&"obsidian":
+			_build_obsidian(s)
 		&"bush":
 			var rngb := RandomNumberGenerator.new()
 			rngb.seed = hash(node_id + "bush")
@@ -615,6 +636,86 @@ func _tint(root: Node3D, c: Color, rough := -1.0, emission := 0.0) -> void:
 				d.emission = c
 				d.emission_energy_multiplier = emission
 			mi.material_override = d
+
+
+static var _glass: StandardMaterial3D
+
+
+## Volcanic glass: nearly black, sharp-edged and shiny where it broke.
+static func _obsidian_glass() -> StandardMaterial3D:
+	if _glass == null:
+		_glass = StandardMaterial3D.new()
+		_glass.albedo_color = Color(0.022, 0.024, 0.032)
+		_glass.roughness = 0.09
+		_glass.metallic_specular = 0.85
+		_glass.rim_enabled = true
+		_glass.rim = 0.35
+		_glass.rim_tint = 0.2
+	return _glass
+
+
+## A dull dark host stone with blocks of glass broken out of it.
+func _build_obsidian(s: float) -> void:
+	var host := _art(AssetLib.pick(AssetLib.ROCKS[&"medium"], node_id), Vector3.ONE * s)
+	_tint(host, Color(0.2, 0.195, 0.2))
+	_full(host)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(node_id + "glass")
+	var glass := MeshInstance3D.new()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(_obsidian_glass())
+	_glass_block(st, Vector3(0.0, -0.12, 0.0), 0.34, rng.randf_range(0.72, 0.9), 0.1, rng)
+	for i in 7:
+		var a := TAU * i / 7.0 + rng.randf_range(-0.25, 0.25)
+		var r := rng.randf_range(0.34, 0.62)
+		_glass_block(st, Vector3(cos(a) * r, -0.1, sin(a) * r), rng.randf_range(0.13, 0.25),
+			rng.randf_range(0.24, 0.62), rng.randf_range(0.15, 0.5), rng)
+	for i in 9:
+		var a := rng.randf() * TAU
+		var r := rng.randf_range(0.65, 1.0)
+		_glass_block(st, Vector3(cos(a) * r, -0.02, sin(a) * r), rng.randf_range(0.04, 0.08), rng.randf_range(0.05, 0.11), 0.6, rng)
+	glass.mesh = st.commit()
+	glass.scale = Vector3.ONE * s
+	_visual.add_child(glass)
+	_full(glass)
+	_shape = Graybox.add_shape(self, Graybox.box_shape(Vector3(1.15, 0.8, 1.15) * s), Vector3(0, 0.36 * s, 0))
+
+
+## One broken block: an uneven five- or six-sided stump, wider at the waist, cut off at a slant. Every face is flat.
+static func _glass_block(st: SurfaceTool, at: Vector3, radius: float, height: float, lean: float, rng: RandomNumberGenerator) -> void:
+	var sides := rng.randi_range(5, 6)
+	var out := Vector3(at.x, 0.0, at.z).normalized() * lean * height
+	var slant := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.25, 0.7)
+	var rings: Array[PackedVector3Array] = [PackedVector3Array(), PackedVector3Array(), PackedVector3Array()]
+	for i in sides:
+		var a := TAU * (i + rng.randf_range(-0.22, 0.22)) / sides
+		var dir := Vector3(cos(a), 0.0, sin(a))
+		var waist := rng.randf_range(0.9, 1.15)
+		var crown := rng.randf_range(0.45, 0.75)
+		rings[0].append(at + dir * radius * 0.9)
+		rings[1].append(at + dir * radius * waist + out * 0.45 + Vector3.UP * height * rng.randf_range(0.35, 0.55))
+		rings[2].append(at + dir * radius * crown + out + Vector3.UP * (height + slant.dot(Vector2(dir.x, dir.z)) * radius))
+	var tip := Vector3.ZERO
+	for p: Vector3 in rings[2]:
+		tip += p / float(sides)
+	var mid := at + out * 0.5 + Vector3.UP * height * 0.5
+	for i in sides:
+		var j := (i + 1) % sides
+		for k in 2:
+			_glass_face(st, rings[k][i], rings[k][j], rings[k + 1][j], mid)
+			_glass_face(st, rings[k][i], rings[k + 1][j], rings[k + 1][i], mid)
+		_glass_face(st, rings[2][i], rings[2][j], tip, mid)
+
+
+static func _glass_face(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, inside: Vector3) -> void:
+	var n := (b - a).cross(c - a).normalized()
+	var outward := (a + b + c) / 3.0 - inside
+	var flip := n.dot(outward) < 0.0
+	st.set_normal(-n if flip else n)
+	st.add_vertex(a)
+	st.add_vertex(b if flip else c)
+	st.add_vertex(c if flip else b)
 
 
 ## A pocket of gravel with the find sitting on it: coal, native metal, or a loose crystal.

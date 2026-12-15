@@ -21,6 +21,8 @@ var extra := 0.0:
 var fill := Color("#B75C4A")
 var icon_name := ""
 var show_icon := true
+var hud_meter := false
+var dial := false
 ## Points written at the right of the groove ("42" or "+28"). Empty keeps the quiet HUD look.
 var readout := "":
 	set(v):
@@ -36,7 +38,45 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
+func _draw_hud() -> void:
+	var col := fill if ratio >= LOW else UITheme.DANGER
+	var font := UITheme.display_font(600)
+	if dial:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.5 - 4.0
+		draw_circle(c, r + 3, Color(UITheme.INK, 0.86), true, -1, true)
+		draw_arc(c, r, 0, TAU, 48, Color(UITheme.BONE, 0.24), 3.5, true)
+		if ratio > 0.0:
+			draw_arc(c, r, -PI * 0.5, -PI * 0.5 + TAU * ratio, 48, col, 3.5, true)
+		draw_texture(UITheme.icon(icon_name, col, 20), c - Vector2(10, 18))
+		draw_string(font, c + Vector2(-20, 16), readout, HORIZONTAL_ALIGNMENT_CENTER, 40, 15, UITheme.BONE_HI)
+		return
+	var hp := icon_name == "health"
+	var mid := size.y * 0.5
+	var h := 13.0 if hp else 7.0
+	var w := size.x - 73.0
+	draw_texture(UITheme.icon(icon_name, col, 22), Vector2(0, mid - 11))
+	var segments := 5 if hp else 1
+	var step := w / segments
+	for i in segments:
+		var x := 30.0 + i * step
+		var span := step - 3.0
+		var frac := clampf(ratio * segments - i, 0.0, 1.0)
+		for layer in 2:
+			var length_px := span * (frac if layer else 1.0)
+			if length_px < 0.5:
+				continue
+			var a := Vector2(x, mid + h * 0.5)
+			var b := Vector2(x + 4.0, mid - h * 0.5)
+			var reach := Vector2(length_px, 0)
+			draw_colored_polygon(PackedVector2Array([a, b, b + reach, a + reach]), col if layer else Color(UITheme.BONE, 0.18))
+	draw_string(font, Vector2(size.x - 36, mid + 7), readout, HORIZONTAL_ALIGNMENT_RIGHT, 36, 19, UITheme.BONE_HI)
+
+
 func _draw() -> void:
+	if hud_meter:
+		_draw_hud()
+		return
 	var icon_w := 0.0
 	if show_icon and icon_name != "":
 		var ink := fill if ratio < LOW else UITheme.BONE_HI
@@ -199,6 +239,7 @@ class Plate extends PanelContainer:
 ## The same hide shield the inventory wears: health, hunger, thirst and stamina around a handprint.
 class Ring extends Control:
 	var stats: SurvivalStats
+	var _last_values := PackedInt32Array()
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_PASS
@@ -206,8 +247,12 @@ class Ring extends Control:
 	func _process(_delta: float) -> void:
 		if not is_visible_in_tree():
 			return
-		queue_redraw()
 		if stats:
+			var values := PackedInt32Array([roundi(stats.health), roundi(stats.hunger), roundi(stats.thirst), roundi(stats.stamina), roundi(stats.max_stamina())])
+			if values == _last_values:
+				return
+			_last_values = values
+			queue_redraw()
 			tooltip_text = "%s %d · %s %d · %s %d · %s %d" % [Loc.t("STAT_HEALTH"), roundi(stats.health),
 				Loc.t("STAT_HUNGER"), roundi(stats.hunger), Loc.t("STAT_THIRST"), roundi(stats.thirst),
 				Loc.t("STAT_STAMINA"), roundi(stats.stamina)]
@@ -215,8 +260,8 @@ class Ring extends Control:
 	func _draw() -> void:
 		var c := size * 0.5
 		var r := minf(size.x, size.y) * 0.36
-		draw_circle(c, r + 22.0, Color(0.10, 0.07, 0.045, 0.96))
-		draw_arc(c, r + 22.0, 0, TAU, 72, Color(0.28, 0.18, 0.10, 0.95), 6.0, true)
+		draw_circle(c, r + 22.0, UITheme.INK)
+		draw_arc(c, r + 22.0, 0, TAU, 72, Color(UITheme.GOLD, 0.4), 2.0, true)
 		draw_arc(c, r + 16.0, 0, TAU, 72, Color(UITheme.OCHRE, 0.75), 1.4, true)
 		var parts := [
 			["health", -PI * 0.5, UITheme.DANGER, 1.0],
@@ -243,8 +288,13 @@ class Ring extends Control:
 			var low := float(p[3]) < 0.3
 			var ic := UITheme.icon(str(p[0]), col if low else UITheme.BONE_HI, 15)
 			draw_texture(ic, at - ic.get_size() * 0.5)
-		var inner := r - 18.0
-		draw_circle(c, inner, Color(0.08, 0.055, 0.035, 1.0))
+		var inner := r - 30.0
+		for i in parts.size():
+			var p: Array = parts[i]
+			var angle: float = p[1]
+			var pos := c + Vector2(cos(angle), sin(angle)) * (r - 18.0)
+			draw_string(UITheme.display_font(600), pos + Vector2(-18, 5), str(_last_values[i] if _last_values.size() > i else 100), HORIZONTAL_ALIGNMENT_CENTER, 36, 15, p[2])
+		draw_circle(c, inner, UITheme.CHARCOAL)
 		draw_arc(c, inner, 0, TAU, 48, Color(UITheme.GOLD, 0.45), 1.4, true)
 		var hand := UITheme.tex("Hand")
 		var hs := Vector2(inner, inner) * 1.55

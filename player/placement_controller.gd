@@ -1,7 +1,7 @@
 class_name PlacementController
 extends Node
-## Ghost preview placement for placeable items (campfire, bed). Phase 2 extends this into the
-## modular building system (snapping, foundations, structural support).
+## Ghost preview placement for placeable items (campfire, bed, station kits). An item whose `place` is a plain
+## building piece (workbench, tanning_rack, kiln) sets that piece down already built.
 
 const RANGE := 5.0
 const MAX_SLOPE_DOT := 0.82  # min normal.y
@@ -17,6 +17,7 @@ var yaw_offset := 0.0
 var _ghost: Node3D
 var _ghost_mat: StandardMaterial3D
 var _xform := Transform3D.IDENTITY
+var _deck_id := ""
 
 
 func begin(p_slot: int, data: ItemData) -> void:
@@ -30,21 +31,40 @@ func begin(p_slot: int, data: ItemData) -> void:
 	_ghost_mat = StandardMaterial3D.new()
 	_ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_ghost = Node3D.new()
-	var mi := MeshInstance3D.new()
-	mi.mesh = Graybox.box(FOOTPRINTS.get(structure, Vector3.ONE))
-	mi.material_override = _ghost_mat
-	mi.position.y = FOOTPRINTS.get(structure, Vector3.ONE).y * 0.5
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_ghost.add_child(mi)
+	if places_piece(structure):
+		_ghost = BuildingPiece.build_visual(structure)
+		BuildingPiece.apply_look(_ghost, &"ghost", _ghost_mat)
+	else:
+		var size := footprint(structure)
+		_ghost = Node3D.new()
+		var mi := MeshInstance3D.new()
+		mi.mesh = Graybox.box(size)
+		mi.material_override = _ghost_mat
+		mi.position.y = size.y * 0.5
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_ghost.add_child(mi)
 	player.get_tree().current_scene.add_child(_ghost)
 	Events.toast(Loc.t("HINT_PLACEMENT", {
 		"place": InputSetup.label(&"primary_action"), "rotate": InputSetup.label(&"alt_interact"),
 		"cancel": InputSetup.label(&"secondary_action")}), &"info")
 
 
+## True when `id` is a building piece that stays a piece. Campfire-like rows turn into their own structure instead.
+static func places_piece(id: StringName) -> bool:
+	var def := ItemDB.get_piece(id)
+	return not def.is_empty() and not def.has("structure")
+
+
+static func footprint(id: StringName) -> Vector3:
+	if FOOTPRINTS.has(id):
+		return FOOTPRINTS[id]
+	var fp: Array = ItemDB.get_piece(id).get("footprint", [1.0, 1.0, 1.0])
+	return Vector3(float(fp[0]), float(fp[1]), float(fp[2]))
+
+
 func cancel() -> void:
 	active = false
+	valid = false
 	if _ghost:
 		_ghost.queue_free()
 		_ghost = null
@@ -82,12 +102,13 @@ func _physics_process(_delta: float) -> void:
 	_ghost.global_transform = _xform
 	var on_ground := hit.collider is Node and (hit.collider as Node).is_in_group("terrain")
 	var deck := hit.collider as BuildingPiece if _is_deck(hit.collider) else null
+	_deck_id = deck.structure_id if deck else ""
 	valid = normal.y >= MAX_SLOPE_DOT and pos.y > ForestWorld.WATER_LEVEL + 0.15 \
 		and (on_ground or deck != null) \
 		and _footprint_clear(pos, yaw, deck) and pos.distance_to(player.global_position) > 0.9
 	if valid and player.world and player.world.cave_system:
 		# in a cave: clear of the rock and the cave's water, level, and a fire needs room overhead for its smoke
-		var size: Vector3 = FOOTPRINTS.get(structure, Vector3.ONE)
+		var size := footprint(structure)
 		valid = player.world.cave_system.build_problem(_xform, size, deck == null,
 				structure in [&"campfire", &"bonfire"]) == ""
 	_ghost_mat.albedo_color = Color(0.4, 0.85, 0.45, 0.4) if valid else Color(0.9, 0.3, 0.25, 0.4)
@@ -99,7 +120,7 @@ func _is_deck(collider: Object) -> bool:
 
 
 func _footprint_clear(pos: Vector3, yaw: float, deck: BuildingPiece = null) -> bool:
-	var size: Vector3 = FOOTPRINTS.get(structure, Vector3.ONE)
+	var size := footprint(structure)
 	var shape := BoxShape3D.new()
 	shape.size = size * Vector3(0.95, 0.8, 0.95)
 	var q := PhysicsShapeQueryParameters3D.new()
@@ -130,6 +151,18 @@ func confirm() -> void:
 		cancel()
 		return
 	player.inventory.take_from_slot(slot, 1)
-	player.world.spawn_structure(structure, _xform)
+	if places_piece(structure):
+		_set_piece()
+	else:
+		player.world.spawn_structure(structure, _xform)
 	Sfx.play(&"place", _xform.origin)
 	cancel()
+
+
+func _set_piece() -> void:
+	var on: Array[String] = []
+	if _deck_id != "":
+		on.append(_deck_id)
+	var piece: BuildingPiece = player.world.spawn_structure(&"piece", _xform, {"piece": String(structure), "built": true, "on": on})
+	Events.toast(Loc.t("MSG_BUILT", {"name": piece.display_name()}), &"good")
+	Events.building_completed.emit(piece)

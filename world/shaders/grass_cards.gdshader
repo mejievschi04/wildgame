@@ -215,7 +215,7 @@ void vertex() {
 		}
 		float turn = hash(key + 151.0) * 6.2832;
 		local.xz = mat2(vec2(cos(turn), sin(turn)), vec2(-sin(turn), cos(turn))) * local.xz;
-		local.xz *= sxz_sy.x;
+		local.xz *= sxz_sy.x * (forest_floor ? 1.0 : 1.22);
 		local.y *= sxz_sy.y;
 		if (shape == 3.0) {
 			float la = hash(key + 191.0) * 6.2832;
@@ -244,8 +244,13 @@ void vertex() {
 			local.y *= 1.0 - 0.4 * k * top;
 			local.xz += vec2(sin(TIME * 11.0 + r2 * 6.0), cos(TIME * 9.0 + r2 * 6.0)) * 0.05 * k * movers[i].w * top;
 		}
-		VERTEX = vec3(wrapped.x, h - 0.04, wrapped.y) + local;
-		NORMAL = normalize(vec3(-grad.x, 1.0, -grad.y));
+		// Each card's foot follows the slope: level cards stood on their corners on one side and cut into the ground
+		// on the other.
+		VERTEX = vec3(wrapped.x, h - 0.04 + clamp(dot(grad, local.xz), -0.5, 0.5), wrapped.y) + local;
+		// Tilt blade tips with the gust so light moves across the field.
+		vec2 lean = wind_dir * (wave * 0.12 + gust * wind_strength * 0.38);
+		lean += vec2(cos(turn), sin(turn)) * 0.24;
+		NORMAL = normalize(vec3(-grad.x, 1.0, -grad.y) + vec3(lean.x, 0.0, lean.y) * top);
 		v_up = normalize((VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		v_cloud = cloud_shadow(vec3(wrapped.x, h, wrapped.y));
 	}
@@ -255,20 +260,27 @@ void fragment() {
 	vec2 uv = vec2((v_col + clamp(UV.x, 0.002, 0.998)) / columns, UV.y);
 	// Cards are thin. The default mip turns a blade into a soft blob by about 8 m, then the alpha
 	// scissor deletes it. Hold a sharper mip through the clump's range.
-	float bias = mix(-2.2, -0.5, smoothstep(5.0, 24.0, length(VERTEX)));
+	float bias = mix(-0.8, -0.4, smoothstep(3.0, 20.0, length(VERTEX)));
 	vec4 c = v_jungle > 0.5 ? texture(atlas_jungle, uv, bias) : texture(atlas, uv, bias);
 	ALPHA = c.a;
-	ALPHA_SCISSOR_THRESHOLD = 0.45;
+	ALPHA_SCISSOR_THRESHOLD = mix(0.42, 0.32, smoothstep(6.0, 25.0, length(VERTEX)));
 	NORMAL = v_up;
 	float top = 1.0 - UV.y;
-	vec3 albedo = c.rgb * v_tint * (forest_floor ? vec3(0.8) : mix(vec3(0.86, 1.0, 1.05), vec3(1.05, 1.0, 0.85), v_dry * 0.6));
+	// A clump grows out of one tussock: the painted blades end in a straight line across the whole card, which showed
+	// as a ruled edge on the ground. Round the foot off, raggedly.
+	float side = abs(UV.x - 0.5) * 2.0;
+	if (top < 0.26 * side * side * (0.7 + 0.45 * sin(UV.x * 53.0 + v_tint * 90.0))) {
+		discard;
+	}
+	vec3 albedo = c.rgb * v_tint * (forest_floor ? vec3(1.4, 1.2, 1.0) : mix(vec3(0.86, 1.0, 1.05), vec3(1.05, 1.0, 0.85), v_dry * 0.6));
 	albedo = mix(albedo, vec3(dot(albedo, vec3(0.3, 0.59, 0.11))), 0.18);  // natural, not neon
 	albedo *= vec3(1.0 + 0.10 * v_hue, 1.0 + 0.02 * v_hue, 1.0 - 0.08 * v_hue);   // no two clumps the same green
 	albedo = mix(albedo, vec3(0.46, 0.40, 0.26), v_tundra * 0.72);  // dead straw, not a rusty meadow
-	ALBEDO = albedo * mix(0.45, 1.0, smoothstep(0.0, 0.45, top)) * mix(1.0, 0.58, v_cloud);  // self-shadowed base
+	ALBEDO = albedo * mix(0.6, 1.0, smoothstep(0.0, 0.45, top)) * mix(1.0, 0.58, v_cloud);  // self-shadowed base
+	ALBEDO *= mix(vec3(0.9, 0.9, 0.86), vec3(1.2, 1.1, 0.94), smoothstep(0.15, 0.92, top));
 	ROUGHNESS = 0.82;
 	SPECULAR = 0.08;  // a blade is matte; 0.3 mirrored the sky and read as plastic
-	BACKLIGHT = mix(albedo * 0.22, canopy_transmit, 0.7) * top;  // sun through the blades, warm when the sun is low
-	AO = mix(0.5, 1.0, top);
+	BACKLIGHT = albedo * canopy_transmit * 2.8 * top;  // sun through the blades, warm when the sun is low
+	AO = mix(0.68, 1.0, top);
 	AO_LIGHT_AFFECT = 0.35;
 }

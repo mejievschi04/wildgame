@@ -417,7 +417,7 @@ func _add_lod() -> void:
 		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Shadows reach the quality's shadow distance (65 m on medium). Behind the camera too: every caster
-	# is in the shadow pass. The crown is a solid cone, not the leaf cards: alpha-tested needles in the
+	# is in the shadow pass. The crown is a perforated cone, not the leaf cards: alpha-tested needles in the
 	# shadow map were most of a spruce stand's frame, and the canopy light is the colour pass.
 	var casters: Array[Node] = [_tree_shadow]
 	casters.append_array(_tree_shadow.find_children("*", "GeometryInstance3D", true, false))
@@ -443,6 +443,7 @@ static func shadow_reach() -> float:
 
 
 ## Bark-only shadow mesh and one crown cone, shared by every shadow tree of that model.
+static var _canopy_shadow: ShaderMaterial
 static var _shadow_proxy: Dictionary = {}  # mesh key -> {bark: ArrayMesh, cone: CylinderMesh, at: Vector3}
 
 
@@ -488,7 +489,11 @@ static func _shadow_proxy_for(mi: MeshInstance3D) -> Dictionary:
 		var footprint := maxf(crown.size.x, crown.size.z)
 		var wide := footprint / crown.size.y
 		cone = CylinderMesh.new()
-		cone.bottom_radius = footprint * 0.48
+		if _canopy_shadow == null:
+			_canopy_shadow = ShaderMaterial.new()
+			_canopy_shadow.shader = preload("res://world/shaders/crown_shadow.gdshader")
+		cone.material = _canopy_shadow
+		cone.bottom_radius = footprint * 0.445
 		cone.top_radius = cone.bottom_radius * clampf((wide - 0.25) * 1.1, 0.08, 0.8)
 		cone.height = crown.size.y
 		cone.radial_segments = 8

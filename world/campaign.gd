@@ -58,7 +58,7 @@ const CAVE_LINES: PackedStringArray = ["CAVE_LINE"]
 const MARSH := Vector2(972.0, -1643.0)
 const LAKE := Vector2(226.0, -537.0)
 const STEPPE := Vector2(2575.0, -759.0)
-const TAVREN := Vector2(-2343.0, -1940.0) # deep forest, same easting, inside the valley (was -2834)
+const TAVREN := Vector2(-2343.0, -2834.0)
 const KHARUM := Vector2(-1624.0, -906.0)
 const SAVED_LINES: PackedStringArray = ["SAVED_LINE"]
 static var SPAWN: Vector2 = Layout.point("player_camp")
@@ -91,6 +91,9 @@ var counter_at := -1.0
 var _ford_wake := Vector3.INF
 var _ash_wake := Vector3.INF
 var _depot_wake := Vector3.INF
+## Hut id -> the wake taken the first time that hut went up this run. A hut's pad stays in the bake after a
+## rewind removes the hut, so a later search would stand on the flattened ground.
+static var _pad_wakes: Dictionary = {}
 ## "" hidden, "open" the cold hearth, "seen" Kavor is running, "route" the tracks were followed,
 ## "lit" the flame is back and the people came out of the ruins.
 var flame := ""
@@ -719,6 +722,21 @@ func _wake_set(v: Vector3) -> bool:
 	return is_finite(v.x) and is_finite(v.y) and is_finite(v.z)
 
 
+## The bake was read again from disk: no hut has flattened it yet.
+static func forget_pad_wakes() -> void:
+	_pad_wakes.clear()
+
+
+## Call before the hut is spawned: the first time in a run the ground is still the bake's own.
+func _pad_wake(hut: String, post: Vector2) -> Vector3:
+	if _wake_set(_pad_wakes.get(hut, Vector3.INF)):
+		return _pad_wakes[hut]
+	var wake := _wake_at(post)
+	if _wake_set(wake):
+		_pad_wakes[hut] = wake
+	return wake
+
+
 func _store_wake(d: Dictionary, key: String, v: Vector3) -> void:
 	if _wake_set(v):
 		d[key] = [v.x, v.y, v.z]
@@ -796,7 +814,7 @@ func _ensure_hut(post: Vector2) -> void:
 		return
 	# Before the hut flattens its pad. That reshape makes the bank search step away from the post.
 	if not _wake_set(_ford_wake):
-		_ford_wake = _wake_at(post)
+		_ford_wake = _pad_wake("ford_hut", post)
 	var pos: Vector3 = world.ground_point(post.x, post.y)
 	world.spawn_structure(&"piece", Transform3D(Basis(), pos),
 		{"piece": "hut", "built": true}, "ford_hut")
@@ -1327,6 +1345,8 @@ func _ensure_ash_hut() -> void:
 	if world.structures_root.get_node_or_null("ash_hut") != null:
 		return
 	var at := _ash_spot()
+	if not _wake_set(_ash_wake):
+		_ash_wake = _pad_wake("ash_hut", at)
 	var pos: Vector3 = world.ground_point(at.x, at.y)
 	world.spawn_structure(&"piece", Transform3D(Basis(), pos),
 		{"piece": "hut", "built": true}, "ash_hut")
@@ -1507,6 +1527,8 @@ func _ensure_depot_hut() -> void:
 	if world.structures_root.get_node_or_null("depot_hut") != null:
 		return
 	var at := _depot_spot()
+	if not _wake_set(_depot_wake):
+		_depot_wake = _pad_wake("depot_hut", at)
 	var pos: Vector3 = world.ground_point(at.x, at.y)
 	world.spawn_structure(&"piece", Transform3D(Basis(), pos),
 		{"piece": "hut", "built": true}, "depot_hut")
@@ -3800,7 +3822,9 @@ func _clear_price() -> void:
 func _free_node(id: String) -> void:
 	var n := get_node_or_null(id)
 	if n:
-		n.free()
+		# It may be the node whose own signal got us here, so it leaves the tree now and goes at the end of the frame.
+		remove_child(n)
+		n.queue_free()
 
 
 func _trail_points() -> Array[Vector2]:

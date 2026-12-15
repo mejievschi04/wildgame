@@ -78,6 +78,9 @@ static func build(id: StringName, tier: int = 0, seed: int = 0) -> Node3D:
 			_dwelling_model(root, id)
 			return root
 		&"smoker": stages = _smoker(m, rng)
+		&"workbench": stages = _workbench(m, rng)
+		&"tanning_rack": stages = _tanning_rack(m, rng)
+		&"kiln": stages = _kiln(m, rng)
 		&"rain_catcher": stages = _rain_catcher(m, rng)
 		&"drying_rack":
 			stages = _drying_rack(m, rng)
@@ -649,6 +652,192 @@ static func _drying_rack(m: Acc, rng: RandomNumberGenerator) -> int:
 	for sx in [-0.75, 0.75]:
 		m.pole(1, m_leather(), Vector3(sx - 0.05, 1.55, 0), Vector3(sx + 0.05, 1.55, 0), 0.05, 0.05, 6)
 	return 2
+
+
+static func m_hide() -> Material: return _m("Leather", Color(1.0, 0.86, 0.68), 1.6)
+static func m_fired() -> Material: return _m("Mud", Color(0.9, 0.62, 0.46), 1.8)
+static func m_ash() -> Material: return _m("Mud", Color(0.34, 0.32, 0.31), 2.4)
+static func m_soot() -> Material: return _m("Mud", Color(0.16, 0.14, 0.13), 2.0)
+static func m_flint() -> Material: return _m("Rock", Color(0.42, 0.43, 0.48), 2.6)
+
+
+static func m_ember(hot: bool) -> Material:
+	return Graybox.mat(Color(1.0, 0.36, 0.08) if hot else Color(0.72, 0.12, 0.03), 0.9, 2.6 if hot else 1.3)
+
+
+## Half of a split log along x: flat face up at the origin, the bark side rounding away underneath.
+static func _split_log(m: Acc, stage: int, at: Vector3, length: float, radius: float, depth: float, rng: RandomNumberGenerator) -> void:
+	const SEG := 7
+	var ends: Array = []
+	for sx: float in [-1.0, 1.0]:
+		var ring: Array[Vector3] = []
+		var x := at.x + sx * length * 0.5 + rng.randf_range(-0.03, 0.03)
+		var fat := rng.randf_range(0.94, 1.06)
+		for i in SEG + 1:
+			var a := PI * i / SEG
+			ring.append(Vector3(x, at.y - sin(a) * depth * fat, at.z - cos(a) * radius * fat))
+		ends.append(ring)
+	var l: Array[Vector3] = ends[0]
+	var r: Array[Vector3] = ends[1]
+	for i in SEG:
+		var a := PI * (i + 0.5) / SEG
+		m.quad(stage, m_bark(), l[i], r[i], r[i + 1], l[i + 1], Vector3(0, -sin(a), -cos(a)))
+		for side in 2:
+			var ring: Array[Vector3] = ends[side]
+			var n := Vector3(-1.0 if side == 0 else 1.0, 0, 0)
+			m.tri(stage, m_plank(), Vector3(ring[0].x, at.y, at.z), ring[i], ring[i + 1], n, n, n)
+	m.quad(stage, m_plank(), l[0], r[0], r[SEG], l[SEG], Vector3.UP)
+
+
+## A split-log bench on splayed legs: the top, a lashed stretcher, then the tools left lying on it.
+static func _workbench(m: Acc, rng: RandomNumberGenerator) -> int:
+	const TOP := 0.86
+	for sx: float in [-0.66, 0.66]:
+		for sz: float in [-1.0, 1.0]:
+			m.pole(0, m_post(), Vector3(sx * 1.16, -0.1, sz * 0.36), Vector3(sx, TOP - 0.1, sz * 0.2), 0.06, 0.05, 7)
+		m.pole(0, m_stake(), Vector3(sx * 1.08, 0.3, -0.4), Vector3(sx * 1.08, 0.3 + rng.randf_range(-0.02, 0.02), 0.4), 0.034, 0.03, 6)
+		for sz: float in [-1.0, 1.0]:
+			m.pole(0, m_leather(), Vector3(sx * 1.08 - 0.05, 0.3, sz * 0.32), Vector3(sx * 1.08 + 0.05, 0.3, sz * 0.32), 0.062, 0.062, 7)
+	m.pole(0, m_stake(), Vector3(-0.8, 0.34, 0.0), Vector3(0.8, 0.35, 0.0), 0.036, 0.03, 6)
+	for i in 3:
+		_split_log(m, 1, Vector3(rng.randf_range(-0.03, 0.03), TOP + rng.randf_range(-0.008, 0.008), (i - 1) * 0.285), 1.76, 0.142, 0.13, rng)
+	var t := TOP + 0.012
+	m.pole(2, m_stake(), Vector3(-0.72, t + 0.02, 0.22), Vector3(-0.3, t + 0.026, 0.06), 0.017, 0.021, 6)
+	var head := Transform3D(Basis(Vector3.UP, 0.36) * Basis(Vector3.RIGHT, PI * 0.5), Vector3(-0.31, t + 0.03, 0.065))
+	m.slab(2, m_flint(), head, PackedVector2Array([Vector2(-0.05, -0.13), Vector2(0.045, -0.15), Vector2(0.075, 0.0), Vector2(0.05, 0.11), Vector2(-0.03, 0.1)]), 0.05)
+	m.pole(2, m_leather(), Vector3(-0.35, t + 0.028, 0.078), Vector3(-0.29, t + 0.028, 0.055), 0.036, 0.036, 6)
+	var blade := Transform3D(Basis(Vector3.UP, -0.5) * Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.12, t + 0.014, 0.2))
+	m.slab(2, m_flint(), blade, PackedVector2Array([Vector2(-0.14, 0.0), Vector2(-0.02, -0.035), Vector2(0.08, -0.026), Vector2(0.08, 0.026), Vector2(-0.02, 0.03)]), 0.018)
+	m.pole(2, m_bone(), Vector3(0.18, t + 0.016, 0.233), Vector3(0.3, t + 0.018, 0.3), 0.017, 0.02, 6)
+	m.pole(2, m_stone(), Vector3(0.6, t - 0.01, -0.12), Vector3(0.61, t + 0.075, -0.11), 0.16, 0.125, 9)
+	for i in 4:
+		var a := rng.randf() * TAU
+		var chip := Transform3D(Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.44 + rng.randf_range(-0.1, 0.12), t + 0.008, rng.randf_range(0.04, 0.3)))
+		m.slab(2, m_flint(), chip, PackedVector2Array([Vector2(-0.03, -0.012), Vector2(0.026, -0.018), Vector2(0.012, 0.024)]), 0.01)
+	for i in 3:
+		m.pole(2, m_stake(), Vector3(-0.62 + i * 0.03, t + 0.013, -0.34 + i * 0.045), Vector3(0.16 + i * 0.05, t + 0.015, -0.3 + i * 0.04), 0.011, 0.009, 5)
+	var coil: Array[Vector3] = []
+	for i in 22:
+		var a := TAU * i / 8.0
+		coil.append(Vector3(0.36 + cos(a) * (0.085 - i * 0.0012), t + 0.012 + i * 0.0022, -0.27 + sin(a) * (0.085 - i * 0.0012)))
+	m.tube(2, m_weave(), coil, 0.011, 5)
+	return 3
+
+
+## A lashed frame leaning on two props, and the hide laced tight inside it.
+static func _tanning_rack(m: Acc, rng: RandomNumberGenerator) -> int:
+	var tilt := Transform3D(Basis(Vector3.RIGHT, -0.2), Vector3(0, 0, 0.18))
+	for sx: float in [-0.78, 0.78]:
+		m.pole(0, m_stake(), tilt * Vector3(sx, -0.12, 0), tilt * Vector3(sx * 0.97, 1.8, 0), 0.048, 0.036, 7)
+		m.pole(0, m_stake(), Vector3(sx * 0.9, -0.1, -0.46), tilt * Vector3(sx * 0.95, 1.5, -0.03), 0.04, 0.03, 6)
+	for y: float in [0.2, 1.68]:
+		m.pole(0, m_post(), tilt * Vector3(-0.92, y, 0.045), tilt * Vector3(0.92, y + rng.randf_range(-0.02, 0.02), 0.045), 0.038, 0.034, 7)
+		for sx: float in [-0.78, 0.78]:
+			m.pole(0, m_leather(), tilt * Vector3(sx - 0.055, y - 0.04, 0.03), tilt * Vector3(sx + 0.055, y + 0.04, 0.03), 0.062, 0.062, 7)
+	var rim: Array[Vector2] = [
+		Vector2(-0.16, 0.36), Vector2(-0.36, 0.45), Vector2(-0.6, 0.34), Vector2(-0.56, 0.58), Vector2(-0.47, 0.8),
+		Vector2(-0.46, 1.06), Vector2(-0.54, 1.28), Vector2(-0.62, 1.52), Vector2(-0.38, 1.44), Vector2(-0.16, 1.5),
+		Vector2(0.0, 1.57), Vector2(0.17, 1.5), Vector2(0.38, 1.43), Vector2(0.61, 1.53), Vector2(0.55, 1.28),
+		Vector2(0.47, 1.05), Vector2(0.46, 0.8), Vector2(0.57, 0.58), Vector2(0.6, 0.33), Vector2(0.35, 0.45), Vector2(0.15, 0.36),
+	]
+	var centre := Vector2(0, 0.95)
+	for side: float in [-1.0, 1.0]:
+		var mat := m_hide() if side > 0.0 else m_leather()
+		var n := (tilt.basis * Vector3(0, 0, side)).normalized()
+		var rows: Array = []
+		for k in 5:
+			var row: Array[Vector3] = []
+			for p: Vector2 in rim:
+				var q := centre.lerp(p, k / 4.0)
+				var sag := -0.045 * (1.0 - pow(k / 4.0, 2.0)) + 0.012 * sin(q.x * 9.0) * sin(q.y * 7.0)
+				row.append(tilt * Vector3(q.x, q.y, sag + side * 0.006))
+			rows.append(row)
+		for k in 4:
+			for i in rim.size():
+				var j := (i + 1) % rim.size()
+				m.quad(1, mat, rows[k][i], rows[k][j], rows[k + 1][j], rows[k + 1][i], n)
+	for i in rim.size():
+		var p := rim[i]
+		var to := Vector2(signf(p.x) * 0.77, p.y)
+		if absf(p.x) < 0.4:
+			to = Vector2(p.x * 1.15, 0.22 if p.y < 1.0 else 1.66)
+		elif i % 2 == 1 and absf(p.x) < 0.5:
+			continue
+		m.pole(1, m_weave(), tilt * Vector3(p.x, p.y, 0.0), tilt * Vector3(to.x, to.y, 0.04), 0.009, 0.009, 5)
+	return 2
+
+
+## A clay furnace: a stone footing, a fat shell with the mouth on +Z, embers inside and a chimney above.
+static func _kiln(m: Acc, rng: RandomNumberGenerator) -> int:
+	for i in 15:
+		var a := TAU * i / 15.0
+		if absf(wrapf(a - PI * 0.5, -PI, PI)) < 0.4:
+			continue
+		var r := 0.64 + rng.randf_range(-0.02, 0.03)
+		var h := rng.randf_range(0.16, 0.25)
+		m.pole(0, m_stone(), Vector3(cos(a) * r, -0.1, sin(a) * r), Vector3(cos(a) * (r - 0.03), h, sin(a) * (r - 0.03)), 0.16, 0.11, 6)
+	m.pole(0, m_ash(), Vector3(0, -0.08, 0), Vector3(0, 0.14, 0), 0.6, 0.58, 16)
+	var shell: Array[Vector2] = [Vector2(0.6, 0.1), Vector2(0.64, 0.3), Vector2(0.62, 0.52), Vector2(0.54, 0.74),
+		Vector2(0.4, 0.93), Vector2(0.25, 1.06), Vector2(0.2, 1.2), Vector2(0.18, 1.44), Vector2(0.21, 1.52)]
+	_kiln_shell(m, 1, m_fired(), shell, 1.0, rng)
+	var inner: Array[Vector2] = []
+	for p: Vector2 in shell.slice(0, 6):
+		inner.append(Vector2(p.x - 0.1, p.y))
+	_kiln_shell(m, 1, m_soot(), inner, -1.0, null)
+	for i in 7:
+		var a0 := PI * i / 7.0
+		var a1 := PI * (i + 1) / 7.0
+		var p0 := Vector3(cos(a0) * 0.27, 0.2 + sin(a0) * 0.36, 0.0)
+		var p1 := Vector3(cos(a1) * 0.27, 0.2 + sin(a1) * 0.36, 0.0)
+		p0.z = sqrt(maxf(0.0, 0.4 - p0.x * p0.x)) - maxf(p0.y - 0.35, 0.0) * 0.28
+		p1.z = sqrt(maxf(0.0, 0.4 - p1.x * p1.x)) - maxf(p1.y - 0.35, 0.0) * 0.28
+		m.pole(2, m_chink(), p0, p1, 0.078, 0.078, 8)
+	for sx: float in [-0.27, 0.27]:
+		m.pole(2, m_chink(), Vector3(sx, 0.0, 0.6), Vector3(sx, 0.21, 0.57), 0.085, 0.078, 8)
+	for y: float in [1.06, 1.5]:
+		_ring(m, 2, m_chink(), y, 0.25 if y < 1.2 else 0.2, 0.034)
+	m.pole(2, m_soot(), Vector3(0, 1.36, 0), Vector3(0, 1.4, 0), 0.17, 0.17, 12)
+	m.pole(2, m_ash(), Vector3(0, 0.13, 0.5), Vector3(0, 0.17, 0.46), 0.24, 0.16, 10)
+	for i in 16:
+		var at := Vector3(rng.randf_range(-0.24, 0.24), 0.17 + rng.randf_range(0.0, 0.05), rng.randf_range(0.02, 0.46))
+		var r := rng.randf_range(0.035, 0.06)
+		var along := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.2, 0.5), rng.randf_range(-1, 1)).normalized()
+		m.pole(2, m_soot() if i % 4 == 3 else m_ember(i % 2 == 0), at, at + along * r * 1.7, r, r * 0.7, 6)
+	for i in 3:
+		m.pole(2, m_bark(), Vector3(-0.16 + i * 0.15, 0.22, 0.62 - i * 0.04), Vector3(-0.04 + i * 0.03, 0.27, 0.1), 0.034, 0.03, 6)
+	return 3
+
+
+## A shell turned round the y axis from [radius, height] pairs, with the mouth left open on +Z. `face` -1 is the inside.
+static func _kiln_shell(m: Acc, stage: int, mat: Material, rows: Array[Vector2], face: float, rng: RandomNumberGenerator) -> void:
+	const SEG := 24
+	var pts: Array = []
+	for row: Vector2 in rows:
+		var ring: Array[Vector3] = []
+		for i in SEG:
+			var a := TAU * i / SEG
+			var r := row.x + (rng.randf_range(-0.014, 0.014) if rng else 0.0)
+			ring.append(Vector3(cos(a) * r, row.y, sin(a) * r))
+		pts.append(ring)
+	for k in rows.size() - 1:
+		var slope := (rows[k].x - rows[k + 1].x) / (rows[k + 1].y - rows[k].y)
+		for i in SEG:
+			var j := (i + 1) % SEG
+			var am := TAU * (i + 0.5) / SEG
+			if absf(wrapf(am - PI * 0.5, -PI, PI)) < (0.42 if rows[k].y < 0.2 else 0.2) and rows[k].y < 0.5:
+				continue
+			var n0 := Vector3(cos(TAU * i / SEG), slope, sin(TAU * i / SEG)).normalized() * face
+			var n1 := Vector3(cos(TAU * j / SEG), slope, sin(TAU * j / SEG)).normalized() * face
+			m.tri(stage, mat, pts[k][i], pts[k][j], pts[k + 1][j], n0, n1, n1)
+			m.tri(stage, mat, pts[k][i], pts[k + 1][j], pts[k + 1][i], n0, n1, n0)
+
+
+static func _ring(m: Acc, stage: int, mat: Material, y: float, radius: float, thick: float) -> void:
+	var pts: Array[Vector3] = []
+	for i in 15:
+		var a := TAU * i / 14.0
+		pts.append(Vector3(cos(a) * radius, y, sin(a) * radius))
+	m.tube(stage, mat, pts, thick, 7)
 
 
 ## Plank door (hinge at local x = 0, swinging leaf to +x): boards, then battens, brace and leather hinges.

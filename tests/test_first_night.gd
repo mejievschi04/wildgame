@@ -178,6 +178,19 @@ func test_dawn_without_a_canopy_is_not_a_win() -> void:
 	_drop(night, session)
 
 
+func test_a_save_goes_on_with_the_same_night() -> void:
+	var session := _session(23.0)
+	session.world.day_night.day = 1
+	var night := FirstNight.resume(session, {"lost": true})
+	check(night != null and night.lost(), "a lost night stays lost after loading")
+	check(FirstNight.limits_lists(session), "the evening kit is still the list")
+	_drop(night, session)
+	session = _session(9.0)
+	session.world.day_night.day = 2
+	eq(FirstNight.resume(session, {}), null, "after sunrise there is no night to go on with")
+	_drop(null, session)
+
+
 func test_a_blueprint_canopy_is_not_a_win() -> void:
 	var session := _session(10.0)
 	var night := FirstNight.start(session)
@@ -299,6 +312,55 @@ func test_a_win_is_kept_when_the_player_dies_afterwards() -> void:
 	session.player.died.emit(&"wolf")
 	check(night.won(), "a later death does not erase the win")
 	check(night.lost(), "a later death is still a loss")
+	_drop(night, session)
+
+
+func test_lists_open_at_sunrise_whether_won_or_not() -> void:
+	for sheltered: bool in [true, false]:
+		var session := _session(22.0)
+		var night := FirstNight.start(session)
+		if sheltered:
+			_piece(session, "canopy", true)
+		check(FirstNight.limits_lists(session), "the evening limits the lists")
+		var clock := session.world.day_night
+		clock.day = 2
+		clock.time_hours = 3.0
+		night._process(0.016)
+		_quiet_animals(session.world)
+		check(FirstNight.limits_lists(session), "the small hours of day 2 are still the first night")
+		clock.time_hours = 5.5
+		night._process(0.016)
+		eq(night.won(), sheltered, "only a canopy wins")
+		check(not FirstNight.limits_lists(session), "sunrise opens the lists, won %s" % sheltered)
+		clock.time_hours = 22.0
+		check(not FirstNight.limits_lists(session), "the second night does not close them again")
+		_drop(night, session)
+
+
+func test_lists_open_when_the_dawn_was_skipped() -> void:
+	var session := _session(22.0)
+	var night := FirstNight.start(session)
+	session.world.day_night.day = 2
+	session.world.day_night.time_hours = 22.0
+	check(not FirstNight.limits_lists(session), "the evening of day 2 is past the first night")
+	session.world.day_night.day = 3
+	session.world.day_night.time_hours = 1.0
+	check(not FirstNight.limits_lists(session), "day 3 is past the first night")
+	_drop(night, session)
+
+
+func test_death_and_respawn_lose_the_night_and_open_the_lists_at_sunrise() -> void:
+	var session := _session(22.0)
+	var night := FirstNight.start(session)
+	_piece(session, "canopy", true)
+	session.player.stats.dead = true
+	session.player.died.emit(&"wolf")
+	session.player.stats.dead = false
+	session.world.day_night.advance(session.world.day_night.seconds_until(2.0))
+	check(FirstNight.limits_lists(session), "he comes to in the same night, with the same lists")
+	_cross_to_dawn(session)
+	check(night.lost() and not night.won(), "a night he died in is not won by the dawn after")
+	check(not FirstNight.limits_lists(session), "the lists open at sunrise after a lost night")
 	_drop(night, session)
 
 

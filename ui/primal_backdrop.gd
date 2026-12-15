@@ -47,8 +47,9 @@ func _ramp(from: Vector2, to: Vector2, strength: float) -> GradientTexture2D:
 	t.fill_from = from
 	t.fill_to = to
 	var g := Gradient.new()
-	g.set_color(0, Color(0.035, 0.024, 0.016, strength))
-	g.set_color(1, Color(0.035, 0.024, 0.016, 0.0))
+	g.set_color(0, Color(UITheme.INK, strength))
+	g.set_color(1, Color(UITheme.INK, 0.0))
+	g.add_point(0.44, Color(UITheme.INK, strength * 0.82))
 	t.gradient = g
 	return t
 

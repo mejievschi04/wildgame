@@ -972,6 +972,128 @@ def b_fishing_spear(rng):
     return out
 
 
+def loft(rings, mat, v_scale=3.0):
+    """Skin over closed rings of points (same count each), capped at both ends."""
+    bm = bmesh.new(); uv = bm.loops.layers.uv.new("UVMap")
+    vs = [[bm.verts.new(p) for p in r] for r in rings]
+    n = len(rings[0])
+    for i in range(len(vs) - 1):
+        for k in range(n):
+            f = bm.faces.new([vs[i][k], vs[i][(k + 1) % n], vs[i + 1][(k + 1) % n], vs[i + 1][k]])
+            for l, (a, b) in zip(f.loops, ((i, k), (i, k + 1), (i + 1, k + 1), (i + 1, k))):
+                l[uv].uv = (b / n, a / (len(vs) - 1) * v_scale)
+    for r in (vs[0], vs[-1]):
+        f = bm.faces.new(r)
+        for l in f.loops:
+            l[uv].uv = (0.5 + l.vert.co.x * 2, 0.5 + l.vert.co.y * 2)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return new_obj("loft", bm, mat)
+
+
+def round_path(pts, steps=5):
+    """Catmull-Rom through a closed loop of points."""
+    pts = [Vector(p) for p in pts]; n = len(pts); out = []
+    for i in range(n):
+        a, b, c, d = pts[i - 1], pts[i], pts[(i + 1) % n], pts[(i + 2) % n]
+        for k in range(steps):
+            u = k / steps
+            out.append(0.5 * ((2 * b) + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (3 * b - a - 3 * c + d) * u ** 3))
+    return out + [out[0]]
+
+
+def worn_bone():
+    """Ivory with long fibre streaks, brown with soil toward the lip (v = 1)."""
+    import numpy as np
+    path = os.path.join(OUT_MODELS, "textures", "T_ShovelBone_diff.png")
+    w, h = 256, 512
+    g = np.random.default_rng(7)
+    def noise(cx, cy):
+        a = g.random((cy + 1, cx)); a = np.concatenate([a, a[:, :1]], 1)
+        y, x = np.linspace(0, cy - 1e-3, h), np.linspace(0, cx - 1e-3, w)
+        yi, xi = y.astype(int), x.astype(int); fy, fx = (y - yi)[:, None], (x - xi)[None, :]
+        return (a[yi][:, xi] * (1 - fy) + a[yi + 1][:, xi] * fy) * (1 - fx) + (a[yi][:, xi + 1] * (1 - fy) + a[yi + 1][:, xi + 1] * fy) * fx
+    streak = noise(90, 5) * 0.6 + noise(40, 12) * 0.4
+    blotch = noise(5, 8) * 0.6 + noise(14, 22) * 0.4
+    v = np.linspace(0, 1, h)[:, None]
+    soil = np.clip((v - 0.45) * 1.5 + (blotch - 0.5) * 1.3, 0, 1) * 0.8
+    pits = (noise(120, 200) > 0.86) * 0.18
+    base = np.array([0.80, 0.71, 0.54])[None, None] * (0.72 + 0.36 * streak - pits)[..., None]
+    rgb = base * (1 - soil[..., None]) + np.array([0.30, 0.21, 0.13])[None, None] * (0.7 + 0.6 * blotch)[..., None] * soil[..., None]
+    im = bpy.data.images.new("T_ShovelBone_diff", w, h, alpha=False)
+    im.pixels.foreach_set(np.dstack([np.clip(rgb, 0, 1), np.ones((h, w))]).astype("f4").ravel())
+    im.filepath_raw = path; im.file_format = "PNG"; im.save()
+    m = flat("M_ShovelBone", (1, 1, 1), 0.62)
+    nt = m.node_tree
+    tex = nt.nodes.new("ShaderNodeTexImage"); tex.image = im
+    nt.links.new(tex.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
+    return m
+
+
+def lashing(z0, z1, r, rng, turns=7, cx=0.0):
+    """Cord wound round a haft along Z."""
+    pts = [Vector((cx + math.cos(t) * r, math.sin(t) * r, z0 + (z1 - z0) * t / (math.tau * turns)))
+           for t in [i / 12 * math.tau for i in range(turns * 12 + 1)]]
+    return tube(pts, [0.0042 + rng.uniform(-0.0005, 0.0005) for _ in pts], ROPE_M(), seg=6, v_scale=8)
+
+
+def b_stone_pick(rng):
+    # Point toward -X, the side the overhead blow leads with; a blunt butt behind. 0.74 m, held 0.20 m above the end.
+    haft = tube(bent(Vector((0, 0, -0.20)), Vector((0, 0, 0.54)), 14, 0.006, rng),
+                [0.019, 0.0185, 0.018, 0.0172, 0.0168, 0.0166, 0.0166, 0.0168, 0.0172, 0.018, 0.019, 0.0205, 0.022, 0.022, 0.018],
+                WOOD(), seg=12, v_scale=3)
+    rings = []
+    n, steps = 11, 15
+    for i in range(steps):
+        t = i / (steps - 1)                      # 0 at the point, 1 at the butt
+        x = -0.215 + 0.335 * t
+        z = 0.485 - 0.30 * max(0.0, 0.55 - t) ** 2 - 0.10 * max(0.0, t - 0.7) ** 2   # it droops to the point
+        grow = min(1.0, (0.10 + t * 1.55)) * math.sqrt(max(0.12, 1.0 - (max(0.0, t - 0.78) / 0.23) ** 2))
+        ring = []
+        for k in range(n):
+            a = math.tau * k / n
+            j = 1.0 + rng.uniform(-0.09, 0.09)  # flake scars
+            ring.append(Vector((x + rng.uniform(-0.006, 0.006) * (0 < i < steps - 1),
+                                math.cos(a) * 0.031 * grow * j, z + math.sin(a) * 0.040 * grow * j)))
+        rings.append(ring)
+    head = loft(rings, FLINT(), 1.6)
+    for p in head.data.polygons:
+        p.use_smooth = False
+    out = [haft, head, lashing(0.40, 0.445, 0.0245, rng, 6), lashing(0.522, 0.538, 0.0235, rng, 2)]
+    # two crossed lashings over the stone
+    for s in (1, -1):
+        loop = [(0.030, -0.026 * s, 0.437), (0.040, -0.036 * s, 0.482), (0.016, -0.027 * s, 0.524), (-0.026, 0.012 * s, 0.525),
+                (-0.041, 0.034 * s, 0.482), (-0.030, 0.026 * s, 0.437), (0.002, 0.027 * s, 0.430), (0.026, 0.008 * s, 0.430)]
+        for d in (0.0, 0.0088, -0.0088):
+            path = round_path([(x + d, y, z) for x, y, z in loop])
+            out.append(tube(path, [0.0046] * len(path), ROPE_M(), seg=6, v_scale=8))
+    return out
+
+
+def b_shovel(rng):
+    # A bison shoulder blade on a pole. The scooping face looks toward +X; 1.05 m, the butt 0.35 m under the grip.
+    pole = tube(bent(Vector((0, 0, -0.35)), Vector((-0.004, 0, 0.53)), 14, 0.009, rng),
+                [0.018] * 4 + [0.0172] * 7 + [0.0165, 0.016, 0.014, 0.010], WOOD(), seg=12, v_scale=3)
+    prof = [(0.405, 0.019, 0.009), (0.44, 0.023, 0.010), (0.465, 0.027, 0.0095), (0.49, 0.036, 0.009), (0.52, 0.050, 0.0075),
+            (0.555, 0.064, 0.0065), (0.59, 0.074, 0.006), (0.625, 0.080, 0.005), (0.655, 0.081, 0.004), (0.68, 0.077, 0.003), (0.697, 0.068, 0.0016)]
+    rings = []
+    cols = 9
+    for i, (z, w, th) in enumerate(prof):
+        t = i / (len(prof) - 1)
+        front, back = [], []
+        for c in range(cols):
+            u = c / (cols - 1) * 2 - 1
+            cup = 0.020 * u * u * t + 0.018 * t * t      # hollow across and curling forward at the lip
+            edge = 1.0 - 0.75 * abs(u) ** 3
+            drop = -0.016 * u * u * (t > 0.95)           # a worn, rounded lip
+            chip = rng.uniform(-0.003, 0.003) if i > 1 else 0.0
+            front.append(Vector((0.026 + cup + th * edge, u * w * (1.0 + chip * 4), z + drop + chip)))
+            ridge = 0.014 * math.exp(-((u + 0.25) / 0.16) ** 2) * (1.0 - t) if t > 0.15 else 0.0
+            back.append(Vector((0.026 + cup - th * edge - ridge, u * w * (1.0 + chip * 4), z + drop + chip)))
+        rings.append(front + back[::-1])
+    blade = loft(rings, worn_bone(), 1.0)
+    return [pole, blade, lashing(0.412, 0.458, 0.0305, rng, 7, 0.009), lashing(0.482, 0.500, 0.037, rng, 3, 0.006)]
+
+
 def b_bone_knife(rng):
     sq = lambda p: Vector((p.x * (1 - max(p.z - 0.05, 0) / 0.13 * 0.85), p.y, p.z))
     blade = hull(blob(Vector((0, 0, 0.1)), (0.017, 0.006, 0.08), 40, rng, 0.06, sq), BONE_M(), 0.08)
@@ -985,7 +1107,7 @@ BUILDERS = {
     "carrot_roasted": b_carrot_roasted, "hazelnuts": b_hazelnuts, "nuts_roasted": b_nuts_roasted,
     "flatbread": b_flatbread, "porridge": b_porridge, "stew": b_stew, "poultice": b_poultice,
     "digging_stick": b_digging_stick, "sickle": b_sickle, "fishing_spear": b_fishing_spear, "bone_knife": b_bone_knife,
-    "clay_pot": b_clay_pot,
+    "clay_pot": b_clay_pot, "stone_pick": b_stone_pick, "shovel": b_shovel,
     "stone": b_stone, "flint": b_flint, "stick": b_stick, "wood": b_wood, "fiber": b_fiber, "hide": b_hide, "bone": b_bone,
     "berries": b_berries, "mushroom": b_mushroom, "mushroom_cooked": b_mushroom_cooked, "meat_raw": b_meat_raw,
     "meat_cooked": b_meat_cooked, "meat_dried": b_meat_dried, "waterskin_empty": b_waterskin_empty,
@@ -995,7 +1117,7 @@ BUILDERS = {
     "club": b_club, "bow": b_bow, "arrow": b_arrow,
 }
 LONG = {"stick", "stone_axe", "flint_knife", "spear", "torch", "bone", "fiber", "club", "bow", "arrow",
-        "digging_stick", "fishing_spear", "bone_knife", "reeds", "grain", "herb"}
+        "digging_stick", "fishing_spear", "bone_knife", "reeds", "grain", "herb", "stone_pick"}
 
 
 # ---------------------------------------------------------------- export + icon
@@ -1018,6 +1140,9 @@ def render_icon(obj, item_id):
         pose.rotation_euler = (0, math.radians(-45), math.radians(90))
     elif item_id == "stone_axe":
         pose.rotation_euler = (0, math.radians(-34), math.radians(-8))
+    elif item_id == "shovel":  # the blade faces +X: turn it to the camera
+        pose.rotation_mode = "ZYX"
+        pose.rotation_euler = (0, math.radians(-45), math.radians(-90))
     elif item_id in LONG:
         pose.rotation_euler = (0, math.radians(-50), math.radians(30))
     else:
@@ -1033,7 +1158,7 @@ def render_icon(obj, item_id):
     cam.data.type = "ORTHO"
     cam.data.ortho_scale = size * 0.95
     direction = Vector((0.0, -1.0, 0.75)).normalized()
-    if item_id == "stone_axe":
+    if item_id in {"stone_axe", "stone_pick", "shovel"}:
         direction = Vector((0.16, -1.0, 0.18)).normalized()
         rotation = (-direction).to_track_quat("-Z", "Y")
         right, up = rotation @ Vector((1, 0, 0)), rotation @ Vector((0, 1, 0))

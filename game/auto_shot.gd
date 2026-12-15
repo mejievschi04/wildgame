@@ -1211,6 +1211,18 @@ func _tour_go(session: GameSession) -> void:
 			session.world.day_night.time_hours = float(a[7])
 		_cave_torch(p, a.size() > 8 and a[8] == "torch")
 		return
+	p.set_physics_process(true)
+	if a[0] == "dive":  # "dive,z,depth,yaw,hour[,pitch[,dx]]": the eye depth m under the main river (negative: over it), held there
+		var rz := float(a[1])
+		var rx := session.world.river_x(rz) + (float(a[6]) if a.size() > 6 else 0.0)
+		p.global_position = Vector3(rx, ForestWorld.WATER_LEVEL + 0.025 - float(a[2]) - Player.EYE_STAND, rz)
+		p.velocity = Vector3.ZERO
+		p.rotation = Vector3(0.0, deg_to_rad(float(a[3])), 0.0)
+		p.head.rotation.x = float(a[5]) if a.size() > 5 else 0.0
+		session.world.day_night.time_hours = float(a[4])
+		p.set_physics_process(false)
+		print("DIVE bed=", session.world.height_at(rx, rz))
+		return
 	if a[0] == "walk":
 		var from := Vector2(float(a[1]), float(a[2]))
 		var to := Vector2(float(a[3]), float(a[4]))

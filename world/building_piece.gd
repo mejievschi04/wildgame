@@ -898,6 +898,14 @@ func _build_collision() -> void:
 			Graybox.add_shape(self, Graybox.cyl_shape(1.35, 6.2), Vector3(0, 3.1, 0))
 		&"smoker":
 			Graybox.add_shape(self, Graybox.box_shape(Vector3(1.5, 1.3, 1.2)), Vector3(0, 0.65, 0))
+		&"workbench":
+			Graybox.add_shape(self, Graybox.box_shape(Vector3(1.76, 0.9, 0.86)), Vector3(0, 0.45, 0))
+		&"tanning_rack":
+			Graybox.add_shape(self, Graybox.box_shape(Vector3(1.8, 1.85, 0.34)), Vector3(0, 0.9, 0.02)).rotation.x = -0.2
+			Graybox.add_shape(self, Graybox.box_shape(Vector3(1.6, 0.5, 0.75)), Vector3(0, 0.25, -0.1))
+		&"kiln":
+			Graybox.add_shape(self, Graybox.cyl_shape(0.72, 0.9), Vector3(0, 0.45, 0))
+			Graybox.add_shape(self, Graybox.cyl_shape(0.34, 0.65), Vector3(0, 1.2, 0))
 		&"snare":
 			Graybox.add_shape(self, Graybox.box_shape(Vector3(1.2, 1.1, 1.2)), Vector3(0, 0.55, 0))
 		&"noose":

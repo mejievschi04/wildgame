@@ -14,9 +14,14 @@ func setup(p_stack: ItemStack) -> void:
 	mass = 1.0
 	continuous_cd = true
 	var path := AssetLib.item_model_path(&"arrow" if stack.get_data() and stack.get_data().has_tag(&"arrow") else stack.id)
+	var copper := path == "" and HandModels.COPPER_OF.has(stack.id)
+	if copper:
+		path = HandModels.model_path(stack.id)
 	var size := Vector3(0.3, 0.18, 0.3)
 	if path != "":
 		var m := AssetLib.instance(path)
+		if copper:
+			HandModels._copper_head(stack.id, m)
 		add_child(m)
 		var box := AssetLib.aabb(m)
 		# Lay long items (tools, sticks) on their side.

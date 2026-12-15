@@ -142,13 +142,15 @@ void fragment() {
 func _build_stats() -> void:
 	var plate := PanelContainer.new()
 	plate.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	plate.position = Vector2(226, -28)
+	plate.offset_left = 212
+	plate.offset_bottom = -34
 	plate.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	plate.add_theme_stylebox_override("panel", UITheme.flat(Color(0.06, 0.045, 0.03, 0.62), Color(UITheme.OCHRE, 0.32), 1, 2, 12.0))
+	var skin := UITheme.flat(Color(UITheme.INK, 0.78), Color(UITheme.BONE, 0.18), 1, 2, 15)
+	plate.add_theme_stylebox_override("panel", skin)
 	add_child(plate)
 	var box := VBoxContainer.new()
-	box.custom_minimum_size.x = 248
+	box.custom_minimum_size.x = 368
 	box.add_theme_constant_override("separation", 6)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	plate.add_child(box)
@@ -164,13 +166,17 @@ func _build_stats() -> void:
 	_armor_label.add_theme_color_override("font_color", Color(UITheme.BONE, 0.8))
 	for l in [_cond_label, _temp_label, _rest_label, _weight_label, _armor_label]:
 		_context_box.add_child(l)
-	_health = _gauge(box, "health", UITheme.DANGER, 26.0)
-	_stamina = _gauge(box, "stamina", UITheme.BONE_HI, 20.0)
-	var needs := HBoxContainer.new()
-	needs.add_theme_constant_override("separation", 12)
-	box.add_child(needs)
-	_hunger = _gauge(needs, "hunger", UITheme.OCHRE, 20.0)
-	_thirst = _gauge(needs, "thirst", UITheme.WATER, 20.0)
+	var meters := HBoxContainer.new()
+	meters.add_theme_constant_override("separation", 12)
+	box.add_child(meters)
+	var bars := VBoxContainer.new()
+	bars.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bars.add_theme_constant_override("separation", 1)
+	meters.add_child(bars)
+	_health = _gauge(bars, "health", UITheme.DANGER, 30.0)
+	_stamina = _gauge(bars, "stamina", UITheme.BONE_HI, 25.0)
+	_hunger = _gauge(meters, "hunger", UITheme.OCHRE, 56.0)
+	_thirst = _gauge(meters, "thirst", UITheme.WATER, 56.0)
 
 
 func _gauge(parent: Container, icon: String, color: Color, h: float) -> VitalGauge:
@@ -178,7 +184,13 @@ func _gauge(parent: Container, icon: String, color: Color, h: float) -> VitalGau
 	g.icon_name = icon
 	g.fill = color
 	g.custom_minimum_size.y = h
-	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	g.hud_meter = true
+	g.dial = icon in ["hunger", "thirst"]
+	if g.dial:
+		g.custom_minimum_size.x = h
+		g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	else:
+		g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(g)
 	return g
@@ -364,15 +376,22 @@ func _build_prompt() -> void:
 
 
 func _build_hotbar() -> void:
+	var plate := PanelContainer.new()
+	plate.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	plate.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	plate.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	plate.offset_right = -34
+	plate.offset_bottom = -34
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var skin := UITheme.flat(Color(UITheme.INK, 0.7), UITheme.OCHRE, 0, 0, 16)
+	skin.border_width_right = 2
+	plate.add_theme_stylebox_override("panel", skin)
+	add_child(plate)
 	_eq_box = VBoxContainer.new()
-	_eq_box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_eq_box.offset_left = -300
-	_eq_box.offset_top = -150
-	_eq_box.offset_right = -34
-	_eq_box.offset_bottom = -26
+	_eq_box.add_theme_constant_override("separation", 3)
 	_eq_box.alignment = BoxContainer.ALIGNMENT_END
 	_eq_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_eq_box)
+	plate.add_child(_eq_box)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_END
 	row.add_theme_constant_override("separation", 12)
@@ -401,7 +420,7 @@ func _build_hotbar() -> void:
 	_eq_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_eq_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(_eq_icon)
-	_eq_hint = UITheme.label("", "MutedLabel")
+	_eq_hint = UITheme.caption("", 16, UITheme.BONE, 400)
 	_eq_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_eq_box.add_child(_eq_hint)
 
@@ -422,10 +441,14 @@ func _update_equipped() -> void:
 		_eq_name.text = Loc.t("WHEEL_HANDS")
 		_eq_sub.text = ""
 		_eq_bar.visible = false
-		_eq_box.modulate.a = 0.55
+		_eq_box.modulate.a = 1.0
+		_eq_icon.visible = false
+		_eq_sub.visible = false
 		return
 	var d := h.get_data()
 	_eq_box.modulate.a = 1.0
+	_eq_icon.visible = true
+	_eq_sub.visible = true
 	_eq_icon.texture = AssetLib.item_icon(h.id)
 	_eq_name.text = d.display_name()
 	_eq_bar.visible = d.has_durability()
@@ -554,23 +577,25 @@ func _process(delta: float) -> void:
 func _build_days() -> void:
 	_days_plate = PanelContainer.new()
 	_days_plate.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	_days_plate.position = Vector2(22, 16)
+	_days_plate.position = Vector2(32, 30)
 	_days_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_days_plate.add_theme_stylebox_override("panel", UITheme.flat(Color(UITheme.INK, 0.72), UITheme.GOLD, 1, 3, 12))
+	var skin := UITheme.flat(Color(UITheme.INK, 0.68), UITheme.GOLD, 0, 0, 18)
+	skin.border_width_left = 3
+	_days_plate.add_theme_stylebox_override("panel", skin)
 	add_child(_days_plate)
 	var box := VBoxContainer.new()
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_theme_constant_override("separation", 1)
 	_days_plate.add_child(box)
-	_day_title = UITheme.caption(Loc.t("DAY_HEADER"), 15, UITheme.GOLD, 600)
+	_day_title = UITheme.caption(Loc.t("DAY_HEADER"), 20, UITheme.GOLD_HI, 600, 2)
 	_day_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(_day_title)
-	_story_row = UITheme.caption("", 14, UITheme.GOLD_HI, 500)
+	_story_row = UITheme.caption("", 17, UITheme.BONE_HI, 500, 1)
 	_story_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_story_row.visible = false
 	box.add_child(_story_row)
 	for i in _DAY_STEPS.size():
-		var row := UITheme.caption("", 14, UITheme.BONE)
+		var row := UITheme.caption("", 16, Color(UITheme.BONE, 0.88), 400)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.add_child(row)
 		_day_rows.append(row)
@@ -632,7 +657,7 @@ func _update_days() -> void:
 		_check_hold(w, inv)
 	var steps: Array = _DAY_STEPS if opening else (_HOLD_STEPS if holding else _WEEK_STEPS)
 	var prefix := "DAY_" if opening else ("HOLD_" if holding else "WEEK_")
-	_day_title.text = Loc.t("DAY_HEADER" if opening else ("HOLD_HEADER" if holding else "WEEK_HEADER"))
+	_day_title.text = Loc.t("DAY_HEADER" if opening else ("HOLD_HEADER" if holding else "WEEK_HEADER")).to_upper()
 	var story := ""
 	if w.chapter and w.chapter.hud_line() != "":
 		story = w.chapter.hud_line()
@@ -690,7 +715,7 @@ func _update_days() -> void:
 		elif w.campaign.hall == "held":
 			story = Loc.t("STORY_HALL")
 	_story_row.visible = story != ""
-	_story_row.text = "·  " + story
+	_story_row.text = story
 	var left: PackedStringArray = []
 	for id: String in steps:
 		if not w.days_done.has(id):
@@ -698,7 +723,7 @@ func _update_days() -> void:
 	_days_plate.visible = (not left.is_empty() or story != "") and not suppressed
 	for i in _day_rows.size():
 		if i < left.size():
-			_day_rows[i].text = "·  " + Loc.t("%s%s" % [prefix, left[i].to_upper()])
+			_day_rows[i].text = "›    " + Loc.t("%s%s" % [prefix, left[i].to_upper()])
 			_day_rows[i].visible = true
 		else:
 			_day_rows[i].visible = false
@@ -712,6 +737,10 @@ func _process_work(_delta: float) -> void:
 	_stamina.ratio = s.stamina / s.max_stamina()
 	_hunger.ratio = s.hunger / SurvivalStats.MAX
 	_thirst.ratio = s.thirst / SurvivalStats.MAX
+	_health.readout = str(roundi(s.health))
+	_stamina.readout = str(roundi(s.stamina))
+	_hunger.readout = str(roundi(s.hunger))
+	_thirst.readout = str(roundi(s.thirst))
 	_update_context(s)
 	_update_prompt()
 	_update_build_hint()

@@ -15,6 +15,9 @@ var defs: Dictionary = {}
 var relations: Dictionary = {}  # StringName -> float
 var known: Dictionary = {}  # StringName -> true once met
 var world: ForestWorld
+## Why the last change happened, for listeners of relation_changed.
+var last_reason: StringName = &""
+var last_delta := 0.0
 var _gesture_cd: Dictionary = {}  # faction -> uptime seconds until gestures count again
 var _uptime := 0.0
 
@@ -51,9 +54,11 @@ func stance(faction: StringName) -> StringName:
 	return &"friendly"
 
 
-func change(faction: StringName, delta: float, _reason: StringName = &"") -> void:
+func change(faction: StringName, delta: float, reason: StringName = &"") -> void:
 	if not relations.has(faction):
 		return
+	last_reason = reason
+	last_delta = delta
 	var v := clampf(relation(faction) + delta, -100.0, 100.0)
 	relations[faction] = v
 	relation_changed.emit(faction, v)

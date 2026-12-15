@@ -29,12 +29,13 @@ void fragment() {
 	w /= w.x + w.y + w.z;
 	float n = texture(noise_tex, wpos.xz * 0.05).r;
 	float n2 = texture(noise_tex, wpos.xz * 0.3 + wpos.y * 0.07).r;
-	vec3 rock = tri(3, wpos, w).rgb;
-	rock = mix(rock, vec3(dot(rock, vec3(0.3, 0.59, 0.11))), 0.45) * 1.15 + vec3(0.04);  // grey stone
+	vec3 rock = tri(3, wpos + vec3(n2, n, n2) * 0.12, w).rgb;
+	rock = mix(rock, tri(3, wpos * 0.44 + vec3(0.0, wpos.z * 0.18, 0.0), w).rgb, n * 0.4);
+	rock = mix(rock, vec3(dot(rock, vec3(0.3, 0.59, 0.11))), 0.4) * vec3(0.84, 0.82, 0.77);
 	float strata = sin(wpos.y * 2.6 + n * 6.0) * 0.5 + 0.5;
 	rock *= mix(0.72, 1.05, smoothstep(0.25, 0.75, strata)) * (0.8 + 0.35 * n2);
 	// moss and grass on anything facing up
-	float up = smoothstep(0.8, 0.95, wnrm.y + (n2 - 0.5) * 0.2);
+	float up = smoothstep(0.48, 0.84, wnrm.y + (n2 - 0.5) * 0.5);
 	vec3 moss = tri(1, wpos, w).rgb * vec3(0.38, 0.52, 0.26);
 	vec3 col = mix(rock, moss, up);
 	// wet and dark in the spray around the fall, a streak of algae under the lip

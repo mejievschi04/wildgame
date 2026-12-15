@@ -1,6 +1,6 @@
 class_name WaterFx
 extends Node
-## Shared water reactions: a few surface rings, a small splash pool, the muffled underwater pass.
+## Shared water reactions: a few surface rings, a small splash pool, the sound and sight of being under (Underwater).
 ## No per-water simulation. The shader reads the rings; this node only keeps four of them.
 
 const SLOTS := 4
@@ -11,6 +11,7 @@ var _slot := 0
 var _splash: Array[GPUParticles3D] = []
 var _splash_i := 0
 var _under := 0.0
+var _view: Underwater
 var _lp: AudioEffectLowPassFilter
 var _bed: AudioStreamPlayer3D
 var _bubble_t := 0.0
@@ -110,27 +111,25 @@ func _process(delta: float) -> void:
 func _underwater(delta: float) -> void:
 	if world == null or world.day_night == null:
 		return
-	var cam := get_viewport().get_camera_3d()
-	var target := 0.0
-	if cam:
-		var d := world.submersion_depth(cam.global_position)
-		target = clampf(d / 0.45, 0.0, 1.0)
-	if target < 0.001 and _under < 0.001:
-		return
-	_under = lerpf(_under, target, 1.0 - exp(-6.0 * delta))
+	if _view == null:
+		_view = Underwater.new()
+		_view.name = "Underwater"
+		_view.world = world
+		add_child(_view)
+	_view.update(delta)
+	_under = _view.amount
 	if _lp:
 		var hz := lerpf(20000.0, 650.0, _under)
 		if absf(_lp.cutoff_hz - hz) > 40.0:
 			_lp.cutoff_hz = hz
 	if _under < 0.02:
 		return
+	# the air's own haze ends at the surface: the water's is drawn by Underwater
 	var env := world.day_night.environment
-	var murk := 0.45
-	if cam and world.creek_level_at(cam.global_position.x, cam.global_position.z, true) > -1000.0:
-		murk = 0.75
-	env.fog_density = lerpf(env.fog_density, lerpf(0.02, 0.09, murk), _under)
-	env.fog_light_color = env.fog_light_color.lerp(Color(0.04, 0.12, 0.16).lerp(Color(0.07, 0.09, 0.05), murk - 0.45), _under)
-	env.fog_aerial_perspective = lerpf(env.fog_aerial_perspective, 0.15, _under)
+	env.fog_density = lerpf(env.fog_density, 0.0, _under)
+	env.fog_height_density = lerpf(env.fog_height_density, 0.0, _under)
+	env.fog_sky_affect = lerpf(env.fog_sky_affect, 0.0, _under)
+	env.volumetric_fog_enabled = false
 
 
 func _bed_audio(delta: float) -> void:

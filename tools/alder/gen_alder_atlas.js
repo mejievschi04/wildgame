@@ -104,7 +104,9 @@ const layer = new Float32Array(W * H);     // how many leaves already lie under 
 
 function put(i, c, a, h, r) {
   // "over" compositing of an opaque-ish leaf/twig fragment
-  const k = a;
+  // a texel nothing covers yet takes the leaf's colour whole: blending it over black drew a dark rim round every
+  // leaf, and the mip levels spread that rim over the crown
+  const k = alpha[i] <= 0 ? 1 : a;
   col[i * 3] = mix(col[i * 3], c[0], k); col[i * 3 + 1] = mix(col[i * 3 + 1], c[1], k); col[i * 3 + 2] = mix(col[i * 3 + 2], c[2], k);
   if (a > 0.5) { if (alpha[i] > 0.5) ao[i] = Math.max(0.82, ao[i] - 0.04); layer[i] += 1; }
   alpha[i] = Math.max(alpha[i], a);
@@ -223,14 +225,14 @@ function drawLeaf(leaf) {
 }
 
 function makeLeaf(x, y, dir, young) {
-  const len = young ? rr(46, 70) : rr(68, 104);
+  const len = young ? rr(30, 44) : rr(42, 64);
   const nveins = young ? 6 : Math.round(rr(6, 8));
   const v0 = rr(0.1, 0.14);
   const lum = rr(0.86, 1.14);   // each leaf catches the light differently (age, angle): no two the same green
   const blue = rnd() < 0.3 ? rr(0.01, 0.03) : 0;
   const g = (young
-    ? [rr(0.27, 0.33), rr(0.40, 0.46), rr(0.13, 0.17)]
-    : [rr(0.13, 0.19), rr(0.25, 0.33), rr(0.07, 0.11) + blue]).map(v => v * lum);
+    ? [rr(0.34, 0.40), rr(0.41, 0.46), rr(0.17, 0.22)]
+    : [rr(0.21, 0.28), rr(0.28, 0.36), rr(0.11, 0.15) + blue]).map(v => v * lum);
   return {
     x, y, dir, len, young,
     wid: rr(0.36, 0.44),                    // half-width at the widest, in leaf lengths (a broad leaf)
@@ -267,7 +269,7 @@ const covered = () => {
 };
 const leaves = [];
 let tries = 0;
-while (tries < 60000 && leaves.length < 1400) {
+while (tries < 90000 && leaves.length < 2600) {
   tries++;
   const s = stems[Math.floor(rnd() * stems.length)];
   const [ax, ay] = awayFromTwig(s[0] + rr(-3, 3), s[1] + rr(-3, 3));
@@ -289,7 +291,8 @@ function fillGaps(maxAdd) {
     for (const l of leaves) { const dx = x - l.x, dy = y - l.y; if (dx * dx + dy * dy < (l.len * 0.75) ** 2) { bare = false; break; } }
     if (!bare) continue;
     const [ax, ay] = awayFromTwig(x, y);
-    const len = rr(60, 90);
+    if (rnd() < 0.3) continue;   // daylight between the leaves
+    const len = rr(40, 60);
     const l = makeLeaf(x - ax * len * 0.55, y - ay * len * 0.55, Math.atan2(ay, ax) + rr(-0.4, 0.4), rnd() < 0.12);
     l.len = len;
     if (leafInside(l) >= 0.8) { leaves.push(l); added++; }

@@ -17,5 +17,5 @@ float cloud_shadow(vec3 p) {
 	v += texture(cloud_noise, uv * 2.13 + vec2(0.17, 0.41)).r * 0.28;
 	v += texture(cloud_noise, uv * 4.7 + vec2(0.63, 0.29)).r * 0.17;
 	float cover = clamp(cloud_cover, 0.0, 1.0);
-	return smoothstep(0.6 - cover * 0.42, 0.8 - cover * 0.3, v);
+	return smoothstep(0.56 - cover * 0.36, 0.69 - cover * 0.21, v);
 }

@@ -1,5 +1,8 @@
 extends TestCase
 
+const RECIPES := [&"stone_axe", &"bandage", &"flint_knife", &"torch", &"spear", &"club", &"rope", &"meat_skewer", &"fish_skewer"]
+const PIECES := [&"campfire", &"canopy", &"leaf_bed"]
+
 
 func test_open_night_limits_lists() -> void:
 	var session := Node.new()
@@ -19,38 +22,38 @@ func test_open_night_limits_lists() -> void:
 
 
 func test_lists_the_first_night_set() -> void:
-	eq(FirstNightKit.RECIPES.size(), 2, "two recipes")
+	eq(FirstNightKit.RECIPES, RECIPES, "the recipes the HUD and the opening missions ask for")
 	eq(FirstNightKit.RECIPES[0], &"stone_axe", "stone axe is first")
 	eq(FirstNightKit.RECIPES[1], &"bandage", "bandage is second")
-	eq(FirstNightKit.PIECES.size(), 2, "two pieces")
+	eq(FirstNightKit.PIECES, PIECES, "the pieces the HUD and the opening missions ask for")
 	eq(FirstNightKit.PIECES[0], &"campfire", "campfire is first")
 	eq(FirstNightKit.PIECES[1], &"canopy", "canopy is second")
 
 
 func test_allowed_recipe_accepts_only_the_kit() -> void:
 	var kit := FirstNightKit.new()
-	check(kit.allowed_recipe(&"stone_axe"), "stone axe allowed")
-	check(kit.allowed_recipe(&"bandage"), "bandage allowed")
-	for id in [&"torch", &"flint_knife", &"spear", &"waterskin", &"campfire", &"canopy", &""]:
+	for id: StringName in RECIPES:
+		check(kit.allowed_recipe(id), "%s allowed" % id)
+	for id in [&"bow", &"bone_knife", &"workbench_kit", &"waterskin", &"campfire", &"canopy", &""]:
 		check(not kit.allowed_recipe(StringName(id)), "%s is not a kit recipe" % id)
 	var listed := 0
 	for recipe: RecipeData in ItemDB.all_recipes():
 		if kit.allowed_recipe(recipe.id):
 			listed += 1
-	eq(listed, 2, "no other table recipe is allowed")
+	eq(listed, RECIPES.size(), "no other table recipe is allowed")
 
 
 func test_allowed_piece_accepts_only_the_kit() -> void:
 	var kit := FirstNightKit.new()
-	check(kit.allowed_piece(&"campfire"), "campfire allowed")
-	check(kit.allowed_piece(&"canopy"), "canopy allowed")
-	for id in [&"hut", &"bonfire", &"lookout", &"leaf_bed", &"stone_axe", &"bandage", &""]:
+	for id: StringName in PIECES:
+		check(kit.allowed_piece(id), "%s allowed" % id)
+	for id in [&"hut", &"bonfire", &"lookout", &"workbench", &"stone_axe", &"bandage", &""]:
 		check(not kit.allowed_piece(StringName(id)), "%s is not a kit piece" % id)
 	var listed := 0
 	for id: StringName in ItemDB.piece_order:
 		if kit.allowed_piece(id):
 			listed += 1
-	eq(listed, 2, "no other table piece is allowed")
+	eq(listed, PIECES.size(), "no other table piece is allowed")
 
 
 func test_axe_and_bandage_are_hand_recipes() -> void:

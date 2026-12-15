@@ -86,6 +86,9 @@ void fragment() {
 	float creek = tm.r + (n2 - 0.5) * 0.25;
 	float mud = max(1.0 - smoothstep(0.25, 1.3, h + (n2 - 0.5) * 0.7), smoothstep(0.15, 0.45, creek));
 	float pebbles = max(1.0 - smoothstep(-0.75, -0.2, h + (n2 - 0.5) * 0.3), smoothstep(0.55, 0.85, creek));
+	// Exposed gravel bars alternate with damp silt along the waterline.
+	float gravel = smoothstep(0.37, 0.63, n1 * 0.55 + n2 * 0.45);
+	pebbles = max(pebbles, gravel * (1.0 - smoothstep(0.18, 1.1, h)));
 	// steep ground and the scree of eroded gullies are bare rock; the highest summits too
 	// the slope's form, baked from the eroded relief: G gullies (hollows), B ridges and spurs
 	float hollow = smoothstep(0.1, 0.7, tm.g);
@@ -94,8 +97,14 @@ void fragment() {
 	// bare rock: steep ground and the crests; gentle mountain slopes keep a skin of alpine turf up to ~260 m
 	float rock = max(smoothstep(0.24, 0.44, slope + (n2 - 0.5) * 0.08 + crest * 0.12 - hollow * 0.06),
 		smoothstep(260.0, 320.0, h + n1 * 20.0) * smoothstep(0.12, 0.25, slope));
+	// Expose fractured stone on the shoulders of ridges below the snow line.
+	float shoulder = smoothstep(25.0, 90.0, h) * smoothstep(0.035, 0.17, slope);
+	rock = max(rock, shoulder * smoothstep(0.32, 0.64, n1 * 0.58 + n2 * 0.42 + crest * 0.32 - hollow * 0.22));
 	float northern_range = smoothstep(0.1, 0.6, taiga_at(wpos.xz) + tundra_at(wpos.xz) * 0.5);   // the snowy plateau
 	float snow_line = mix(278.0, 165.0, northern_range);
+	// Snow clings to the cool western divide, streaked by exposed ribs of rock.
+	float divide = 1.0 - smoothstep(0.62, 1.0, length((wpos.xz - vec2(-2810.0, -772.0)) / vec2(186.0, 510.0)));
+	snow_line = mix(snow_line, 134.0 + (n1 - 0.5) * 46.0, divide);
 	// snow lies longest in the gullies and the shaded hollows, and the wind strips it from the crests
 	float snow = smoothstep(snow_line, snow_line + 30.0, h + n1 * 6.0 + hollow * 45.0 - crest * 25.0)
 		* (1.0 - smoothstep(0.4, 0.58, slope - hollow * 0.12));
@@ -132,7 +141,7 @@ void fragment() {
 	vec2 uv = wpos.xz * tile;
 	// The ground is seen almost edge-on, so the hardware picks a blurry mip by about 8 m. Hold a sharp
 	// mip through the first few dozen metres, then ease back so the horizon does not shimmer.
-	float lod_bias = mix(-3.0, -1.0, smoothstep(36.0, 120.0, cam_d));
+	float lod_bias = mix(-1.35, -0.35, smoothstep(12.0, 95.0, cam_d));
 	// Rock: true triplanar (three projections blended by the normal). Picking only the dominant vertical plane
 	// left hard zigzag seams wherever a slope turned through 45° and stretched the texture in between.
 	vec3 tw = pow(abs(wnrm), vec3(4.0));
@@ -143,6 +152,10 @@ void fragment() {
 	vec3 nrm = vec3(0.0);
 	vec3 arm = vec3(0.0);
 	float total = 0.0;
+	// The soil scans' own light and dark, as a ratio to their mean. The painted ground colours below are multiplied by
+	// it: laid on flat they buried the scan, and the ground read as coloured paper.
+	float grain = 0.0;
+	float soil_w = 0.0;
 	// Past ~70 m a ground texel is smaller than a pixel: its normal and roughness maps no longer show, so they are
 	// not read (two fetches per layer, three per rock projection, on most of the terrain on screen).
 	bool detail = cam_d < 70.0;
@@ -153,10 +166,18 @@ void fragment() {
 		vec3 nrm_i;
 		vec3 arm_i;
 		if (i == 3 || i == 6) {
-			vec3 px = vec3(wpos.zy * rs, float(i));
-			vec3 py = vec3(wpos.xz * rs, float(i));
-			vec3 pz = vec3(wpos.xy * rs, float(i));
+			// Break the regular grid on large rock faces with warped strata.
+			vec3 strata = wpos + vec3(n2, n1, 1.0 - n2) * 1.5;
+			strata.y += sin(wpos.x * 0.063 + wpos.z * 0.09) * 1.3;
+			vec3 px = vec3(strata.zy * rs, float(i));
+			vec3 py = vec3(strata.xz * rs, float(i));
+			vec3 pz = vec3(strata.xy * rs, float(i));
 			a = texture(albedo_tex, px, lod_bias).rgb * tw.x + texture(albedo_tex, py, lod_bias).rgb * tw.y + texture(albedo_tex, pz, lod_bias).rgb * tw.z;
+			if (!detail) {
+				vec2 uv_wall = vec2(strata.x + strata.z * 0.82, strata.y - strata.z * 0.26);
+				vec3 b = texture(albedo_tex, vec3(uv_wall * rs * 0.31, float(i)), lod_bias).rgb;
+				a = mix(a, b, 0.25 + 0.44 * n1);
+			}
 			if (detail) {
 				nrm_i = texture(normal_tex, px, lod_bias).rgb * tw.x + texture(normal_tex, py, lod_bias).rgb * tw.y + texture(normal_tex, pz, lod_bias).rgb * tw.z;
 				arm_i = texture(arm_tex, px, lod_bias).rgb * tw.x + texture(arm_tex, py, lod_bias).rgb * tw.y + texture(arm_tex, pz, lod_bias).rgb * tw.z;
@@ -172,11 +193,28 @@ void fragment() {
 			if (detail) {
 				nrm_i = texture(normal_tex, vec3(u, float(i)), lod_bias).rgb;
 				arm_i = texture(arm_tex, vec3(u, float(i)), lod_bias).rgb;
+				// Match the rotated scan in tangent space (+X, -Z).
+				if (mixv > 0.0) {
+					vec3 rot = texture(normal_tex, vec3(u2, float(i)), lod_bias).rgb;
+					rot.xy = mat2(vec2(0.8, -0.6), vec2(0.6, 0.8)) * (rot.xy - 0.5) + 0.5;
+					nrm_i = mix(nrm_i, rot, mixv);
+					arm_i = mix(arm_i, texture(arm_tex, vec3(u2, float(i)), lod_bias).rgb, mixv);
+				}
 			} else {
 				nrm_i = vec3(0.5, 0.5, 1.0);
 				arm_i = vec3(1.0, 0.9, 0.0);
 			}
 		}
+		float ratio = 1.0;
+		if (i == 0 || i == 1 || i == 9) {
+			const vec3 LUM = vec3(0.299, 0.587, 0.114);
+			ratio = clamp(dot(a, LUM) / max(dot(textureLod(albedo_tex, vec3(u, float(i)), 8.0).rgb, LUM), 0.01), 0.25, 2.4);
+			grain += ratio * w[i];
+			soil_w += w[i];
+		}
+		float relief = 1.0 - smoothstep(42.0, 70.0, cam_d);
+		nrm_i = mix(vec3(0.5, 0.5, 1.0), nrm_i, relief);
+		arm_i = mix(vec3(1.0, 0.9, 0.0), arm_i, relief);
 		if (i == 1) {
 			// Meadow: keep the scan's detail (its brightness) but give it living colour — lush green with
 			// drier, yellowed patches (the same macro noise drives the grass blades' colour).
@@ -185,9 +223,9 @@ void fragment() {
 			float lush = smoothstep(0.38, 0.72, texture(macro_noise, wpos.xz * 0.009 + vec2(0.17, 0.63)).r);
 			// (the scan is pale dry earth: left alone it showed through as khaki between the clumps)
 			// two greens and a straw, so a field is not one colour; the scan's brightness stays in the grain
-			vec3 meadow = mix(vec3(0.11, 0.21, 0.055), vec3(0.28, 0.25, 0.11), dry * 0.55);
-			meadow = mix(meadow, vec3(0.09, 0.18, 0.05), lush * 0.4);
-			a = mix(a, meadow * clamp(lum / 0.32, 0.55, 1.45), 0.7);
+			vec3 meadow = mix(vec3(0.135, 0.17, 0.06), vec3(0.28, 0.24, 0.115), dry * 0.55);
+			meadow = mix(meadow, vec3(0.1, 0.145, 0.045), lush * 0.4);
+			a = mix(a, meadow * ratio, 0.7);
 			// alpine turf: higher up the sward is shorter, olive and straw-coloured, patched with lichen
 			float alp = smoothstep(70.0, 220.0, h);
 			a = mix(a, a * vec3(1.08, 0.98, 0.72) * mix(1.0, 1.15, n2), alp * 0.65);
@@ -198,7 +236,11 @@ void fragment() {
 			// ground a blur past the first few metres, once the mip had averaged the scan away.
 			float ls = dot(a, vec3(0.299, 0.587, 0.114));
 			float grain = clamp(0.84 + (ls - 0.52) * 1.25, 0.6, 1.2);
-			vec3 snow_col = vec3(0.90, 0.93, 0.97) * grain;
+			// Under the noon sun an albedo of 0.9+ clipped to one flat white and the slope's shading was lost:
+			// 0.8 keeps every drift, ridge and hollow readable. Wind drifts and blue hollows break the sheet.
+			float drift = texture(macro_noise, wpos.xz * 0.045 + vec2(0.71, 0.29)).r;
+			vec3 snow_col = vec3(0.78, 0.82, 0.87) * grain * (0.9 + 0.16 * drift);
+			snow_col = mix(snow_col, snow_col * vec3(0.86, 0.92, 1.04), hollow * 0.55);
 			a = mix(snow_col, snow_col * water_glint * vec3(1.15, 1.05, 0.92), 0.28);
 		}
 		if (i == 3) {
@@ -213,15 +255,16 @@ void fragment() {
 			vec3 tone = mix(vec3(1.08, 0.98, 0.84), vec3(0.86, 0.9, 0.96), smoothstep(0.35, 0.65, m));
 			tone = mix(tone, vec3(0.7, 0.68, 0.66), smoothstep(0.62, 0.8, n1) * 0.6);
 			a *= tone * mix(1.0, 0.62, hollow) * mix(1.0, 1.28, crest);
+			float rift = texture(macro_noise, vec2(wpos.x * 0.006 + wpos.z * 0.014, wpos.y * 0.004)).r;
+			a *= mix(vec3(1.0), vec3(0.56, 0.72, 0.86) * mix(0.48, 1.12, smoothstep(0.31, 0.74, rift)), smoothstep(15.0, 66.0, h));
 		}
 		if (i == 0) {
 			// Forest floor: dark, damp litter with mossy patches (no bright bare dirt under the trees).
 			// moss and low green growth in broad patches, so a slope under open trees isn't one flat brown sheet
 			float moss = smoothstep(0.3, 0.62, n2 + (n1 - 0.5) * 0.5 + (texture(macro_noise, wpos.xz * 0.11).r - 0.5) * 0.35);
 			float damp = smoothstep(0.55, 0.82, n1);
-			float l0 = dot(a, vec3(0.299, 0.587, 0.114));
-			vec3 litter = vec3(0.32, 0.22, 0.12) * (l0 / 0.32);   // brown needles and leaves, not orange sand
-			vec3 green = vec3(0.16, 0.26, 0.08) * (l0 / 0.32);    // moss
+			vec3 litter = vec3(0.2, 0.14, 0.085) * ratio;   // brown needles and leaves, not orange sand
+			vec3 green = vec3(0.12, 0.15, 0.055) * ratio;    // moss
 			a = mix(a, mix(litter, green, moss), 0.78) * mix(0.9, 0.76, damp);
 		}
 		alb += a * w[i];
@@ -231,6 +274,7 @@ void fragment() {
 	}
 	total = max(total, 0.0001);
 	alb /= total; nrm /= total; arm /= total;
+	grain = soil_w > 0.01 ? mix(1.0, grain / soil_w, min(soil_w * 2.0, 1.0)) : 1.0;
 	vec3 biome = texture(biome_tint, wpos.xz / map_size + 0.5).rgb;
 	alb *= mix(0.96, 1.04, n1) * mix(vec3(1.0), biome, 0.14);
 	// Wet darkening near the waterline.
@@ -287,8 +331,8 @@ void fragment() {
 	// grass on bare ground past the first few metres.
 	float sward = clamp(grassy, 0.0, 1.0) * (1.0 - smoothstep(grass_radius * 0.45, grass_radius * 0.95, cam_d)) * (1.0 - wet);
 	// warm olive, not grey: lit by the blue sky a darker, neutral base read as slate between the clumps
-	vec3 sward_col = mix(vec3(0.10, 0.115, 0.04), vec3(0.14, 0.15, 0.055), smoothstep(3.0, grass_radius * 0.6, cam_d));
-	alb = mix(alb, sward_col * (0.8 + 0.4 * n2), sward * 0.8);
+	vec3 sward_col = mix(vec3(0.085, 0.09, 0.038), vec3(0.135, 0.145, 0.055), smoothstep(3.0, grass_radius * 0.6, cam_d));
+	alb = mix(alb, sward_col * (0.8 + 0.4 * n2) * grain, sward * 0.8);
 	// under the trees: dark, damp humus between the forest-floor plants
 	// out to where the 3D plants thin, so the walk through a stand is litter and moss, not the pale scan
 	float humus = smoothstep(0.35, 0.75, forest) * (1.0 - smoothstep(0.45, 0.65, slope)) * (1.0 - w[2] - w[4] - w[5])
@@ -297,16 +341,30 @@ void fragment() {
 	float mossy = smoothstep(0.35, 0.65, n2 + (n1 - 0.5) * 0.5 + (texture(macro_noise, wpos.xz * 0.11).r - 0.5) * 0.35);
 	float pocket = smoothstep(0.6, 0.85, n1);
 	// brown needles, moss, and a damper pocket. The canopy's shade darkens it further.
-	vec3 humus_col = mix(vec3(0.2, 0.14, 0.08), vec3(0.1, 0.16, 0.05), mossy * 0.85);
+	vec3 humus_col = mix(vec3(0.15, 0.105, 0.065), vec3(0.095, 0.115, 0.045), mossy * 0.75);
 	humus_col = mix(humus_col, humus_col * 0.8, pocket * 0.45);
-	alb = mix(alb, humus_col * (0.85 + 0.3 * n2), clamp(humus, 0.0, 1.0) * 0.62);
-	alb = mix(alb, alb * vec3(0.82, 0.95, 0.72), far * w[1] * (1.0 - wet));
-	// beyond the impostors: the ground under a canopy is in its shade and reads as a dark green mass of crowns
+	alb = mix(alb, humus_col * (0.85 + 0.3 * n2) * grain, clamp(humus, 0.0, 1.0) * 0.62);
+	alb = mix(alb, alb * vec3(0.88, 0.92, 0.74), far * w[1] * (1.0 - wet));
+	// Past the 3D grass the field keeps its tussocks: dark gaps and pale heads at two scales. Without them the meadow
+	// turned into a mown lawn where the cards stopped.
+	float tus = texture(macro_noise, wpos.xz * 0.43 + vec2(0.19, 0.47), -0.7).r * 0.6 + texture(macro_noise, wpos.xz * 0.15 + vec2(0.83, 0.21), -0.7).r * 0.4;
+	float tussock = smoothstep(grass_radius * 0.45, grass_radius * 0.95, cam_d) * grassy * (1.0 - wet);
+	alb *= mix(vec3(1.0), mix(vec3(0.5, 0.56, 0.52), vec3(1.34, 1.24, 1.02), smoothstep(0.3, 0.7, tus)), tussock * 0.85);
+	// Macro variation: seen from a ridge the valley was one flat green. Broad fields of fresher and drier grass,
+	// lighter crests and darker hollows give the far land the patchwork a real landscape has.
+	float fk = smoothstep(60.0, 450.0, cam_d);
+	float fm1 = texture(macro_noise, wpos.xz * 0.0013 + vec2(0.41, 0.07)).r;
+	float fm2 = texture(macro_noise, wpos.xz * 0.0041 + vec2(0.13, 0.77)).r;
+	vec3 field = mix(vec3(0.82, 0.9, 0.7), vec3(1.14, 1.05, 0.82), smoothstep(0.3, 0.7, fm1)) * (0.86 + 0.28 * fm2);
+	alb = mix(alb, alb * field, fk * (1.0 - w[5]) * (1.0 - wet) * 0.75);
+	alb *= 1.0 + (crest * 0.14 - hollow * 0.16) * fk * (1.0 - w[5]);
+	// beyond the impostors: the ground under a canopy is in its shade and reads as a dark green mass of crowns.
+	// It starts where the impostors start, so a far stand stands on its own shade, not as dark rows on a lawn.
 	float canopy = smoothstep(0.25, 0.8, forest);
-	alb = mix(alb, vec3(0.05, 0.075, 0.035) * (0.8 + 0.4 * n1), canopy * smoothstep(400.0, 1500.0, cam_d) * 0.85);
+	alb = mix(alb, vec3(0.05, 0.075, 0.035) * (0.8 + 0.4 * n1), canopy * smoothstep(180.0, 1200.0, cam_d) * 0.85);
 	alb *= mix(1.0, 0.62, far * canopy);
 	// beyond the impostors the snowy taiga's canopy reads grey-white, not the summer forest's dark green
-	alb = mix(alb, vec3(0.62, 0.66, 0.68) * (0.85 + 0.3 * n1), tg * canopy * smoothstep(400.0, 1500.0, cam_d) * 0.7);
+	alb = mix(alb, vec3(0.62, 0.66, 0.68) * (0.85 + 0.3 * n1), tg * canopy * smoothstep(180.0, 1200.0, cam_d) * 0.7);
 	ALBEDO = alb * mix(1.0, 0.58, cloud_shadow(wpos));
 	NORMAL_MAP = nrm;
 	NORMAL_MAP_DEPTH = 1.0;

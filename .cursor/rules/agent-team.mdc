@@ -1,0 +1,45 @@
+---
+description: Project manager splits a goal into tasks, role agents do the work, verifier checks the result
+alwaysApply: true
+---
+
+# Echipă de agenți
+
+WILDBOUND se lucrează pe roluri. Răspunde utilizatorului în română.
+
+| Rol | Poate edita |
+|---|---|
+| systems | `core/`, `autoload/` |
+| world | `world/` |
+| player | `player/`, `game/` |
+| interface | `ui/` |
+| content | `data/`, `locale/` |
+| verifier | nimic; doar citește și rulează teste |
+
+`scenes/` și `tests/` nu au proprietar fix. Le atribui explicit, câte unui singur rol, în promptul acelui rol.
+
+Utilizatorul spune doar rezultatul. Nu îl pune să aleagă roluri. Pentru o întrebare scurtă lucrezi tu. Pentru o schimbare, întâi `project-manager`, apoi execuți planul lui.
+
+1. Pornește rolurile din același val într-un singur mesaj. În prompt: scopul, fișierele permise, fișierele interzise, contractul de păstrat.
+2. După ce valul a raportat, pornește valul următor. La ultimul val, `verifier`. Nu închide sarcina înainte de verdict.
+3. La verdict `return`, reia doar rolul numit, cu constatările, apoi `verifier` încă o dată.
+4. Nu reimplementa tu munca rolului. Nu lăsa două roluri să scrie același fișier.
+
+Exemplu de cerere care trebuie împărțită: o rețetă nouă e content (JSON și stringuri) plus systems (dacă loaderul nu cunoaște câmpul) plus interface (dacă ecranul de crafting trebuie să arate ceva nou).
+
+## Claude face vizualul lumii și personajele
+
+Claude se descurcă mai bine la look-ul din `world/` și la personaje. Nu îl chema pentru `ui/`: temă, iconițe, layout și restul interfeței le face rolul `interface` din Cursor.
+
+Pentru look-ul lumii și personaje nu porni rolul Cursor pe aceleași fișiere. Îl pornești din rădăcina proiectului, apoi verifier-ul Cursor.
+
+E vizual de lume: materiale, lumini, efecte, dressing, modele, animație. E personaj: corp, viewmodel, NPC, oameni din poveste, înfățișarea animalelor. Logica (AI, inventar, salvare, tabele) și toată interfața rămân la rolurile Cursor.
+
+| Sarcină | Agent Claude |
+|---|---|
+| look în `world/`, NPC, animale | `world` |
+| corp, viewmodel, `player/`, `game/` | `player` |
+
+`claude -p --agent <rol> --permission-mode acceptEdits --allowedTools "Read,Grep,Glob,Edit,Write,Bash,PowerShell" "<sarcina, cu fișierele permise>"`
+
+Lume și personaje în aceeași sarcină: o singură comandă, fără `--agent`, ca Claude să-și împartă cele două roluri. Adu raportul în română, apoi verifier-ul Cursor.

@@ -9,6 +9,7 @@ const SUITES := [
 	"res://tests/test_survival.gd",
 	"res://tests/test_save.gd",
 	"res://tests/test_world.gd",
+	"res://tests/test_swim.gd",
 	"res://tests/test_day_pressure.gd",
 	"res://tests/test_building.gd",
 	"res://tests/test_audio.gd",
@@ -45,11 +46,16 @@ const SUITES := [
 	"res://tests/test_chapter_3.gd",
 	"res://tests/test_chapter_4.gd",
 	"res://tests/test_chapter_5.gd",
+	"res://tests/test_chapter_6.gd",
+	"res://tests/test_chapter_7.gd",
+	"res://tests/test_chapter_steps.gd",
+	"res://tests/test_placement_kits.gd",
 	"res://tests/test_endings.gd",
 	"res://tests/test_side_quests.gd",
 	"res://tests/test_world_events.gd",
 	"res://tests/test_minerals.gd",
 	"res://tests/test_ground_dig.gd",
+	"res://tests/test_rock_break.gd",
 ]
 
 

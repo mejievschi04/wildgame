@@ -1,20 +1,20 @@
 class_name MapData
 extends RefCounted
 ## The world map: the ground seen from above, plus fog of war. The picture itself is relief.png
-## (the old square, cropped to the wide valley); paint() is the same view, used only when that picture is missing.
+## (the whole square valley); paint() is the same view, used only when that picture is missing.
 ##
 ## paint(): hillshaded relief on tanned-hide colours, contour lines, ink rivers and lake, stippled forest,
 ## snowy peaks. Pure function of the world's heights (deterministic per SEED), cached to user://.
 ## Exploration: a coarse grid over the playable rectangle; cells around the player are revealed as they walk.
 
 const RES_X := 2048  # map image width (~3.9 m per pixel across the 8 km)
-const RES_Z := 1024  # map image depth; with RES_X the hide is 2:1
+const RES_Z := 2048  # map image depth; with RES_X the hide is square
 const FOG_X := 256  # exploration grid, east–west (~31 m cells)
-const FOG_Z := 128  # exploration grid, north–south (same cell size)
+const FOG_Z := 256  # exploration grid, north–south (same cell size)
 const REVEAL_RADIUS := 110.0
 const START_REVEAL := 420.0
 const CONTOUR := 12.0  # metres between contour lines
-const CACHE_VERSION := 4
+const CACHE_VERSION := 5
 
 
 static func extent_x() -> float:
@@ -38,8 +38,8 @@ static func from_uv(uv: Vector2) -> Vector2:
 	return Vector2(uv.x * 2.0 * extent_x() - extent_x(), uv.y * 2.0 * extent_z() - extent_z())
 
 
-## relief.png is the old square (−PLAYABLE_X…PLAYABLE_X on both axes). The playable valley is the
-## central band, so the hide on the map screen is width:depth = PLAYABLE_X:PLAYABLE_Z.
+## relief.png is the square −PLAYABLE_X…PLAYABLE_X on both axes. A square valley gets it unchanged;
+## a narrower one keeps the central band, so the hide is width:depth = PLAYABLE_X:PLAYABLE_Z.
 static func fit_playable(img: Image) -> Image:
 	if img == null or img.get_width() < 2:
 		return img

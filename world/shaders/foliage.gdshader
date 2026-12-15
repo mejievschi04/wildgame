@@ -28,6 +28,8 @@ uniform float far_begin = 0.0;   // FarForest copies: hidden closer than this (t
 uniform bool shadow_caster = false;  // the shadow-only copy: same wind and the same alpha cut, nothing else
 
 varying float v_ao;
+varying vec3 v_growth;
+varying vec3 v_branch;
 varying float v_cloud;
 global uniform float snow_loading;
 varying float v_snow;  // snow lying on the branches (the cold north): more on top, on upward-facing cards
@@ -39,6 +41,8 @@ global uniform vec3 canopy_transmit;  // DayNight: yellow-green at noon, gold wh
 
 void vertex() {
 	v_ao = 1.0;
+	v_growth = vec3(1.0);
+	v_branch = VERTEX;
 	v_snow = 0.0;
 	v_cloud = 0.0;
 	// The shadow map only needs the swayed silhouette. Snow, crown normals and cloud shade never reach it.
@@ -49,9 +53,15 @@ void vertex() {
 		float crown_h = smoothstep(0.22, 0.62, clamp(VERTEX.y / max(height_ref, 0.1), 0.0, 1.0));
 		v_snow = snow_crown ? smoothstep(0.2, 0.65, cold) * crown_h : 0.0;
 		if (crown) {
+			float tree = fract(sin(dot(MODEL_MATRIX[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
+			float tips = smoothstep(0.45, 1.0, VERTEX.y / max(height_ref, 0.1));
+			v_growth = mix(vec3(0.88, 0.95, 0.98), vec3(1.14, 1.02, 0.86), tree);
+			float bough = dot(VERTEX, vec3(1.3, 1.68, 1.92));
+			float flush = smoothstep(-0.6, 0.8, sin(bough) + 0.45 * cos(bough * 2.7));
+			v_growth *= mix(vec3(0.78, 0.84, 0.84), vec3(1.26, 1.17, 0.96), tips * 0.58 + flush * 0.42);
 			vec3 out_dir = vec3(VERTEX.x, (VERTEX.y - crown_center) * 0.45, VERTEX.z);
 			float r = length(VERTEX.xz);
-			NORMAL = normalize(mix(NORMAL, normalize(out_dir + vec3(0.0, 0.15, 0.0)), 0.75));
+			NORMAL = normalize(mix(NORMAL, normalize(out_dir + vec3(0.0, 0.15, 0.0)), 0.6));
 			// the crown's inside and underside are shaded, but light still filters through needles: not black
 			v_ao = mix(0.62, 1.0, clamp(r / crown_radius, 0.0, 1.0)) * mix(0.8, 1.0, clamp((VERTEX.y - crown_center) / crown_radius * 0.5 + 0.5, 0.0, 1.0));
 		}
@@ -88,7 +98,7 @@ void fragment() {
 	// Mip levels average a leaf's alpha with the gaps around it, so a fixed cut thins a far crown into a lace of
 	// holes. The cut is lowered as the mip level rises: the far crown keeps the coverage it has up close.
 	float mip = textureQueryLod(albedo_tex, UV).x;
-	ALPHA_SCISSOR_THRESHOLD = alpha_cut * mix(1.0, 0.6, clamp(mip * 0.2, 0.0, 1.0));
+	ALPHA_SCISSOR_THRESHOLD = alpha_cut * mix(1.0, 0.7, clamp(mip * 0.2, 0.0, 1.0));
 	// Leaves right in front of the eye thin out (standing at a trunk you'd push the branches aside): the
 	// screen no longer fills with dark needles while chopping. The shadow copy uses the same cut, so the
 	// shadow still matches the crown.
@@ -99,7 +109,7 @@ void fragment() {
 	} else {
 		// The outside of the crown keeps the leaf. The inside is darker and sky-lit (blue-green), so a stand
 		// reads as a volume with cold shade, not a flat card.
-		vec3 leaf = c.rgb * color_mul;
+		vec3 leaf = c.rgb * color_mul * v_growth;
 		float shade = clamp(1.0 - v_ao, 0.0, 1.0);
 		leaf *= mix(1.0, v_ao, crown ? 0.55 : 0.35);
 		leaf = mix(leaf, leaf * vec3(0.84, 0.94, 1.04), shade * 0.4);
@@ -108,7 +118,7 @@ void fragment() {
 		// A warm crown has no snow on any leaf, so the clump hash is skipped for the whole tree.
 		float snow = 0.0;
 		if (v_snow > 0.001) {
-			float clump = smoothstep(0.22, 0.62, fract(sin(dot(floor(UV * 6.0 + VERTEX.xy), vec2(12.9898, 78.233))) * 43758.5453));
+			float clump = smoothstep(0.33, 0.65, texture(cloud_noise, (v_branch.xz + v_branch.y * vec2(0.45, 0.27)) * 0.15).r);
 			snow = clamp(v_snow * (0.55 + 0.55 * clump) * (0.8 + 0.25 * snow_loading), 0.0, 0.95);
 		}
 		ALBEDO = mix(ALBEDO, vec3(0.92, 0.94, 0.97), snow);
@@ -119,7 +129,9 @@ void fragment() {
 			NORMAL_MAP = texture(normal_tex, UV).rgb;
 		}
 		// Sun through the leaf. canopy_transmit carries the hour: gold in the afternoon, a yellower green at noon.
-		BACKLIGHT = backlight_color * canopy_transmit * (crown ? 2.8 : 2.0) * (crown ? v_ao : 1.0);
+		// It is the leaf's own colour that comes through. A fixed green here washed the texture out of every back-lit
+		// crown and left flat, fluorescent patches.
+		BACKLIGHT = leaf * (backlight_color + vec3(0.25)) * canopy_transmit * (crown ? 4.2 : 3.4) * (crown ? v_ao : 1.0);
 		float wet = clamp(rain_amount, 0.0, 1.0);
 		ALBEDO *= mix(1.0, 0.78, wet);
 		float dry_rough = (use_rough && near_leaf) ? texture(rough_tex, UV).g : 0.86;

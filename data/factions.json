@@ -11,7 +11,8 @@
 		"wants": {
 			"flint": 6,
 			"hide": 8,
-			"wood": 3
+			"wood": 3,
+			"amulet": 20
 		},
 		"gives": {
 			"meat_dried": 1,
@@ -32,7 +33,8 @@
 		],
 		"wants": {
 			"meat_cooked": 6,
-			"hide": 8
+			"hide": 8,
+			"amulet": 20
 		},
 		"gives": {
 			"flint_knife": 1,
@@ -52,7 +54,8 @@
 		"wants": {
 			"hide": 8,
 			"meat_dried": 6,
-			"stick": 1
+			"stick": 1,
+			"amulet": 20
 		},
 		"gives": {
 			"bandage": 1,

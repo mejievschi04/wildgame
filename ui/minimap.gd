@@ -4,7 +4,7 @@ extends Control
 ## The face is the same hide as the world map; the ring is bone and leather, Far Cry Primal's material.
 
 const SPAN_METRES := 960.0  # diameter of the radar; about a kilometre, so the valley reads
-const DIAMETER := 188.0
+const DIAMETER := 168.0
 const CLAN_COLOR := {
 	"north": Color("224a73"),
 	"kharum": Color("813f31"),
@@ -175,8 +175,11 @@ func _draw_chrome() -> void:
 		return
 	var c := size * 0.5
 	var rad := DIAMETER * 0.5 - 2.0
-	_chrome.draw_arc(c, rad, 0, TAU, 80, Color(0.16, 0.11, 0.07, 0.98), 9.0, true)
-	_chrome.draw_arc(c, rad - 5.5, 0, TAU, 80, Color(UITheme.OCHRE, 0.9), 1.6, true)
+	_chrome.draw_arc(c, rad, 0, TAU, 80, Color(UITheme.INK, 0.95), 11.0, true)
+	_chrome.draw_arc(c, rad - 5.5, 0, TAU, 80, Color(UITheme.GOLD_HI, 0.62), 1.6, true)
+	for quadrant in 4:
+		var a0 := quadrant * PI * 0.5
+		_chrome.draw_arc(c, rad + 5.0, a0 + 0.08, a0 + PI * 0.5 - 0.08, 32, Color(UITheme.BONE, 0.72), 1.6, true)
 	for i in 24:
 		var a := TAU * i / 24.0
 		var dir := Vector2(sin(a), -cos(a))

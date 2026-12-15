@@ -1,18 +1,21 @@
 class_name ForestWorld
 extends Node3D
-## Baked open world. The terrain mesh is still the 8.4 km square; the playable valley is a wide
-## rectangle, 8 × 4 km (twice as wide as it is deep, like Oros). Resources and locations use a
-## deterministic scatter seed, so saves only store changed state.
+## Baked open world. The terrain mesh is the 8.4 km square; the playable valley inside it is the
+## 8 × 8 km square. Resources and locations use a deterministic scatter seed, so saves only store
+## changed state.
 
 const SIZE := 8400.0
 const HALF := SIZE * 0.5
 const SEED := 20261121
 const WATER_LEVEL := 0.0
-## East–west half-extent. This was the single PLAYABLE (4000): both axes ran −4000…4000, an 8 × 8 km square.
+## East–west half-extent: −4000…4000.
 const PLAYABLE_X := 4000.0
-## North–south half-extent. Width:depth = 8000:4000.
-const PLAYABLE_Z := 2000.0
+## North–south half-extent: −4000…4000, the same as east–west.
+const PLAYABLE_Z := 4000.0
 const Layout := preload("res://world/world_layout.gd")
+const Divide := preload("res://world/valley_ridge.gd")
+const CrossingFalls := preload("res://world/crossing_falls.gd")
+var crossing_falls: CrossingFalls
 const CampaignScript := preload("res://world/campaign.gd")
 const MissionsScript := preload("res://world/missions.gd")
 const ChapterScript := preload("res://world/chapter.gd")
@@ -175,8 +178,14 @@ func _ready() -> void:
 		var c := _camp_sites[i]
 		_occupy(c.x, c.y, maxf(16.0, _camp_clearings[i].x + 4.0))
 	_scatter()
+	crossing_falls = CrossingFalls.new()
+	crossing_falls.name = "CrossingFalls"
+	add_child(crossing_falls)
+	crossing_falls.place(self)
+	_water_mat.set_shader_parameter("crossing_rapids", crossing_falls.rapids())
 	_build_forest_mask()
 	_build_landmarks()  # after the forest mask: bones and stone rings keep to open ground
+	_place_obsidian()
 	_terrain_mat.set_shader_parameter("grove_tex", ImageTexture.create_from_image(FarForest.grove_image(512)))
 	tracks = Tracks.new()
 	tracks.name = "Tracks"
@@ -479,7 +488,10 @@ static func _load_bake() -> void:
 		_bake.resize(BAKE_N * BAKE_N)
 		_bake.fill(30.0)
 	_cut_river_heads()
+	Divide.raise_divide(_bake)
+	bake_hash ^= hash("western_divide_%d" % Divide.REVISION)
 	bake_hash ^= RIVER_HEAD_REV  # caches built from the ground (far forest, map) see the cut heads
+	CampaignScript.forget_pad_wakes()
 
 
 ## The river heads, as tools/bake_reference_world.py's cut_features() means them: every river's channel runs
@@ -1057,7 +1069,7 @@ func _build_bounds() -> void:
 	var walls := StaticBody3D.new()
 	walls.name = "Bounds"
 	walls.collision_layer = 1
-	# East and west close the long sides; north and south close the short sides of the 2:1 valley.
+	# East and west, north and south: the four walls of the square valley.
 	var lim_x := PLAYABLE_X + 14.0
 	var lim_z := PLAYABLE_Z + 14.0
 	Graybox.add_shape(walls, Graybox.box_shape(Vector3(1, 80, SIZE)), Vector3(lim_x, 20, 0))
@@ -1073,8 +1085,9 @@ func _cell(x: float, z: float) -> Vector2i:
 	return Vector2i(floori(x / 6.0), floori(z / 6.0))
 
 
-func is_scatter_site_free(x: float, z: float, r: float) -> bool:
-	if blocks_flora(x, z):
+## `built` false leaves out what the player has built, so a chunk's own sequence does not depend on his houses.
+func is_scatter_site_free(x: float, z: float, r: float, built := true) -> bool:
+	if blocks_flora(x, z) if built else _floor_over(x, z, false):
 		return false
 	var c := _cell(x, z)
 	for dx in range(-1, 2):
@@ -1439,6 +1452,41 @@ func _forest_density(region: StringName, x: float, z: float) -> float:
 		_: return 0.26
 
 
+## Volcanic glass on the way up to the Stone Spine, along its crest and on a few far slopes. The first two lie on the
+## rise east of the camp. Own RNG and ids, and nothing is marked occupied: every other generated node stays where it was.
+const OBSIDIAN_SITES: Array[Vector2] = [
+	Vector2(-2850.0, -760.0), Vector2(-2800.0, -300.0), Vector2(-2150.0, -1250.0), Vector2(-2100.0, -300.0),
+	Vector2(-1400.0, -1100.0), Vector2(-1000.0, -1800.0), Vector2(-740.0, -1790.0), Vector2(-1017.0, 494.0),
+	Vector2(200.0, -2700.0), Vector2(3000.0, -900.0), Vector2(3050.0, 2400.0),
+]
+
+
+func _place_obsidian() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = SEED + 7411
+	var n := 0
+	for site: Vector2 in OBSIDIAN_SITES:
+		var placed: Array[Vector2] = []
+		for _attempt in 60:
+			var at := site + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.0, 50.0)
+			var size := rng.randf_range(0.9, 1.25)
+			var yaw := rng.randf() * TAU
+			if placed.size() >= 2 or not _obsidian_ground(at, placed):
+				continue
+			placed.append(at)
+			spawn_region_resource(nodes_root, "obsidian_%03d" % n, &"obsidian", at, size, yaw)
+			n += 1
+
+
+func _obsidian_ground(at: Vector2, placed: Array[Vector2]) -> bool:
+	if not in_playable(at.x, at.y) or height_at(at.x, at.y) < 2.0 or normal_at(at.x, at.y).y < 0.78:
+		return false
+	for other: Vector2 in placed:
+		if at.distance_to(other) < 5.0:
+			return false
+	return water_distance(at.x, at.y) > 10.0 and not in_cave_cut(at.x, at.y, 4.0) and is_scatter_site_free(at.x, at.y, 1.6)
+
+
 # ---------------------------------------------------------------- POIs
 
 ## Skeletons, totems, standing stones and hunters' camps across the wilds (Landmarks), clear of the start, the
@@ -1528,6 +1576,9 @@ func get_warmth_at(pos: Vector3) -> float:
 	return minf(w, 26.0)
 
 
+const STATION_PIECES: Array[StringName] = [&"drying_rack", &"smoker", &"workbench", &"tanning_rack", &"kiln"]
+
+
 func get_stations_near(pos: Vector3) -> Array:
 	var out: Array = []
 	for c: Campfire in get_tree().get_nodes_in_group("campfire"):
@@ -1535,7 +1586,7 @@ func get_stations_near(pos: Vector3) -> Array:
 			out.append(&"campfire")
 			break
 	for p: BuildingPiece in pieces_near(pos, Campfire.STATION_RADIUS):
-		if p.built and p.piece_id in [&"drying_rack", &"smoker"] and not out.has(p.piece_id):
+		if p.built and p.piece_id in STATION_PIECES and not out.has(p.piece_id):
 			out.append(p.piece_id)
 	return out
 
@@ -1761,6 +1812,10 @@ func _roof_local(body: Node3D, pos: Vector3, margin: float) -> bool:
 
 
 func blocks_flora(x: float, z: float) -> bool:
+	return _floor_over(x, z, true)
+
+
+func _floor_over(x: float, z: float, built: bool) -> bool:
 	if not is_inside_tree():
 		return false
 	_flora_lists()
@@ -1769,7 +1824,7 @@ func blocks_flora(x: float, z: float) -> bool:
 		if is_instance_valid(n) and n is Node3D and (n as Node).is_inside_tree() and _roof_local(n, pos, -1.6):
 			return true
 	for p in _flora_dwellings:
-		if not is_instance_valid(p) or not p.is_inside_tree():
+		if not is_instance_valid(p) or not p.is_inside_tree() or (not built and is_player_structure(p.structure_id)):
 			continue
 		if Vector2(p.global_position.x, p.global_position.z).distance_squared_to(Vector2(x, z)) > 256.0:
 			continue
@@ -2001,6 +2056,7 @@ func collect_save() -> Dictionary:
 			"pos": [o.x, o.y, o.z], "yaw": s.global_rotation.y, "state": state})
 	return {
 		"layout_version": Layout.VERSION,
+		"divide_revision": Divide.REVISION,
 		"snow": snow.save_state() if snow else {},
 		"time_hours": day_night.time_hours, "day": day_night.day, "journal": journal.duplicate(),
 		"days_done": days_done.duplicate(), "camp_left": camp_left,
@@ -2017,6 +2073,14 @@ func collect_save() -> Dictionary:
 		"chapter": chapter.save_state() if chapter else {},
 		"endings": endings.save_state() if endings else {},
 	}
+
+
+func restored_position(pos: Vector3, data: Dictionary) -> Vector3:
+	if int(data.get("divide_revision", 0)) < Divide.REVISION:
+		pos = Divide.adjusted(pos)
+		if crossing_falls:
+			pos.y += crossing_falls.surface_lift(pos)
+	return pos
 
 
 func apply_save(d: Dictionary) -> void:
@@ -2067,7 +2131,7 @@ func apply_save(d: Dictionary) -> void:
 		var st := ItemStack.from_dict(p.item)
 		if ItemDB.get_item(st.id):
 			var pos := _vec(p.pos)
-			spawn_pickup(st, pos if current else _relocate_legacy_point(pos, old_heights))
+			spawn_pickup(st, restored_position(pos, d) if current else _relocate_legacy_point(pos, old_heights))
 	for s in structures_root.get_children():
 		if not current and _layout_structure(String(s.name)):
 			continue
@@ -2080,7 +2144,7 @@ func apply_save(d: Dictionary) -> void:
 			continue
 		var pos := _vec(s.pos)
 		var xf := Transform3D(Basis(Vector3.UP, float(s.get("yaw", 0.0))),
-			pos if current else _relocate_legacy_point(pos, old_heights))
+			restored_position(pos, d) if current else _relocate_legacy_point(pos, old_heights))
 		spawn_structure(StringName(str(s.type)), xf, s.get("state", {}), id)
 	if camps and current:
 		camps.build_regional_bases(d.get("regional_bases", []))

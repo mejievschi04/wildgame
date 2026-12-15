@@ -3,13 +3,13 @@ extends Node3D
 ## Draws the baked terrain (ForestWorld bake, ~2 m grid) in two levels:
 ##  · near: full-resolution chunks of CHUNK² cells in a (2·RADIUS+1)² window around the camera, streamed a few
 ##    per frame as the camera moves; each has a skirt so no crack shows against the far mesh.
-##  · far: independently culled tiles from every FAR_STRIDE-th sample (~16 m), whose material discards its pixels
+##  · far: independently culled tiles from every fourth or eighth sample (~8 or 16 m), whose material discards its pixels
 ##    inside the loaded window (terrain.gdshader "hole").
 ## Both use the bake grid's triangulation, so what you see matches the collision and ForestWorld.height_at().
 
 const CHUNK := 32            # cells per chunk side (~66 m)
 const RADIUS := 3            # chunks on each side of the camera's chunk: a ~460 m window at 2 m
-const FAR_STRIDE := 8        # far mesh: every 8th bake sample (~16 m on the 8 km map; must divide BAKE_N - 1)
+var _far_stride := 8  # must divide BAKE_N - 1
 const BUILD_PER_FRAME := 1
 const FAR_TILE_CELLS := 64   # independently culled blocks of coarse cells
 const SKIRT := 1.5           # metres the chunk edges hang down under the far mesh
@@ -38,7 +38,8 @@ func build(w: ForestWorld, mat: ShaderMaterial, focus: Vector3) -> void:
 	far_mesh = Node3D.new()
 	far_mesh.name = "FarTerrain"
 	add_child(far_mesh)
-	var far_cells := (ForestWorld.BAKE_N - 1) / FAR_STRIDE
+	_far_stride = 4 if Settings.feature("view_dist") >= 1 else 8
+	var far_cells := (ForestWorld.BAKE_N - 1) / _far_stride
 	var indices := PackedInt32Array()
 	_grid_indices(FAR_TILE_CELLS + 1, indices)
 	for z in range(0, far_cells, FAR_TILE_CELLS):
@@ -225,12 +226,12 @@ func _far_tile(x: int, z: int, indices: PackedInt32Array) -> ArrayMesh:
 	verts.resize(n * n)
 	normals.resize(n * n)
 	for iz in n:
-		var bz := (z + iz) * FAR_STRIDE
+		var bz := (z + iz) * _far_stride
 		for ix in n:
-			var bx := (x + ix) * FAR_STRIDE
+			var bx := (x + ix) * _far_stride
 			verts[iz * n + ix] = Vector3(-ForestWorld.HALF + bx * ForestWorld.BAKE_CELL, bake[bz * ForestWorld.BAKE_N + bx],
 				-ForestWorld.HALF + bz * ForestWorld.BAKE_CELL)
-			normals[iz * n + ix] = ForestWorld.bake_normal(bx, bz, FAR_STRIDE)
+			normals[iz * n + ix] = ForestWorld.bake_normal(bx, bz, _far_stride)
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _arrays(verts, normals, indices))
 	return mesh

@@ -16,8 +16,8 @@ const END_FADE := 140.0
 const IMPOSTOR_PX := 512
 const CACHE_DIR := "res://assets/textures/impostors"
 const PLACEMENT_CACHE := "user://world_layout_far_forest.bin"
-const VERSION := 11  # bump when the placement rules change
-const SPAWN_CLEAR := 135.0
+const VERSION := 13  # bump when the placement rules change
+const SPAWN_CLEAR := 18.0
 const SPECIES := [&"spruce", &"pine", &"alder", &"jungle", &"palm"]
 ## region -> [species, trees per m²] (as Vegetation._chunk)
 const REGION_TREES := {
@@ -96,6 +96,7 @@ func _impostor(path: String) -> Mesh:
 	var img := vp.get_texture().get_image()
 	vp.queue_free()
 	if img and not img.is_empty():
+		img.fix_alpha_edges()  # the clear background is black: without this every mip darkens the crown's outline
 		img.generate_mipmaps()
 		tex = ImageTexture.create_from_image(img)
 		if OS.has_feature("editor"):
@@ -157,9 +158,10 @@ func _compute_band(band: int, mask: Image) -> void:
 			var p := dens * STEP * STEP * (0.3 + maxf(forest, jg)) * (0.12 + 7.0 * g * g)
 			var hm := world.height_at(px, pz)
 			p = maxf(p, 0.0045 * STEP * STEP * 2.2 * ForestWorld.montane_at(px, pz, hm))   # forest up the mountain flanks
+			p = maxf(p, woodland_cover(px, pz, hm) * STEP * STEP / 59.0)
 			if rng.randf() > p:
 				continue
-			if Vector2(px, pz).distance_to(ForestWorld.SPAWN) < SPAWN_CLEAR or world.water_distance(px, pz) < 20.0 \
+			if Vector2(px, pz).distance_to(ForestWorld.SPAWN) < SPAWN_CLEAR or world.water_distance(px, pz) < 10.0 \
 					or world.in_cave_cut(px, pz, 6.0) or world.in_settlement(px, pz):
 				continue
 			var h := world.height_at(px, pz)
@@ -172,11 +174,14 @@ func _compute_band(band: int, mask: Image) -> void:
 			elif tn > 0.0:
 				sp = &"spruce"
 				climate = lerpf(1.0, 0.55, tn)
+			elif jg < 0.05 and sp in [&"alder", &"pine"] and hm > 7.0 and g > 0.4:
+				if sin(px * 0.061 + pz * 0.084) + g > 0.65:
+					sp = &"spruce"
 			var basis := Basis(Vector3.UP, rng.randf() * TAU)
 			if tn > 0.45:
 				basis = basis.rotated(basis.x, rng.randf_range(0.16, 0.4))
 			var i := rng.randi() % (AssetLib.TREES[sp] as Array).size()
-			var s := rng.randf_range(1.0, 1.55) * Vegetation.TREE_SCALE * climate
+			var s := rng.randf_range(0.72, 1.62) * Vegetation.TREE_SCALE * climate
 			var xf := Transform3D(basis.scaled(Vector3.ONE * s), Vector3(px, h - 0.3, pz))
 			var key := Vector2i(floori(px / CHUNK), floori(pz / CHUNK))
 			if not chunks.has(key):
@@ -264,7 +269,8 @@ func _process_work(_delta: float) -> void:
 		_io_task = -1
 		if _cache_read and _buffers.is_empty():
 			_bands.resize(BANDS)
-			_task = WorkerThreadPool.add_group_task(_compute_band.bind(_placement_mask), BANDS, -1, false, "FarForest")
+			# Leave workers free for the nearby terrain, its materials and the frame loop.
+			_task = WorkerThreadPool.add_group_task(_compute_band.bind(_placement_mask), BANDS, 3, false, "FarForest")
 		_cache_read = false
 		_upload_keys = _buffers.keys()
 		var cam := get_viewport().get_camera_3d()
@@ -299,12 +305,33 @@ static func grove_image(size := 256) -> Image:
 			var x := (ix + 0.5) / size * ForestWorld.SIZE - ForestWorld.HALF
 			var z := (iz + 0.5) / size * ForestWorld.SIZE - ForestWorld.HALF
 			var g := grove_at(x, z)
+			var woods := woodland_cover(x, z, ForestWorld.bake_height(x, z))
+			g = maxf(g, woods * 0.94)
 			img.set_pixel(ix, iz, Color(g, g, g))
 	return img
 
 
 ## 0 open meadow … 1 inside a grove. Real forests grow in stands with clearings between them; FarForest and the
 ## near, fellable grove trees (Vegetation) share this field so the two meet seamlessly.
+static func woodland_cover(x: float, z: float, h: float) -> float:
+	# Sheltered valley floors and wooded spurs, with winding corridors of grass.
+	if h < 0.55 or h > 160.0:
+		return 0.0
+	var local := Vector2(x, z) - ForestWorld.SPAWN
+	if local.length_squared() < 125.0 * 125.0:
+		var opening := smoothstep(10.0, 18.0, local.length())
+		var trail := absf(local.y - sin(local.x * 0.09) * 2.5)
+		var edge := lerpf(0.84, 0.18, smoothstep(20.0, 50.0, local.length()))
+		return edge * opening * (smoothstep(3.0, 10.0, trail) if local.x > 0.0 else 1.0)
+	var band := _groves.get_noise_2d(x * 1.65 + 537.0, z * 2.8 - 121.0)
+	var stand := smoothstep(-0.1, 0.22, band + 0.13 * (1.0 - smoothstep(2.0, 16.0, h)))
+	if stand <= 0.0:
+		return 0.0
+	var open := maxf(ForestWorld.steppe_at(x, z), maxf(ForestWorld.sand_at(x, z), ForestWorld.redrock_at(x, z)))
+	open = maxf(open, ForestWorld.tundra_at(x, z))
+	return stand * 0.62 * (1.0 - smoothstep(0.15, 0.78, open)) * (1.0 - smoothstep(90.0, 160.0, h))
+
+
 static func grove_at(x: float, z: float) -> float:
 	if _groves == null:
 		_groves = FastNoiseLite.new()
@@ -312,7 +339,7 @@ static func grove_at(x: float, z: float) -> float:
 		_groves.frequency = 0.006
 		_groves.fractal_octaves = 3
 	# none in the start valley (no trees grow within SPAWN_CLEAR of the spawn)
-	var open_valley := smoothstep(SPAWN_CLEAR, SPAWN_CLEAR + 45.0, Vector2(x, z).distance_to(ForestWorld.SPAWN))
+	var open_valley := smoothstep(135.0, 180.0, Vector2(x, z).distance_to(ForestWorld.SPAWN))
 	var g := smoothstep(-0.05, 0.35, _groves.get_noise_2d(x, z))
 	# the concept paints where the woods are: groves follow it, the noise breaks them into stands and clearings
 	var pf := ForestWorld.painted_forest_at(x, z)

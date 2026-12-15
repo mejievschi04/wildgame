@@ -17,6 +17,7 @@ uniform float height_ref = 14.0;
 
 varying float v_cloud;
 varying float v_vary;
+varying vec3 v_trunk;
 varying float v_base;  // 0 at the root (cool, damp) … 1 up the trunk
 
 global uniform float wind_strength;
@@ -26,6 +27,7 @@ global uniform float rain_amount;
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_cloud = cloud_shadow(wp);
+	v_trunk = wp;
 	v_vary = fract(sin(dot(floor(wp.xz * 0.12), vec2(12.9898, 78.233))) * 43758.5453);
 	v_base = smoothstep(0.0, 0.28, clamp(VERTEX.y / height_ref, 0.0, 1.0));
 	float h = clamp(VERTEX.y / height_ref, 0.0, 1.0);
@@ -47,12 +49,23 @@ void fragment() {
 	// the root sits in the cool shade of the litter; the trunk above it keeps the bark
 	alb *= mix(0.82, 1.0, v_base);
 	alb = mix(alb * vec3(0.8, 0.9, 1.02), alb, v_base);
+	// Damp moss follows fissures around the shaded foot of a trunk.
+	float moss = 0.0;
+	if (v_base < 0.95 && length(VERTEX) < 45.0) {
+		vec2 bark_uv = v_trunk.xz + v_trunk.y * vec2(0.38, 0.65);
+		float stain = texture(cloud_noise, bark_uv * 0.19).r;
+		float grain = dot(alb, vec3(0.3, 0.58, 0.12));
+		float shade = 1.0 - max(0.0, dot(mat3(INV_VIEW_MATRIX) * NORMAL, cloud_sun_dir));
+		moss = smoothstep(0.44, 0.67, stain + shade * 0.19 - grain * 0.32 - v_base * 0.44);
+		moss *= (1.0 - smoothstep(0.5, 0.95, v_base)) * (1.0 - smoothstep(25.0, 45.0, length(VERTEX)));
+		alb = mix(alb, vec3(0.072, 0.11, 0.031) * (0.55 + 3.4 * grain), moss * 0.86);
+	}
 	alb *= mix(1.0, 0.58, v_cloud);
 	float wet = clamp(rain_amount, 0.0, 1.0);
 	ALBEDO = alb * mix(1.0, 0.72, wet);
 	if (use_normal) {
 		NORMAL_MAP = texture(normal_tex, UV).rgb;
-		NORMAL_MAP_DEPTH = mix(1.0, 0.65, wet);
+		NORMAL_MAP_DEPTH = mix(1.18, 0.74, wet) * (1.0 - moss * 0.27);
 	}
 	float rough = roughness;
 	if (use_rough) {

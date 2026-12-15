@@ -64,13 +64,16 @@ func _paint_tab(b: Button, on: bool) -> void:
 	idle.content_margin_right = 8
 	idle.content_margin_top = 6
 	idle.content_margin_bottom = 8
-	var line := UITheme.stroke_box(UITheme.GOLD_HI if on else Color(0, 0, 0, 0.35), 10.0, 6.0)
+	var line := UITheme.flat(Color(UITheme.GOLD, 0.12) if on else Color(UITheme.BONE, 0.08), UITheme.GOLD_HI if on else UITheme.OCHRE, 0, 0, 8)
+	line.border_width_bottom = 3 if on else 1
+	line.content_margin_top = 6
+	line.content_margin_bottom = 8
 	for state in ["normal", "pressed", "hover_pressed", "disabled"]:
 		b.add_theme_stylebox_override(state, line if on else idle)
 	b.add_theme_stylebox_override("hover", line)
 	b.add_theme_stylebox_override("focus", line)
-	var ink := UITheme.INK if on else UITheme.BONE
-	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+	var ink := UITheme.GOLD_HI if on else UITheme.BONE
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(key, ink)
 	b.add_theme_font_override("font", UITheme.display_font(500, 1))
 	b.add_theme_font_size_override("font_size", 16)

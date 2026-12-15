@@ -25,7 +25,7 @@
 			"stick": 20
 		}
 	},
-	"rock": {"capacity": 8, "blocking": true},
+	"rock": {"hit_tag": "tool_pick", "hit_yield": {"stone": 2}, "hit_bonus": {"flint": 0.06, "coal": 0.04, "copper": 0.02}, "capacity": 6, "blocking": true},
 	"flint": {
 		"hit_tag": "tool_hammer",
 		"hit_yield": {
@@ -174,6 +174,7 @@
 	},
 	"ochre_vein": {"hand_yield": {"ochre": 1}, "capacity": 3, "hold": 1.2, "regrow": 0, "blocking": false},
 	"calcite": {"hit_tag": "tool_hammer", "hit_yield": {"calcite": 1}, "capacity": 3, "regrow": 0, "blocking": true},
+	"obsidian": {"hit_tag": "tool_hammer", "hit_yield": {"obsidian": 1}, "capacity": 4, "regrow": 2880, "blocking": true},
 	"tusk": {"hand_yield": {"ivory": 3}, "capacity": 1, "hold": 2.5, "regrow": 0, "blocking": true},
 	"coal_seam": {"hand_yield": {"coal": 1}, "capacity": 3, "hold": 0.7, "regrow": 0, "blocking": false},
 	"copper_nugget": {"hand_yield": {"copper": 1}, "capacity": 2, "hold": 0.8, "regrow": 0, "blocking": false},

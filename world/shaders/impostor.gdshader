@@ -11,6 +11,7 @@ uniform vec3 backlight_color : source_color = vec3(0.25, 0.3, 0.12);
 global uniform vec3 canopy_transmit;
 
 varying float v_y;
+varying vec3 v_tone;
 varying float v_snow;
 
 global uniform float wind_strength;
@@ -18,9 +19,13 @@ global uniform vec2 wind_direction;
 
 void vertex() {
 	v_y = clamp(VERTEX.y / height, 0.0, 1.0);
+	// Preserve crown variation when crossing from real trees to distant cards.
+	float seed = fract(sin(dot(MODEL_MATRIX[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
+	v_tone = mix(vec3(0.83, 0.96, 1.06), vec3(1.13, 1.04, 0.87), seed);
 	vec3 at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_snow = max(max(taiga_at(at.xz), tundra_at(at.xz)), smoothstep(230.0, 300.0, at.y));
-	NORMAL = normalize(vec3(VERTEX.x, (VERTEX.y - height * 0.55) * 0.3, VERTEX.z) + NORMAL * 0.3);
+	// bent a little skyward, so the sky's fill reaches the far side too (rows of black cards from a ridge)
+	NORMAL = normalize(vec3(VERTEX.x, (VERTEX.y - height * 0.55) * 0.3 + height * 0.12, VERTEX.z) + NORMAL * 0.3);
 	if (distance(MODEL_MATRIX[3].xz, INV_VIEW_MATRIX[3].xz) < far_begin) {
 		VERTEX = vec3(0.0);
 	} else {
@@ -34,13 +39,13 @@ void vertex() {
 void fragment() {
 	vec4 c = texture(albedo_tex, UV);
 	// dark at the foot, lit on the crown, so a distant stand reads as a mass rather than a row of flat cards
-	ALBEDO = c.rgb * mix(0.42, 1.0, smoothstep(0.12, 0.72, v_y));
+	ALBEDO = c.rgb * v_tone * mix(0.49, 1.04, smoothstep(0.12, 0.72, v_y));
 	ALBEDO = mix(ALBEDO * vec3(0.72, 0.86, 0.98), ALBEDO, smoothstep(0.2, 0.65, v_y));
 	// dark needles below, a white load on the top of the crown
 	ALBEDO = mix(ALBEDO, vec3(0.92, 0.94, 0.97), v_snow * smoothstep(0.32, 0.8, v_y));
 	ALPHA = c.a;
-	ALPHA_SCISSOR_THRESHOLD = 0.5;
+	ALPHA_SCISSOR_THRESHOLD = mix(0.47, 0.32, smoothstep(150.0, 760.0, length(VERTEX)));
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.08;
-	BACKLIGHT = backlight_color * canopy_transmit * 2.2;
+	BACKLIGHT = ALBEDO * (backlight_color + vec3(0.25)) * canopy_transmit * 3.6;  // the leaf's own colour, as up close
 }

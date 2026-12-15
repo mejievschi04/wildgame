@@ -232,8 +232,8 @@ func _process_work(_delta: float) -> void:
 	var env := dn.environment
 	var day := smoothstep(-0.08, 0.3, dn.sun_elevation())
 	var haze_col: Color = env.fog_light_color
-	var dens := env.fog_density * 0.65
-	var far_dens := clampf(env.fog_density * 0.22, 0.00004, 0.00012)
+	var dens := dn.air_density * 0.65
+	var far_dens := clampf(dn.air_density * 0.22, 0.00004, 0.00012)
 	_material.set_shader_parameter("haze_color", haze_col)
 	_material.set_shader_parameter("haze_density", dens)
 	_material.set_shader_parameter("haze_far_density", far_dens)

@@ -378,8 +378,8 @@ func test_first_night_signal() -> void:
 	var ruin := Layout.point("aruun")
 	var camp := Layout.point("player_camp")
 	check(camp.distance_to(Vector2(-3271.0, -670.0)) < 1.0, "the camp stays at the start")
-	check(ruin.distance_to(Vector2(-2740.0, 1860.0)) < 1.0, "the ruins stand in the sandy basin")
-	check(ForestWorld.PLAYABLE_X == 4000.0 and ForestWorld.PLAYABLE_Z == 2000.0, "the valley stays 8 by 4 km")
+	check(ruin.distance_to(Vector2(-2387.0, 2468.0)) < 1.0, "the ruins stand in the sandy basin")
+	check(ForestWorld.PLAYABLE_X == 4000.0 and ForestWorld.PLAYABLE_Z == 4000.0, "the valley stays 8 by 8 km")
 	check(ForestWorld.in_playable(ruin.x, ruin.y, 80.0), "the hearth is inside the valley")
 	check(sacred != null and not sacred.is_lit(), "the sacred hearth is cold")
 	if sacred != null:
@@ -867,7 +867,7 @@ func test_first_night_signal() -> void:
 	check(w.campaign.get_node_or_null("deer_hoof_0") != null, "hoof prints mark the path")
 	check(w.campaign.get_node_or_null("deer_screen_0") != null, "branches still close the path")
 	check(w.campaign.get_node_or_null("deer_cover_0") == null, "the trees have not covered the path yet")
-	var forest_pt := Vector2(-2343.0, -1940.0)
+	var forest_pt := Vector2(-2343.0, -2834.0)
 	var blind = w.campaign.get_node_or_null("deer_blind")
 	if blind != null:
 		var wood_at := Vector2(blind.global_position.x, blind.global_position.z)
@@ -961,7 +961,7 @@ func test_first_night_signal() -> void:
 		var ridge_rock: float = w.montane_at(ridge_at.x, ridge_at.y, ridge_h)
 		check(ridge_at.distance_to(spine) < 480.0, "the pass stands on the stone spine (%.0f m)" % ridge_at.distance_to(spine))
 		check(ridge_h > 12.0 or ridge_rock > 0.05, "the ground there is a ridge")
-		check(ridge_at.distance_to(Vector2(-2343.0, -1940.0)) > 500.0, "it is not in the deep forest")
+		check(ridge_at.distance_to(Vector2(-2343.0, -2834.0)) > 500.0, "it is not in the deep forest")
 		var mason_node = w.campaign.get_node_or_null("mason")
 		if mason_node != null:
 			check(mason_node.global_position.distance_to(gate.global_position) < 20.0, "he stands by the posts")

@@ -1,18 +1,19 @@
 extends TestCase
-## Digging and placing a block of ground. Rocks stay scenery; ore is not a digging tool.
+## Digging and placing a block of ground with a shovel. Stone takes a pick (test_rock_break.gd).
 
 
 func test_rocks_are_not_ground_tools() -> void:
 	var rock: Dictionary = ItemDB.get_node_kind(&"rock")
-	check(not rock.has("hit_tag") and not rock.has("hit_yield") and not rock.has("hit_bonus"),
-		"a rock has nothing to mine")
+	eq(str(rock.get("hit_tag", "")), "tool_pick", "a rock takes a pick, not a shovel")
 	var loose: Dictionary = ItemDB.get_node_kind(&"loose_stone")
 	check((loose.get("hand_yield", {}) as Dictionary).has("stone"), "a loose stone is still picked up by hand")
 	for id: StringName in [&"stone", &"coal", &"copper", &"silver", &"gold", &"diamond"]:
 		var data := ItemDB.get_item(id)
 		check(data != null and GroundDig.action_for(data) == &"", "%s does not dig the ground" % id)
 	check(GroundDig.action_for(null) == &"", "empty hands do not dig")
-	check(GroundDig.action_for(ItemDB.get_item(&"digging_stick")) == &"dig", "the digging stick digs")
+	check(GroundDig.action_for(ItemDB.get_item(&"shovel")) == &"dig", "the shovel digs")
+	for id: StringName in [&"digging_stick", &"stone_pick", &"copper_pick"]:
+		check(GroundDig.action_for(ItemDB.get_item(id)) == &"", "%s does not dig the ground" % id)
 	var recipe := ItemDB.get_recipe(&"digging_stick")
 	eq(int(recipe.ingredients[&"stick"]), 2, "the stick is still two sticks")
 	eq(int(recipe.ingredients[&"fiber"]), 1, "and one fiber")
@@ -39,8 +40,8 @@ func test_dig_and_place_a_block() -> void:
 	var center := GroundDig.center_of(cell)
 	var y0 := s.world.height_at(center.x, center.y)
 	var stones := p.inventory.count_of(&"stone")
-	p.inventory.add_item(&"digging_stick")
-	p.inventory.equip_slot(p.inventory.first_slot_of(&"digging_stick"))
+	p.inventory.add_item(&"shovel")
+	p.inventory.equip_slot(p.inventory.first_slot_of(&"shovel"))
 	var worn := p.inventory.hand.durability
 	check(dig.dig_cell(cell), "took one scoop")
 	var y1 := s.world.height_at(center.x, center.y)
@@ -48,7 +49,7 @@ func test_dig_and_place_a_block() -> void:
 	check(_mark(dig, "Hole"), "the scoop leaves a visible hole")
 	eq(p.inventory.count_of(GroundDig.SOIL), 1, "the scoop is soil in the pack")
 	eq(p.inventory.count_of(&"stone"), stones, "digging the ground does not yield stone")
-	eq(p.inventory.hand.durability, worn - 1, "the digging stick wore")
+	eq(p.inventory.hand.durability, worn - 1, "the shovel wore")
 	check(dig.dig_cell(cell), "took a second scoop")
 	var y2 := s.world.height_at(center.x, center.y)
 	check(y2 < y1 - 0.03, "the hole got deeper")
@@ -87,15 +88,26 @@ func test_click_digs_only_the_ground() -> void:
 	near(s.world.height_at(at.x, at.y), y0, 0.02, "the ground ignored the stone")
 	p.inventory.add_item(&"digging_stick")
 	p.inventory.equip_slot(p.inventory.first_slot_of(&"digging_stick"))
+	var told: Array[String] = []
+	var hear := func(text: String, _kind: StringName) -> void: told.append(text)
+	p.look_target = null
+	p.ray.force_raycast_update()
+	Events.notify.connect(hear)
+	check(not GroundDig.try_use(p), "the digging stick leaves the ground alone")
+	Events.notify.disconnect(hear)
+	near(s.world.height_at(at.x, at.y), y0, 0.02, "not a scoop went down")
+	check(Loc.t("NEED_TOOL_DIG") in told, "and he is told what digs")
+	p.inventory.add_item(&"shovel")
+	p.inventory.equip_slot(p.inventory.first_slot_of(&"shovel"))
 	var before := _around(s.world, at)
-	check(GroundDig.try_use(p), "the digging stick digs the ground in front")
+	check(GroundDig.try_use(p), "the shovel digs the ground in front")
 	check(_dropped(s.world, before), "a scoop in front went down")
 	eq(p.inventory.count_of(GroundDig.SOIL), 1, "the click put soil in the pack")
 	eq(p.inventory.count_of(&"stone"), 1, "the stone was not spent and no stone was mined")
 	var rock := _rock()
 	if rock:
 		var stones := p.inventory.count_of(&"stone")
-		check(not rock.on_hit(p, ItemDB.get_item(&"digging_stick")), "a rock takes no swing")
+		check(not rock.on_hit(p, ItemDB.get_item(&"digging_stick")), "a digging stick does not break a rock")
 		eq(p.inventory.count_of(&"stone"), stones, "the rock gave no stone")
 	var wet := _wet_point(s.world)
 	check(wet != Vector2.INF, "the world has water to refuse")
@@ -182,8 +194,8 @@ func test_digging_turns_up_buried_ore() -> void:
 	var s: GameSession = await _boot()
 	var p := s.player
 	var dig := s.world.get_node("GroundDig") as GroundDig
-	p.inventory.add_item(&"digging_stick")
-	p.inventory.equip_slot(p.inventory.first_slot_of(&"digging_stick"))
+	p.inventory.add_item(&"shovel")
+	p.inventory.equip_slot(p.inventory.first_slot_of(&"shovel"))
 	for pocket: Dictionary in BuriedOre.valley_pockets():
 		var id := StringName(pocket["id"])
 		var x := float(pocket["x"])
@@ -197,7 +209,7 @@ func test_digging_turns_up_buried_ore() -> void:
 			check(dig.dig_at(x, z), "scoop %d toward %s" % [i + 1, id])
 		eq(p.inventory.count_of(id), before, "%s is still in the ground" % id)
 		check(dig.dig_at(x, z), "the scoop that reaches %s" % id)
-		eq(p.inventory.count_of(id), before + int(pocket["count"]), "the stick turned up %s" % id)
+		eq(p.inventory.count_of(id), before + int(pocket["count"]), "the shovel turned up %s" % id)
 		var hole := s.world.height_at(x, z)
 		check(hole < y0 - 0.08, "%s left a hole" % id)
 		check(hole > y0 - 1.7, "%s is a dug hole, not a quarried pit" % id)

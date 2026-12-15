@@ -9,7 +9,10 @@ Sistemul pornește de la suprafețele care existau (râu, pâraie, lacuri, mare)
 - Calitate din setări, Video → Apă: Low / Medium / High / Ultra. Peste ~75 m dispare refracția, peste ~200 m valurile scad, peste ~500 m rămâne o suprafață simplă.
 - Patru inele de val pe suprafață și patru rafale de stropi, refolosite (`world/water_fx.gd`).
 - Înot la suprafață, scufundare (C sau când capul intră), oxigen, stamina, curent, haine ude, apa rece (aceleași sisteme de temperatură și sete).
-- Sub apă: ceața de mediu se îngroașă doar cât camera e sub suprafață, iar ambianța trece printr-un filtru jos.
+- Sub apă (`world/underwater.gd`): apa e un volum, nu ceață. Două quad-uri pe tot ecranul citesc adâncimea: unul înmulțește (apa înghite întâi roșul; caustice pe fund), unul adună (lumina împrăștiată, razele soarelui). Funcționează și cu ochiul tăiat de linia apei.
+- Suprafața văzută de jos (`water.gdshader`): fereastra Snell. Lumea de sus se vede doar în cercul de deasupra capului; în rest suprafața oglindește apa.
+- Pe fund, în jurul camerei: iarbă de râu și pietre (`water_plant.gdshader`), iar în apă particule fine. Ambianța trece printr-un filtru jos.
+- Înotătorul plutește singur. Coboară cu C sau înotând cu privirea în jos, urcă cu Space sau cu privirea în sus.
 - Setea, burduful, fierberea, pescuitul și animalele care beau rămân cum erau.
 
 ## Fișiere

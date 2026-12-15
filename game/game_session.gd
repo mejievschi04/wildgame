@@ -57,7 +57,7 @@ func _start_new() -> void:
 	player.global_position = world.spawn_position()
 	player.respawn_point = player.global_position
 	player.rotation.y = -PI * 0.5  # face east, towards the river
-	player.head.rotation.x = deg_to_rad(-18.0)
+	player.head.rotation.x = deg_to_rad(-2.0)
 	world.day_night.day = 1
 	world.day_night.time_hours = FirstNight.START_HOUR
 	world.add_journal("JOURNAL_START")
@@ -70,7 +70,11 @@ func _apply_save(d: Dictionary) -> void:
 	var saved_world: Dictionary = d.get("world", {})
 	world.apply_save(saved_world)
 	player.from_dict(d.get("player", {}))
-	if not world.uses_current_layout(saved_world):
+	FirstNight.resume(self, d.get("first_night", {}))
+	if world.uses_current_layout(saved_world):
+		player.global_position = world.restored_position(player.global_position, saved_world)
+		player.respawn_point = world.restored_position(player.respawn_point, saved_world)
+	else:
 		player.global_position = world.spawn_position()
 		player.respawn_point = player.global_position
 
@@ -128,7 +132,11 @@ func _build_ui() -> void:
 
 
 func build_save() -> Dictionary:
-	return {"world": world.collect_save(), "player": player.to_dict()}
+	var out := {"world": world.collect_save(), "player": player.to_dict()}
+	var night := get_node_or_null("FirstNight") as FirstNight
+	if night:
+		out["first_night"] = night.to_dict()
+	return out
 
 
 func save_to(slot: String) -> bool:

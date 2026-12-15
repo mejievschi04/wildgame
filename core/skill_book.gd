@@ -122,9 +122,9 @@ func animal_damage(amount: float) -> float:
 func craft_extra(recipe) -> int:
 	if recipe == null:
 		return 0
-	if has(&"craft_arrows") and recipe.id in [&"arrow", &"arrow_fire", &"arrow_poison", &"arrow_heavy"]:
+	if has(&"craft_arrows") and recipe.id in [&"arrow", &"arrow_obsidian", &"arrow_fire", &"arrow_poison", &"arrow_heavy"]:
 		return 4
-	if has(&"double_spear") and recipe.id == &"spear":
+	if has(&"double_spear") and recipe.id in [&"spear", &"copper_spear"]:
 		return 1
 	if has(&"double_club") and recipe.id == &"club":
 		return 1

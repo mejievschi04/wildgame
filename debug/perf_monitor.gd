@@ -106,6 +106,7 @@ func _begin_census() -> void:
 func _build_overlay() -> void:
 	_layer = CanvasLayer.new()
 	_layer.layer = 128
+	_layer.visible = false  # F3 opens the diagnostic overlay.
 	add_child(_layer)
 	_label = Label.new()
 	_label.position = Vector2(12, 12)

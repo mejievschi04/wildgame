@@ -1,0 +1,24 @@
+[gd_resource type="Resource" script_class="ViewmodelProfile" format=3]
+
+[ext_resource type="Script" path="res://player/viewmodel_profile.gd" id="1_shovel"]
+
+[resource]
+script = ExtResource("1_shovel")
+item_id = &"shovel"
+grip_position = Vector3(0.14, 0.0, 0.15)
+handle_direction = Vector3(-0.35, -0.05, -0.935)
+forearm_direction = Vector3(0.19, -0.947, -0.258)
+handle_roll = -90.0
+grip_point = Vector3(0, -0.2, 0)
+item_scale = 0.9
+left_hand = true
+left_grip_offset = 0.12
+left_forearm = Vector3(-0.3, -0.8, 0.5)
+light_move = &"dig"
+heavy_move = &"dig"
+mass = 0.95
+sway = 0.95
+bob = 0.75
+sprint = 1.1
+breath = 0.75
+length = 1.1

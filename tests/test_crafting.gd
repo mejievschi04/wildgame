@@ -75,8 +75,12 @@ func test_hunting_material_progression() -> void:
 
 
 func test_each_product_has_one_recipe() -> void:
+	# a later station or a rarer stone gives a second way to these
+	const SECOND_WAYS: Array[StringName] = [&"leather_tanned", &"copper_ingot_coal", &"arrow_obsidian", &"amulet_silver", &"amulet_diamond"]
 	var results := {}
 	for recipe: RecipeData in ItemDB.all_recipes():
+		if recipe.id in SECOND_WAYS:
+			continue
 		check(not results.has(recipe.result), "one recipe for %s" % recipe.result)
 		results[recipe.result] = true
 

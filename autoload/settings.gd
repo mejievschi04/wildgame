@@ -5,11 +5,11 @@ signal changed(section: String, key: String)
 
 const PATH := "user://settings.cfg"
 const DEFAULTS := {
-	"video": {"fullscreen": false, "vsync": true, "fov": 80.0, "render_scale": 0.77, "shadows": true, "max_fps": 0,
-		"quality": 1, "water": 2, "aa": 2, "upscaler": 3,
+	"video": {"fullscreen": false, "vsync": true, "fov": 80.0, "render_scale": 1.0, "shadows": true, "max_fps": 0,
+		"quality": 3, "water": 3, "aa": 3, "upscaler": 0,
 		# per-feature overrides of the preset: -1 = as the preset says, else a level (see Settings.quality)
 		"shadow_q": -1, "view_dist": -1, "veg_q": -1, "tex_q": -1, "gi": -1, "volfog": -1, "ssr": -1, "particles": -1,
-		"dof": false, "grain": false, "dyn_res": true},
+		"dof": false, "grain": false, "dyn_res": false},
 	"audio": {"master": 0.8, "music": 0.6, "ambience": 0.65, "sfx": 0.9},
 	"gameplay": {
 		"mouse_sensitivity": 1.0, "invert_y": false, "difficulty": 1, "toggle_sprint": false,
@@ -21,9 +21,7 @@ const DIFFICULTY_MULT := [0.6, 1.0, 1.45]
 ## Graphics presets (video.quality): 0 low · 1 medium · 2 high · 3 ultra. A preset is a level for each feature
 ## below; every feature can also be set on its own (video.<key> >= 0 overrides the preset). Nothing here changes
 ## gameplay: ranges only decide what is drawn, never what exists or can be gathered.
-## Defaults render at 77% and upscale with FSR 1.0 (spatial), anti-aliased by TAA: the forest's alpha-cut leaves make
-## the game fill-rate bound, so fewer pixels is the biggest single win; render_scale 1.0 restores native. FSR2 is
-## sharper in motion but measured 5.4 ms at 1080p on the reference GPU (vs. ~0 for FSR 1.0): an option, not the default.
+## Native rendering with temporal antialiasing. Dynamic scaling and spatial upscaling remain optional.
 ## Upscaler values: 0 bilinear, 1 FSR2, 2 MetalFX, 3 FSR 1.0.
 const QUALITY_LEVELS := 4
 ## shadow_q: the sun's shadow reach, atlas and cascades; soft = penumbra from the sun's disc (PCSS)
@@ -39,8 +37,8 @@ const SHADOW := [
 const VIEW := [
 	{"fern_range": 40.0, "far_end": 700.0, "tree_lod": 26.0, "lod_px": 3.0},
 	{"fern_range": 55.0, "far_end": 900.0, "tree_lod": 34.0, "lod_px": 2.0},
-	{"fern_range": 80.0, "far_end": 1200.0, "tree_lod": 42.0, "lod_px": 1.0},
-	{"fern_range": 105.0, "far_end": 1500.0, "tree_lod": 55.0, "lod_px": 0.75},
+	{"fern_range": 80.0, "far_end": 1200.0, "tree_lod": 50.0, "lod_px": 1.0},
+	{"fern_range": 105.0, "far_end": 1500.0, "tree_lod": 70.0, "lod_px": 0.75},
 ]
 ## veg_q: the GPU sward round the player (MeadowGrass level) and the short grass cards' reach
 const VEG := [
@@ -56,7 +54,7 @@ const TEX_BIAS := [1.0, 0.0, -0.2, -0.4]
 const PARTICLES := [0.4, 0.7, 1.0, 1.0]
 ## preset -> level of each feature. Medium has no SSAO: on the reference GPU it measured 3.7 ms of a ~27 ms frame;
 ## the materials' own occlusion (bark, terrain, crown and grass-root darkening) carries the contact shade there.
-## Default AA is SMAA: TAA's motion-vector pass measured 3.3 ms more (TAA stays an option).
+## Lower presets keep their own lighting and vegetation budgets.
 const PRESETS := [
 	{"shadow_q": 0, "view_dist": 0, "veg_q": 0, "tex_q": 0, "gi": 0, "volfog": 0, "ssr": 0, "particles": 0},
 	{"shadow_q": 1, "view_dist": 1, "veg_q": 1, "tex_q": 1, "gi": 0, "volfog": 0, "ssr": 0, "particles": 1},
@@ -87,16 +85,10 @@ func load_settings() -> void:
 			InputSetup.rebind(StringName(action), ev)
 
 
-## Settings files written before the 2026-12 graphics revision stored the old default AA (TAA, 3), which measured
-## 3.3 ms more than SMAA at the same view. A file that still holds exactly that old default moves to the new one;
-## any other choice the player made is kept. The revision is remembered with the next save.
+## Preserve saved graphics preferences. Native TAA is now the default.
 func _migrate() -> void:
 	if int(_cfg.get_value("video", "rev", 1)) >= 2:
 		return
-	if _cfg.has_section_key("video", "aa") and int(_cfg.get_value("video", "aa")) == 3:
-		_cfg.erase_section_key("video", "aa")
-	if _cfg.has_section_key("video", "upscaler") and int(_cfg.get_value("video", "upscaler")) == 1:
-		_cfg.erase_section_key("video", "upscaler")  # FSR2, the old default: 5.4 ms; FSR 1.0 is the new one
 	_cfg.set_value("video", "rev", 2)
 
 

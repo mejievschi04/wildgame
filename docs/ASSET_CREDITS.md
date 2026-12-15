@@ -99,3 +99,11 @@ Both are CC0 1.0 scans. `tools/blender/scan_tree.py` decimated the trunk and bou
 | Asset | Files | Author | License | Source |
 |---|---|---|---|---|
 | Neolithic Stone Club | `SM_Item_club.gltf` | Peter Nox | CC BY 4.0 | https://sketchfab.com/3d-models/neolithic-stone-club-4a14743e04cd46b9b5075af5997cc439 |
+
+## Derived from the Poly Haven scans (CC0 1.0)
+
+| Files | Made by | Notes |
+|---|---|---|
+| `assets/models/plants/textures/*_diff_1k.png` (14 plant colour maps) | `tools/plant_alpha.js` | alpha channel from Poly Haven's own 1k alpha/opacity map of the same asset |
+| `assets/models/plants/SM_FirSaplingM_0N`, `SM_PineSaplingM_0N` | `tools/gen_saplings.js` | new card meshes over the `fir_sapling_medium` / `pine_sapling_medium` textures |
+| `assets/textures/materials/T_RockGrain.png` | `tools/rock_grain.gd` | neutral light/dark grain of `T_Rock_diff.jpg` |

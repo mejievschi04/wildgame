@@ -1,10 +1,7 @@
 class_name MainMenu
 extends Control
-## Start screen: key art from the game itself (BG_Menu_Herd), the logo, a column of menu rows, a "now in the game"
-## card and key hints. Settings / load / credits open as slabs over a dim layer.
-
+## Start screen with the herd at dusk. The navigation shares rows with the pause menu.
 const BACKDROP := "res://assets/ui/BG_Menu_Herd.jpg"
-const CARD_ART := "res://assets/ui/BG_Load_Camp.jpg"
 
 var _home: Control
 var _rows: Array[Button] = []
@@ -19,13 +16,15 @@ func _ready() -> void:
 	theme = UITheme.get_theme(bool(Settings.get_value("accessibility", "high_contrast")))
 	var bg := PrimalBackdrop.new()
 	bg.texture = load(BACKDROP)
-	bg.left_shade = 0.92
-	bg.bottom_shade = 0.55
+	bg.left_shade = 0.99
+	bg.bottom_shade = 0.78
 	add_child(bg)
 	_home = Control.new()
 	_home.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_home.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_home)
+	resized.connect(_fit_home)
+	_fit_home()
 	_build_column()
 	_build_card()
 	_build_footer()
@@ -38,19 +37,26 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- layout
 
+func _fit_home() -> void:
+	UITheme.fit_canvas(_home, size)
+
+
 func _build_column() -> void:
 	var col := VBoxContainer.new()
-	col.position = Vector2(64, 44)
+	col.position = Vector2(92, 40)
 	col.add_theme_constant_override("separation", 0)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_home.add_child(col)
-	col.add_child(PrimalLogo.new())
+	var logo := PrimalLogo.new()
+	logo.show_tagline = false
+	logo.scale_factor = 0.94
+	col.add_child(logo)
 	var gap := Control.new()
-	gap.custom_minimum_size.y = 34
+	gap.custom_minimum_size.y = 28
 	col.add_child(gap)
 	var rows := VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 2)
-	rows.custom_minimum_size.x = 420
+	rows.custom_minimum_size.x = 460
 	col.add_child(rows)
 	var has_save := SaveManager.has_any_save()
 	var day := _latest_day()
@@ -72,9 +78,13 @@ func _build_column() -> void:
 
 
 func _row(icon_name: String, text: String, sub: String, cb: Callable, primary := false) -> Button:
-	var b := _MenuRow.new()
+	var b := UITheme.Row.new()
+	b.home = true
+	b.mouse_entered.connect(func() -> void:
+		if not b.disabled:
+			b.grab_focus())
 	b.icon_name = icon_name
-	b.title = text
+	b.row_title = text
 	b.subtitle = sub
 	b.primary = primary
 	b.pressed.connect(cb)
@@ -84,43 +94,35 @@ func _row(icon_name: String, text: String, sub: String, cb: Callable, primary :=
 
 
 func _build_card() -> void:
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", UITheme.slab_box(20.0))
-	card.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	card.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	card.offset_right = -48
-	card.offset_bottom = -78
-	card.custom_minimum_size.x = 360
-	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_home.add_child(card)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
-	card.add_child(v)
-	var art := TextureRect.new()
-	art.texture = load(CARD_ART)
-	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	art.custom_minimum_size = Vector2(0, 130)
-	art.clip_contents = true
-	v.add_child(art)
-	var badge := PanelContainer.new()
-	badge.add_theme_stylebox_override("panel", UITheme.stroke_box(UITheme.GOLD, 26.0, 9.0))
-	badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	badge.add_child(UITheme.caption(Loc.t("MENU_NOW").to_upper(), 14, UITheme.INK, 600, 1))
-	v.add_child(badge)
-	v.add_child(UITheme.caption(Loc.t("MENU_NOW_TITLE"), 22, UITheme.BONE_HI, 600))
-	for e: Array in [["damage", "MENU_NOW_HERDS"], ["fire", "MENU_NOW_CAMP"], ["map", "MENU_NOW_WORLD"]]:
-		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 10)
-		var ic := TextureRect.new()
-		ic.texture = UITheme.icon(e[0], UITheme.GOLD, 18)
-		ic.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
-		h.add_child(ic)
-		var l := UITheme.label(Loc.t(e[1]), "SmallLabel")
-		l.add_theme_color_override("font_color", Color(UITheme.BONE, 0.86))
-		h.add_child(l)
-		v.add_child(h)
+	v.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	v.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	v.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	v.offset_right = -76
+	v.offset_bottom = -100
+	v.add_theme_constant_override("separation", 5)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_home.add_child(v)
+	var title := UITheme.caption(Loc.t("MENU_NOW").to_upper(), 16, UITheme.GOLD_HI, 500, 4)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	v.add_child(title)
+	var heading := UITheme.caption(Loc.t("MENU_NOW_TITLE").to_upper(), 36, UITheme.BONE_HI, 600, 2)
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	v.add_child(heading)
+	var rule := ColorRect.new()
+	rule.custom_minimum_size = Vector2(293, 1)
+	rule.color = Color(UITheme.GOLD_HI, 0.58)
+	v.add_child(rule)
+	for entry: Array in [["damage", "MENU_NOW_HERDS"], ["fire", "MENU_NOW_CAMP"], ["map", "MENU_NOW_WORLD"]]:
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_END
+		row.add_theme_constant_override("separation", 14)
+		row.add_child(UITheme.caption(Loc.t(entry[1]), 17, UITheme.BONE, 400, 1))
+		var glyph := TextureRect.new()
+		glyph.texture = UITheme.icon(entry[0], UITheme.GOLD_HI, 19)
+		glyph.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+		row.add_child(glyph)
+		v.add_child(row)
 
 
 func _build_footer() -> void:
@@ -128,7 +130,7 @@ func _build_footer() -> void:
 	hints.add_theme_constant_override("separation", 28)
 	hints.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	hints.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	hints.offset_left = 72
+	hints.offset_left = 98
 	hints.offset_bottom = -26
 	hints.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hints.add_child(UITheme.hint("↑↓", Loc.t("HINT_NAV")))
@@ -138,7 +140,7 @@ func _build_footer() -> void:
 	build.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	build.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	build.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	build.offset_right = -52
+	build.offset_right = -76
 	build.offset_bottom = -30
 	_home.add_child(build)
 
@@ -252,84 +254,3 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause") and not _home.visible:
 		_back()
 		get_viewport().set_input_as_handled()
-
-
-## One menu entry: icon, title, optional second line. Primary = painted ochre stroke; others get a dark stroke
-## and gold text on hover / focus.
-class _MenuRow:
-	extends Button
-
-	var icon_name := ""
-	var title := ""
-	var subtitle := ""
-	var primary := false
-	var _icon: TextureRect
-	var _title: Label
-	var _sub: Label
-
-	func _ready() -> void:
-		focus_mode = FOCUS_ALL
-		custom_minimum_size = Vector2(420, 84 if primary else 54)
-		var idle := StyleBoxEmpty.new()
-		var lit := UITheme.stroke_box(Color(0.06, 0.04, 0.028, 0.9), 0.0, 0.0)
-		var gold := UITheme.stroke_box(UITheme.GOLD, 0.0, 0.0)
-		var gold_hi := UITheme.stroke_box(UITheme.GOLD_HI, 0.0, 0.0)
-		add_theme_stylebox_override("normal", gold if primary else idle)
-		add_theme_stylebox_override("hover", gold_hi if primary else lit)
-		add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-		add_theme_stylebox_override("pressed", gold_hi)
-		add_theme_stylebox_override("hover_pressed", gold_hi)
-		add_theme_stylebox_override("disabled", idle)
-		var h := HBoxContainer.new()
-		h.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-		h.offset_left = 28
-		h.offset_right = -16
-		h.add_theme_constant_override("separation", 18)
-		h.mouse_filter = MOUSE_FILTER_IGNORE
-		add_child(h)
-		_icon = TextureRect.new()
-		_icon.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
-		_icon.custom_minimum_size = Vector2(30, 0)
-		_icon.mouse_filter = MOUSE_FILTER_IGNORE
-		h.add_child(_icon)
-		var v := VBoxContainer.new()
-		v.alignment = BoxContainer.ALIGNMENT_CENTER
-		v.add_theme_constant_override("separation", -6)
-		v.mouse_filter = MOUSE_FILTER_IGNORE
-		h.add_child(v)
-		_title = UITheme.caption(title.to_upper(), 27 if primary else 23, UITheme.BONE, 600 if primary else 500, 2)
-		_title.add_theme_constant_override("outline_size", 0)
-		v.add_child(_title)
-		if subtitle != "":
-			_sub = UITheme.caption(subtitle, 15, UITheme.BONE, 400, 1)
-			v.add_child(_sub)
-		mouse_entered.connect(_paint)
-		mouse_exited.connect(_paint)
-		focus_entered.connect(_paint)
-		focus_exited.connect(_paint)
-		mouse_entered.connect(func() -> void:
-			if not disabled:
-				grab_focus())
-		_paint()
-
-	func _paint() -> void:
-		var hot := (is_hovered() or has_focus()) and not disabled
-		if hot and not primary:
-			add_theme_stylebox_override("normal", UITheme.stroke_box(Color(0.06, 0.04, 0.028, 0.9), 0.0, 0.0))
-		elif not primary:
-			add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-		else:
-			add_theme_stylebox_override("normal", UITheme.stroke_box(UITheme.GOLD_HI if hot else UITheme.GOLD, 0.0, 0.0))
-		var ink: Color
-		if primary:
-			ink = UITheme.INK
-		elif disabled:
-			ink = Color(UITheme.BONE, 0.38)
-		else:
-			ink = UITheme.GOLD_HI if hot else UITheme.BONE
-		_title.add_theme_color_override("font_color", ink)
-		if _sub:
-			_sub.add_theme_color_override("font_color", Color(ink, 0.78))
-		_icon.texture = UITheme.icon(icon_name, ink, 26)
-		if hot and not primary:
-			_title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))

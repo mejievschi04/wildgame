@@ -13,7 +13,6 @@ const START_HOUR := DayNight.SUNSET - 2.0
 
 var _session: GameSession
 var _needs: FirstNightNeeds
-var _kit: FirstNightKit
 var _camp: FirstNightCamp
 var _wolf: FirstNightWolf
 var _won := false
@@ -28,6 +27,20 @@ static func start(session: GameSession) -> FirstNight:
 	return night
 
 
+## A save made before the sunrise of day 2 goes on with the same night: its wolf, its lists and its dawn.
+static func resume(session: GameSession, saved: Dictionary) -> FirstNight:
+	var clock := session.world.day_night
+	if clock.day > 2 or (clock.day == 2 and not (clock.is_night() and clock.time_hours < 12.0)):
+		return null
+	var night := start(session)
+	night._lost = bool(saved.get("lost", false))
+	return night
+
+
+func to_dict() -> Dictionary:
+	return {"lost": _lost}
+
+
 func won() -> bool:
 	return _won
 
@@ -36,10 +49,23 @@ func lost() -> bool:
 	return _lost
 
 
-## An unwon FirstNight on this node's session hides every recipe and piece outside the evening kit.
+## Until the sunrise of day 2, a FirstNight on this node's session hides every recipe and piece outside the evening kit.
+## Won, lost or slept through, the lists open at that sunrise and stay open.
 static func limits_lists(from: Node) -> bool:
 	var night := find_from(from)
-	return night != null and not night.won()
+	return night != null and not night.is_over()
+
+
+## The first night is behind him: its dawn was judged, or the clock is past it.
+func is_over() -> bool:
+	if _won or _dawn_judged:
+		return true
+	if _session == null or not is_instance_valid(_session) or _session.world == null:
+		return false
+	var clock := _session.world.day_night
+	if clock == null or clock.day < 2:
+		return false
+	return clock.day > 2 or clock.time_hours > DayNight.SUNRISE or not clock.is_night()
 
 
 static func find_from(from: Node) -> FirstNight:
@@ -55,7 +81,6 @@ static func find_from(from: Node) -> FirstNight:
 func _open(session: GameSession) -> void:
 	_session = session
 	_needs = FirstNightNeeds.new()
-	_kit = FirstNightKit.new()
 	_camp = FirstNightCamp.new()
 	_wolf = FirstNightWolf.new()
 	if session == null:
@@ -96,7 +121,7 @@ func _consider_sunrise() -> void:
 	if clock.is_night():
 		return
 	_dawn_judged = true
-	if _alive_for_dawn() and _shelter_stands():
+	if not _lost and _alive_for_dawn() and _shelter_stands():
 		_won = true
 		_announce_win()
 
@@ -113,15 +138,9 @@ func _alive_for_dawn() -> bool:
 
 
 ## The shelter is a canopy Atek placed. The campaign's hideout and later shelters are not this night's win.
-## The kit must still allow the axe, the bandage, the campfire, and the canopy.
 func _shelter_stands() -> bool:
-	if _kit == null or _camp == null or _session == null or _session.world == null:
+	if _camp == null or _session == null or _session.world == null:
 		return false
-	if not _kit.allowed_piece(&"canopy") or not _kit.allowed_piece(&"campfire"):
-		return false
-	for id: StringName in FirstNightKit.RECIPES:
-		if not _kit.allowed_recipe(id):
-			return false
 	if not _camp.has_shelter(_session.world):
 		return false
 	return _player_canopy(_session.world)

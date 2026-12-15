@@ -568,5 +568,18 @@
 	{"id": "copper", "category": "resource", "weight": 0.8, "max_stack": 12, "icon": "#b45a32"},
 	{"id": "silver", "category": "resource", "weight": 0.5, "max_stack": 8, "icon": "#c5c8cc"},
 	{"id": "gold", "category": "resource", "weight": 1.2, "max_stack": 8, "icon": "#d4a017"},
-	{"id": "diamond", "category": "resource", "weight": 0.15, "max_stack": 5, "icon": "#d5eef2"}
+	{"id": "diamond", "category": "resource", "weight": 0.15, "max_stack": 5, "icon": "#d5eef2"},
+	{"id": "obsidian", "category": "resource", "weight": 0.4, "max_stack": 20, "icon": "#1d2024"},
+	{"id": "charcoal", "category": "resource", "weight": 0.3, "max_stack": 20, "fuel_seconds": 160, "icon": "#2b2826"},
+	{"id": "copper_ingot", "category": "resource", "weight": 1.2, "max_stack": 10, "icon": "#c06a3a"},
+	{"id": "amulet", "category": "resource", "weight": 0.1, "max_stack": 10, "icon": "#d2aa4a"},
+	{"id": "copper_axe", "category": "tool", "weight": 1.8, "max_stack": 1, "max_durability": 260, "tags": ["tool_axe", "tool_hammer", "equippable", "weapon"], "damage": 36, "icon": "#b8683c"},
+	{"id": "shovel", "category": "tool", "weight": 1.2, "max_stack": 1, "max_durability": 140, "tags": ["tool_dig", "tool_hoe", "equippable"], "damage": 10, "icon": "#d6cbb0"},
+	{"id": "stone_pick", "category": "tool", "weight": 2.2, "max_stack": 1, "max_durability": 120, "tags": ["tool_pick", "equippable", "weapon"], "damage": 22, "icon": "#84817a"},
+	{"id": "copper_pick", "category": "tool", "weight": 2.3, "max_stack": 1, "max_durability": 260, "tags": ["tool_pick", "equippable", "weapon"], "damage": 30, "icon": "#b5663a"},
+	{"id": "copper_knife", "category": "tool", "weight": 0.35, "max_stack": 1, "max_durability": 200, "tags": ["tool_knife", "equippable", "weapon"], "damage": 28, "icon": "#c27a4c"},
+	{"id": "copper_spear", "category": "weapon", "weight": 1.9, "max_stack": 1, "max_durability": 170, "tags": ["equippable", "weapon", "spear", "fish_strike"], "damage": 58, "icon": "#b87648"},
+	{"id": "workbench_kit", "category": "placeable", "weight": 9, "max_stack": 1, "place": "workbench", "icon": "#7a5836"},
+	{"id": "tanning_rack_kit", "category": "placeable", "weight": 3.5, "max_stack": 1, "place": "tanning_rack", "icon": "#8f6c48"},
+	{"id": "kiln_kit", "category": "placeable", "weight": 12, "max_stack": 1, "place": "kiln", "icon": "#8c5a40"}
 ]

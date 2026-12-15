@@ -18,6 +18,7 @@ var placed: Array = []
 
 func build(w: ForestWorld, avoid: Array[Vector2]) -> void:
 	world = w
+	_build_crossing()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = ForestWorld.SEED + 8123
 	var nx := int(ForestWorld.PLAYABLE_X * 2.0 / SPACING)
@@ -44,6 +45,36 @@ func build(w: ForestWorld, avoid: Array[Vector2]) -> void:
 			_build_kind(kind, root, rng)
 			world._occupy(at.x, at.y, 7.0)
 			placed.append([kind, root.position])
+
+
+# A carved marker on the far bank, facing the starting beach.
+func _build_crossing() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = ForestWorld.SEED + 143
+	var camp := ForestWorld.SPAWN
+	var rx := INF
+	for river: Dictionary in ForestWorld.Layout.data.rivers:
+		var x := ForestWorld.Layout.river_x(river, camp.y)
+		if absf(x - camp.x) < absf(rx - camp.x):
+			rx = x
+	var toward := signf(rx - camp.x)
+	for dz: float in [3.0, -4.0, 8.0, -9.0]:
+		for dx in range(5, 31):
+			var p := Vector2(rx + toward * dx, camp.y + dz)
+			var pos := world.ground_point(p.x, p.y)
+			if pos.y < 0.55 or world.normal_at(p.x, p.y).y < 0.86 or world.in_cave_cut(p.x, p.y, 4.0):
+				continue
+			if not world.is_scatter_site_free(p.x, p.y, 1.4) or world.in_settlement(p.x, p.y):
+				continue
+			var marker := Node3D.new()
+			marker.name = "CrossingTotem"
+			marker.position = pos
+			marker.rotation.y = -toward * PI * 0.5
+			marker.scale = Vector3.ONE * 1.28
+			add_child(marker)
+			_build_kind(&"totem", marker, rng)
+			world._occupy(p.x, p.y, 2.0)
+			return
 
 
 func _site_ok(p: Vector2, avoid: Array[Vector2]) -> bool:

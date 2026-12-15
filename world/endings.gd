@@ -29,12 +29,6 @@ const MIGRATION := "migration"
 const SURVIVOR := "survivor"
 const WINTER_DAY := DayPressure.LAST_DAY
 const DWELLINGS: Array[StringName] = [&"hut", &"house", &"longhouse"]
-const _TEXT := {
-	BEGINNING: "END_BEGINNING",
-	MASTER: "END_MASTER",
-	MIGRATION: "END_MIGRATION",
-	SURVIVOR: "END_SURVIVOR",
-}
 const _JOURNAL := {
 	BEGINNING: "JOURNAL_END_BEGINNING",
 	MASTER: "JOURNAL_END_MASTER",
@@ -277,7 +271,7 @@ func _show() -> void:
 	var title: Label = card.find_child("title", true, false)
 	var body: Label = card.find_child("body", true, false)
 	var dim: ColorRect = card.find_child("dim", true, false)
-	var key := str(_TEXT.get(id, ""))
+	var key := "END_%s" % id.to_upper()
 	title.text = Loc.t(key + "_TITLE")
 	body.text = Loc.t(key + "_BODY")
 	var tone := _tone(id)

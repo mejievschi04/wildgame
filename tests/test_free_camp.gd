@@ -125,21 +125,24 @@ func _river_sides(w: ForestWorld) -> Array[Vector2]:
 	return out
 
 
-## Flat dry ground past the valley edge. The terrain square continues; the camp does not.
+## Flat dry ground past the valley edge. The terrain square (8.4 km) runs on past the walls; the camp does not.
 func _outside_valley(w: ForestWorld) -> Vector3:
-	var zs: Array[float] = [-2100.0, -2200.0, 2100.0, 2200.0]
-	var xs: Array[float] = [-2400.0, -800.0, 0.0, 800.0, 2400.0]
-	for z: float in zs:
-		for x: float in xs:
-			if ForestWorld.in_playable(x, z):
-				continue
-			if w.height_at(x, z) <= ForestWorld.WATER_LEVEL + 1.0:
-				continue
-			if w.water_distance(x, z) < 8.0:
-				continue
-			if w.normal_at(x, z).y < 0.85:
-				continue
-			return w.ground_point(x, z)
+	for depth: float in [20.0, 60.0, 100.0, 150.0, 190.0]:
+		var dx := ForestWorld.PLAYABLE_X + depth
+		var dz := ForestWorld.PLAYABLE_Z + depth
+		var t := -ForestWorld.HALF + 50.0
+		while t < ForestWorld.HALF - 50.0:
+			for p: Vector2 in [Vector2(t, -dz), Vector2(t, dz), Vector2(-dx, t), Vector2(dx, t)]:
+				if ForestWorld.in_playable(p.x, p.y):
+					continue
+				if w.height_at(p.x, p.y) <= ForestWorld.WATER_LEVEL + 1.0:
+					continue
+				if w.water_distance(p.x, p.y) < 8.0:
+					continue
+				if w.normal_at(p.x, p.y).y < 0.85:
+					continue
+				return w.ground_point(p.x, p.y)
+			t += 50.0
 	return Vector3.INF
 
 

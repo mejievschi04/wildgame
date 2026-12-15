@@ -3,17 +3,17 @@ extends RefCounted
 ## WILDBOUND UI design system. One look for every screen: smoked hide and stone panels, ochre brush strokes,
 ## cave paint, Oswald for titles and buttons. Textures come from tools/ui/gen_ui_textures.py.
 
-const CHARCOAL := Color("#171B18")
-const BONE := Color("#E8DDC5")
-const PINE := Color("#34483B")
-const OCHRE := Color("#C49A5A")
-const DANGER := Color("#B75C4A")
-const WATER := Color("#7FA3AE")
+const CHARCOAL := Color("#121D20")
+const BONE := Color("#EFE8D8")
+const PINE := Color("#274344")
+const OCHRE := Color("#E7AC55")
+const DANGER := Color("#EA6953")
+const WATER := Color("#70CAD9")
 const MUTED := Color("#E8DDC5", 0.6)
 const ANIM := 0.18  # seconds; GDD: 150–250 ms
-const INK := Color("#120D09")
-const GOLD := Color("#E0A43C")
-const GOLD_HI := Color("#F3CB74")
+const INK := Color("#091114")
+const GOLD := Color("#EFA340")
+const GOLD_HI := Color("#FFCE78")
 const BONE_HI := Color("#F4EAD6")
 const PAINT := Color("#C98A4B")
 const GOOD := Color("#A9CC7C")
@@ -94,19 +94,34 @@ static func stroke_box(color: Color, pad_h: float = 22.0, pad_v: float = 8.0) ->
 	return s
 
 
-## Dark chipped stone slab (cards, dialogs).
-static func slab_box(pad: float = 24.0, tint: Color = Color.WHITE) -> StyleBoxTexture:
-	return _tex_box(tex("Slab"), SLAB_EDGE, pad, pad * 0.8, tint)
+## Smoked glass with a fine metal edge. Keep the same insets across pages.
+static func slab_box(pad: float = 24.0, tint: Color = Color.WHITE) -> StyleBoxFlat:
+	var s := flat(Color("#101a1cf5") * tint, Color(GOLD, 0.38), 1, 2, pad)
+	s.content_margin_top = pad * 0.8
+	s.content_margin_bottom = pad * 0.8
+	s.border_width_top = 3
+	s.shadow_color = Color(0, 0, 0, 0.32)
+	s.shadow_size = 12
+	return s
 
 
-## Big scraped hide with a fur fringe (the inventory sheet, the loading band).
-static func hide_box(pad: float = 48.0) -> StyleBoxTexture:
-	return _tex_box(tex("Hide"), HIDE_EDGE, pad, pad * 0.75, Color.WHITE)
+static func hide_box(pad: float = 48.0) -> StyleBoxFlat:
+	var s := slab_box(pad)
+	s.bg_color = Color("#0c1518ed")
+	s.border_color = Color(BONE, 0.21)
+	s.border_width_top = 1
+	s.content_margin_top = pad * 0.75
+	s.content_margin_bottom = pad * 0.75
+	return s
 
 
-## Item cell / small dark inset.
-static func cell_box(tint: Color = Color.WHITE, pad: float = 8.0) -> StyleBoxTexture:
-	return _tex_box(tex("Cell"), CELL_EDGE, pad, pad, tint)
+static func cell_box(tint: Color = Color.WHITE, pad: float = 8.0) -> StyleBoxFlat:
+	var hot := tint.r > 1.05
+	var s := flat(Color(PINE if hot else Color("#202d30"), tint.a),
+		Color(GOLD_HI if hot else BONE, (0.85 if hot else 0.16) * tint.a), 1, 2, pad)
+	s.content_margin_top = pad
+	s.content_margin_bottom = pad
+	return s
 
 
 ## Worn rim drawn over a selected cell.
@@ -211,7 +226,7 @@ static func _build(hc: bool) -> Theme:
 	t.set_constant("shadow_offset_x", "Label", 0)
 	t.set_constant("shadow_offset_y", "Label", 1)
 	t.set_color("font_outline_color", "Label", Color(0, 0, 0, 0.55))
-	t.set_constant("outline_size", "Label", 4)
+	t.set_constant("outline_size", "Label", 1)
 
 	t.set_type_variation("HeadingLabel", "Label")
 	t.set_font("font", "HeadingLabel", display_font(600, 1))
@@ -301,9 +316,19 @@ static func _build(hc: bool) -> Theme:
 	return t
 
 
-## Fade + slight slide-in for overlays. Returns the tween.
+## Keep the full menu within the viewport when HUD magnification reduces logical space.
+static func fit_canvas(canvas: Control, available: Vector2) -> void:
+	if available.x < 1.0 or available.y < 1.0:
+		return
+	var k := minf(1.0, minf(available.x / 1520.0, available.y / 880.0))
+	canvas.scale = Vector2.ONE * k
+	canvas.offset_right = available.x / k - available.x
+	canvas.offset_bottom = available.y / k - available.y
+
+
+## Fade overlays, including when the scene tree is paused.
 static func show_animated(c: Control, visible: bool) -> Tween:
-	var tw := c.create_tween()
+	var tw := c.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	if visible:
 		c.visible = true
 		c.modulate.a = 0.0
@@ -339,17 +364,23 @@ class Row extends Button:
 	var row_title := ""
 	var subtitle := ""
 	var primary := false
+	var home := false
+	var _motion: Tween
+	var _content: HBoxContainer
 	var _icon: TextureRect
 	var _title: Label
 	var _sub: Label
 
 	func _ready() -> void:
 		focus_mode = Control.FOCUS_ALL
-		custom_minimum_size.y = 58
+		custom_minimum_size.y = (74 if primary else 56) if home else 60
+		for state in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
+			add_theme_stylebox_override(state, StyleBoxEmpty.new())
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var h := HBoxContainer.new()
 		h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		h.offset_left = 18
+		_content = h
+		h.offset_left = 22
 		h.offset_right = -14
 		h.add_theme_constant_override("separation", 14)
 		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -362,14 +393,17 @@ class Row extends Button:
 		var v := VBoxContainer.new()
 		v.alignment = BoxContainer.ALIGNMENT_CENTER
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		v.add_theme_constant_override("separation", -4)
+		v.add_theme_constant_override("separation", -2)
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		h.add_child(v)
-		_title = UITheme.caption(row_title.to_upper(), 22, UITheme.BONE, 600, 1)
+		_title = UITheme.caption(row_title.to_upper(), (26 if primary else 22) if home else 21, UITheme.BONE, 600, 2)
 		_title.add_theme_constant_override("outline_size", 0)
+		_title.add_theme_color_override("font_shadow_color", Color.TRANSPARENT)
 		v.add_child(_title)
 		if subtitle != "":
 			_sub = UITheme.caption(subtitle, 14, Color(UITheme.BONE, 0.75), 400)
+			_sub.add_theme_constant_override("outline_size", 0)
+			_sub.add_theme_color_override("font_shadow_color", Color.TRANSPARENT)
 			v.add_child(_sub)
 		mouse_entered.connect(_paint)
 		mouse_exited.connect(_paint)
@@ -379,19 +413,36 @@ class Row extends Button:
 
 	func _paint() -> void:
 		var hot := (is_hovered() or has_focus()) and not disabled
-		var idle := StyleBoxEmpty.new()
-		var lit := UITheme.stroke_box(UITheme.GOLD, 8.0, 4.0)
-		var gold := UITheme.stroke_box(UITheme.GOLD_HI if hot else UITheme.GOLD, 8.0, 4.0)
-		for state in ["normal", "focus", "disabled"]:
-			add_theme_stylebox_override(state, gold if primary and not disabled else (lit if hot else idle))
-		add_theme_stylebox_override("hover", gold if primary else lit)
-		add_theme_stylebox_override("pressed", gold)
-		add_theme_stylebox_override("hover_pressed", gold)
-		var ink := UITheme.INK if (primary or hot) and not disabled else (Color(UITheme.BONE, 0.38) if disabled else UITheme.BONE)
+		if _motion:
+			_motion.kill()
+		var inset := 36.0 if hot else 22.0
+		if Settings.get_value("accessibility", "reduce_motion"):
+			_content.offset_left = inset
+		else:
+			_motion = create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+			_motion.tween_property(_content, "offset_left", inset, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		queue_redraw()
+		var ink := UITheme.INK if hot else (Color(UITheme.BONE, 0.48) if disabled else (UITheme.GOLD_HI if primary else UITheme.BONE_HI))
 		_title.add_theme_color_override("font_color", ink)
 		if _sub:
 			_sub.add_theme_color_override("font_color", Color(ink, 0.78))
-		_icon.texture = UITheme.icon(icon_name, ink, 24)
+		_icon.texture = UITheme.icon(icon_name, ink, 25)
+
+	func _draw() -> void:
+		var hot := (is_hovered() or has_focus()) and not disabled
+		var w := size.x
+		var h := size.y
+		if hot:
+			var points := PackedVector2Array([Vector2(0, 2), Vector2(w - 16, 2), Vector2(w, h * 0.5),
+				Vector2(w - 16, h - 2), Vector2(0, h - 2), Vector2(6, h * 0.5)])
+			draw_colored_polygon(points, UITheme.GOLD if is_pressed() else UITheme.GOLD_HI)
+			draw_texture_rect(UITheme.tex("Stroke"), Rect2(6, 2, w - 28, h - 4), false, Color(UITheme.GOLD, 0.52))
+			var c := Vector2(w - 32, h * 0.5)
+			draw_polyline(PackedVector2Array([c + Vector2(-5,-7), c + Vector2(2,0), c + Vector2(-5,7)]), UITheme.INK, 2.5, true)
+		else:
+			draw_line(Vector2(18, h), Vector2(w - 34, h), Color(UITheme.BONE, 0.12), 1.0)
+			if primary:
+				draw_rect(Rect2(2, 7, 3, h - 14), UITheme.GOLD)
 
 
 static func bar(color: Color, min_h: float = 8.0) -> ProgressBar:

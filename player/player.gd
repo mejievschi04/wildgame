@@ -245,7 +245,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_begin_draw()
 		elif aiming:
 			throw_spear()
-		elif GroundDig.try_use(self):
+		elif _dig() or GroundDig.try_use(self):
 			pass
 		else:
 			_begin_charge()
@@ -254,7 +254,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			build.cancel()
 		elif placement.active:
 			placement.cancel()
-		elif _hand_is(&"spear") or _hand_is(&"bow"):
+		elif _holds_spear() or _hand_is(&"bow"):
 			aiming = true
 		else:
 			_set_blocking(true)
@@ -297,7 +297,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _physics_work(delta: float) -> void:
-	if not is_on_floor():
+	if not is_on_floor() and not swimming:  # the water carries a swimmer
 		velocity.y -= _gravity * delta
 		_fall_speed = maxf(_fall_speed, -velocity.y)
 	var active := input_enabled and not dead and not is_sleeping
@@ -339,9 +339,18 @@ func _physics_work(delta: float) -> void:
 	floor_snap_length = 0.0 if swimming else 0.1
 	if swimming and world:
 		var head_under := world.submersion_depth(global_position + Vector3.UP * EYE_STAND) > 0.12
-		diving = head_under or _crouching
+		# he goes where he looks: down with the eyes on the bottom, up with the eyes on the light
+		var look := -camera.global_transform.basis.z
+		diving = head_under or _crouching or (move.y < -0.1 and look.y < -0.45 and water_depth > 1.25)
 		if diving:
-			velocity.y = move_toward(velocity.y, -1.7, 5.0 * delta)
+			var rise := -look.y * move.y * speed
+			if active and Input.is_action_pressed("jump"):
+				rise = 2.0
+			elif _crouching:
+				rise = minf(rise, -1.7)
+			elif move.length() < 0.1:
+				rise = 0.45  # a chest full of air floats up by itself
+			velocity.y = lerpf(velocity.y, rise, 1.0 - exp(-3.2 * delta))
 			oxygen = maxf(oxygen - delta / 22.0, 0.0)
 			if oxygen <= 0.0:
 				stats.damage(5.0 * delta, &"drowning")
@@ -395,7 +404,7 @@ func _physics_work(delta: float) -> void:
 		_set_blocking(false)
 	if drawing:
 		_tick_draw(delta)
-	if not (_hand_is(&"spear") or _hand_is(&"bow")):
+	if not (_holds_spear() or _hand_is(&"bow")):
 		aiming = false
 	# a shove from a blow carries the body on top of its own steps, braked by the feet (less in the air)
 	_knock_v = HitPhysics.brake(_knock_v, 14.0 if is_on_floor() else 3.0, delta)
@@ -860,7 +869,7 @@ func _aim_point(reach: float) -> Vector3:
 
 
 func throw_spear() -> void:
-	if inventory.hand == null or inventory.hand.id != &"spear" or not stats.use_stamina(12.0):
+	if not _holds_spear() or not stats.use_stamina(12.0):
 		return
 	var st := inventory.hand
 	inventory.hand = null
@@ -934,6 +943,10 @@ func cycle_arrow() -> void:
 
 func _hand_is(id: StringName) -> bool:
 	return inventory.hand != null and inventory.hand.id == id
+
+
+func _holds_spear() -> bool:
+	return inventory.hand != null and inventory.hand.get_data() != null and inventory.hand.get_data().has_tag(&"spear")
 
 
 ## 0..1 how far the bow is drawn (HUD).
@@ -1120,7 +1133,8 @@ func _process(delta: float) -> void:
 	# the edge turned to lead the blow under way (MOVES "roll"): the overhead chop comes down edge first
 	var roll_goal := 0.0
 	var held := inventory.hand.get_data() if inventory.hand else null
-	if (_swinging or _charging) and held and held.has_tag(&"tool_axe"):   # an edge to turn (a club has none)
+	if (_swinging or _charging) and held \
+			and (held.has_tag(&"tool_axe") or held.has_tag(&"tool_pick")):   # an edge or a point to turn (a club has none)
 		roll_goal = float(MOVES[_move if _swinging else _swing_move(true)].get("roll", 0.0))
 	_edge_roll = move_toward(_edge_roll, roll_goal, delta * EDGE_ROLL_SPEED)
 	var shifting := (prof.has_aim and (_aim_w > 0.0 or _aim_applied)) or (prof.has_combat and (_combat_w > 0.0 or _combat_applied)) \
@@ -1349,6 +1363,23 @@ const MOVES := {
 		"through": [Vector3(-40, 14, -4), Vector3(-0.02, 0.14, -0.04), 0.0],
 		"cam": [Vector3(3.0, -1.0, -1.0), Vector3(-3.5, 0.5, 1.0)], "kick": Vector3(1.8, -0.3, -0.4),
 		"hold": 0.07, "t": [0.3, 0.12, 0.44]},
+	# a pick always comes down from over the shoulder, point first: short on a click, the whole body behind it when held
+	&"pick": {"windup": [Vector3(20, -16, -4), Vector3(0.04, 0.07, 0.02), 0.0], "roll": 60.0,
+		"strike": [Vector3(-3, -8, 2), Vector3(0.03, 0.05, -0.06), 0.0],
+		"through": [Vector3(-30, 4, -4), Vector3(0.0, 0.1, -0.05), 0.0],
+		"cam": [Vector3(2.0, -0.8, -0.6), Vector3(-2.5, 0.4, 0.8)], "kick": Vector3(1.6, -0.3, -0.4),
+		"hold": 0.04, "t": [0.22, 0.11, 0.38]},
+	&"pick_heavy": {"windup": [Vector3(30, -20, -4), Vector3(0.04, 0.1, 0.03), 0.0], "roll": 60.0,
+		"strike": [Vector3(-3, -8, 2), Vector3(0.03, 0.05, -0.08), 0.0],
+		"through": [Vector3(-42, 6, -4), Vector3(-0.02, 0.14, -0.06), 0.0],
+		"cam": [Vector3(3.5, -1.0, -1.0), Vector3(-4.0, 0.5, 1.0)], "kick": Vector3(2.4, -0.4, -0.5),
+		"hold": 0.08, "t": [0.34, 0.12, 0.5]},
+	# a spade of earth: drawn up, driven down into the ground under the crosshair, then levered up and tipped aside
+	&"dig": {"windup": [Vector3(16, 4, 0), Vector3(0.0, 0.08, 0.14), 0.0],
+		"strike": [Vector3(9, 9, 0), Vector3(-0.06, 0.1, -0.18), 0.0],
+		"lift": [Vector3(24, 2, -10), Vector3(0.0, 0.08, 0.0), 0.0],
+		"cam": [Vector3(0.8, 0.0, 0.0), Vector3(1.4, -0.8, -0.8)], "kick": Vector3(-0.7, 0.0, 0.3),
+		"t": [0.2, 0.12, 0.3]},
 	# knives and torches: alternating slashes, forehand (right to left) then backhand
 	# (re-tuned in the ViewmodelTestLab for the knives' fist-forward hold: the blade crosses the crosshair at the strike)
 	&"slash_r": {"windup": [Vector3(6, -30, 8), Vector3(0.05, 0.03, 0.03), 0.0],
@@ -1386,6 +1417,11 @@ var _fatal := false  # the blow under way killed: the weapon stays in the body a
 ## &"stone" (it does not bite: it jars and bounces back, the view snaps), &"flesh" (it sinks in; longer if it
 ## killed), &"soft" (brush: it cuts through with little check), &"" (nothing: the arm carries through).
 var _hit_on: StringName = &""
+## Where the blow under way landed, set before on_hit is called: the point and face normal in the world, and the
+## shape index on the struck body (one body can hold many boulders). A target that breaks in places reads them.
+var blow_point := Vector3.ZERO
+var blow_normal := Vector3.UP
+var blow_shape := -1
 
 
 ## The move a blow uses with the item in hand.
@@ -1531,6 +1567,8 @@ func _after_impact(hit: bool, mv: Dictionary, recover: float) -> void:
 		var k: Vector3 = mv.get("kick", Vector3(0.8, 0.0, 0.0))
 		_kick(Vector3(-absf(k.x) * 1.2, -k.y * 1.5, -k.z) * (1.4 if _heavy else 1.0))
 		recover *= 1.3  # thrown off: the next blow comes later
+	elif hit and mv.has("lift") and _hit_on != &"flesh":
+		lead = _lever_up(tw, mv)
 	elif hit and _hit_on == &"stone":
 		# stone does not take the blade: the blow stops dead, jars the arm and bounces back off the face
 		var jar := _pose_lerp(strike, wind, 0.28)
@@ -1578,6 +1616,41 @@ func _after_impact(hit: bool, mv: Dictionary, recover: float) -> void:
 	# the next blow may start halfway through the recovery
 	tw.parallel().tween_callback(func() -> void: _swinging = false).set_delay(recover * 0.55)
 	_swing_cd = (pace if pace >= 0.0 else lead) + recover * 0.55
+
+
+## The spade stands in the ground a moment, then comes up with its load and tips it aside. Returns the seconds taken.
+func _lever_up(tw: Tween, mv: Dictionary) -> float:
+	tw.tween_interval(0.07)
+	_tween_pose(tw, mv.lift, 0.2, Tween.TRANS_BACK, Tween.EASE_OUT, _cams(mv)[1])
+	tw.tween_interval(0.04)
+	_kick(mv.get("kick", Vector3.ZERO))
+	return 0.31
+
+
+## A digging tool aimed at open ground: the scoop is taken when the blade goes in, not on the click.
+func _dig() -> bool:
+	var item := inventory.hand.get_data() if inventory.hand else null
+	if GroundDig.action_for(item) != &"dig" or GroundDig._terrain_hit(self).is_empty():
+		return false
+	if _swing_cd > 0.0 or _swinging or dead or blocking or _reeling > 0.0:
+		return true
+	_heavy = false
+	_move = &"dig"
+	var mv: Dictionary = MOVES[_move]
+	var t: Array = mv.t
+	_swinging = true
+	_swing_cd = float(t[0]) + float(t[1]) + 0.6
+	_contact_at = Time.get_ticks_msec() / 1000.0 + float(t[0]) + float(t[1])
+	var tw := _new_swing_tween()
+	_tween_pose(tw, mv.windup, float(t[0]), Tween.TRANS_SINE, Tween.EASE_OUT, _cams(mv)[0])
+	_tween_pose(tw, mv.strike, float(t[1]), Tween.TRANS_QUAD, Tween.EASE_IN)
+	tw.tween_callback(_dig_lands.bind(item.id, mv, float(t[2])))
+	return true
+
+
+func _dig_lands(tool_id: StringName, mv: Dictionary, recover: float) -> void:
+	_hit_on = &"soft"
+	_after_impact(_hand_is(tool_id) and GroundDig.try_use(self), mv, recover)
 
 
 ## Empty hands: the right hand closes into a fist for a punch and opens again after it.
@@ -1634,6 +1707,9 @@ func _resolve_swing() -> bool:
 	if not ray.is_colliding():
 		return false
 	var hit := ray.get_collider()
+	blow_point = ray.get_collision_point()
+	blow_normal = ray.get_collision_normal()
+	blow_shape = ray.get_collider_shape()
 	var creature := (hit is Animal and not (hit as Animal).is_dead()) or hit is HumanNPC
 	_hit_on = _material_of(hit)
 	if creature:
@@ -1641,7 +1717,7 @@ func _resolve_swing() -> bool:
 			and (hit as Node3D).global_transform.basis.z.dot(((global_position - (hit as Node3D).global_position) * Vector3(1, 0, 1)).normalized()) > 0.3
 		var gap := (hit as Node3D).global_position.distance_to(global_position)
 		# A haft needs room: in your chest an axe or a club only glances. A knife is the weapon for that distance.
-		var haft := item != null and (item.has_tag(&"tool_axe") or item.has_tag(&"blunt")) and not item.has_tag(&"spear")
+		var haft := item != null and (item.has_tag(&"tool_axe") or item.has_tag(&"tool_pick") or item.has_tag(&"blunt")) and not item.has_tag(&"spear")
 		var knife := item != null and item.has_tag(&"tool_knife")
 		var cramped := haft and gap < 1.05
 		var dmg := (item.damage if item and item.damage > 0.0 else 3.0) * (1.8 if _heavy else 1.0)
@@ -1671,6 +1747,8 @@ func _resolve_swing() -> bool:
 			Events.toast(Loc.t("MSG_TOOL_BROKE", {"item": item.display_name()}), &"danger")
 		return true
 	var target := _find_interactable(hit as Node)
+	if target == null and hit.has_method("on_hit"):
+		target = hit as Node
 	var ignited := item != null and item.id == &"torch" and StructureFire.ignite(target)
 	if ignited or (target and target.has_method("on_hit") and target.on_hit(self, item)):
 		_hit_stop(0.05 if _heavy else 0.03)  # the blade bites: a beat of weight before it is pulled free
