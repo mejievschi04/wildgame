@@ -103,6 +103,7 @@ Support is a graph of structure ids; `ForestWorld.remove_piece()` cascades colla
 | `ui/map_markers.gd` | reads the signs from Camps, CaveSystem, Landmarks, Wildlife, Missions, Chapter, Campaign… |
 | `ui/map_icons.gd` | the signs themselves (SVG) |
 | `ui/map_screen.gd` | view, mouse, selection card, legend |
+| `ui/minimap.gd` | the round dial: same shader (`radar`), atlas (`ForestWorld.map_atlas`) and signs |
 
 The 3D world is never rendered for the map. `Chapter.objective_spot()` / `Campaign.objective_spot()` give the open
 step's place (`Vector2.INF` = it has none); `HUD.story_line()` gives its words. The valley is square and the map is

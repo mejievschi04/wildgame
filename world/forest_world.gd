@@ -96,6 +96,8 @@ var map_fog := MapData.new_fog()
 var map_fog_rev := 0  # climbs only when a new cell is revealed, so the minimap skips idle redraws
 var waypoint := Vector3.INF
 var map_image: Image
+## The ground as the illustrated map draws it, shared by the map screen and the minimap.
+var map_atlas := MapAtlas.new()
 var _map_task := -1
 var _map_t := 0.0
 var player: Node = null
@@ -305,6 +307,7 @@ func get_map_image() -> Image:
 
 
 func _exit_tree() -> void:
+	map_atlas.drop()
 	if get_tree().node_added.is_connected(_limit_view_distance):
 		get_tree().node_added.disconnect(_limit_view_distance)
 	if _map_task >= 0:

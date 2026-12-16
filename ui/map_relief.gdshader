@@ -21,6 +21,8 @@ uniform float zoom = 1.0;
 uniform vec2 extent = vec2(4000.0);            // playable half-extents, m
 uniform float world_size = 8400.0;             // side of the baked square, m
 uniform float bake_n = 4097.0;
+uniform bool radar = false;    // the minimap: a round cut of the same hide, its unwalked land a little easier to read
+uniform bool painted = true;   // false while there is no atlas (loading, the arena): bare hide
 
 const vec3 INK = vec3(0.085, 0.058, 0.036);
 const float TEXEL = 8400.0 / 2048.0;
@@ -127,8 +129,7 @@ vec3 table(vec2 p) {
 	return c * (1.0 - 0.6 * smoothstep(0.3, 0.85, length(v * vec2(1.0, 0.9))));
 }
 
-void fragment() {
-	vec2 p = UV * rect_size;
+void paint(vec2 p, out vec4 result) {
 	vec2 uv = (p - origin) / span;
 	vec2 base = span / zoom;
 	vec2 mpp = 2.0 * extent / span;  // metres per UI pixel on each axis
@@ -143,7 +144,7 @@ void fragment() {
 	vec3 bg = table(p);
 	bg *= 1.0 - 0.75 * exp(-max(-rim, 0.0) / 16.0);
 	if (rim < -1.5) {
-		COLOR = vec4(bg, 1.0);
+		result = vec4(bg, 1.0);
 	} else {
 		float res = max(mpp.x, mpp.y);
 		float lod = max(log2(res / TEXEL), 0.0);
@@ -163,12 +164,12 @@ void fragment() {
 		float blot = texture(ink_tex, uv * base / 900.0 + 0.37).r;
 
 		// how far this spot has been walked; the edge of the known land is frayed
-		vec2 fray = (vec2(texture(ink_tex, uv * 2.6).r, texture(ink_tex, uv * 2.6 + 0.5).r) - 0.5) * 0.035;
+		vec2 fray = (vec2(texture(ink_tex, uv * 2.6).r, texture(ink_tex, uv * 2.6 + 0.5).r) - 0.5) * 0.012;
 		float known = 1.0 - texture(fog_tex, uv + fray).a;
-		known = smoothstep(0.12, 0.62, known + (texture(ink_tex, uv * 7.0).r - 0.5) * 0.3);
+		known = smoothstep(0.12, 0.62, known + (texture(ink_tex, uv * 7.0).r - 0.5) * 0.22);
 
 		vec3 land = vec3(0.0);
-		if (known > 0.0) {
+		if (known > 0.0 || radar) {
 			vec2 b = w / world_size + 0.5 + (vec2(paper, blot) - 0.5) * 0.006;
 			vec4 ba = texture(biome_a, b);
 			vec4 bb = texture(biome_b, b);
@@ -244,7 +245,10 @@ void fragment() {
 		// the unknown: bare smoked hide with only the heaviest shapes pressed into it
 		float press = clamp(mass, 0.0, 1.6);
 		vec3 dark = mix(vec3(0.052, 0.042, 0.034), vec3(0.135, 0.112, 0.092), smoothstep(0.35, 1.45, press));
-		dark *= 0.72 + 0.55 * paper;
+		dark *= (0.72 + 0.55 * paper) * (radar ? 1.7 : 1.0);
+		if (radar) {  // the dial guides the next steps: near unwalked land shows as a faded underdrawing
+			dark = mix(dark, vec3(dot(land, vec3(0.3, 0.58, 0.12))) * vec3(0.66, 0.56, 0.46), 0.75);
+		}
 		vec3 col = mix(dark, land, known);
 		col = mix(col, INK * 0.7, 0.55 * smoothstep(0.5, 0.0, abs(known - 0.4)) * step(0.001, known) * (1.0 - known));
 
@@ -252,6 +256,22 @@ void fragment() {
 		col *= 1.0 - 0.72 * burn * burn;
 		float lip = smoothstep(2.6, 0.8, abs(rim - 1.6));
 		col = mix(col, vec3(0.34, 0.25, 0.16), lip * 0.6);
-		COLOR = vec4(mix(bg, col, smoothstep(-1.0, 1.0, rim)), 1.0);
+		result = vec4(mix(bg, col, smoothstep(-1.0, 1.0, rim)), 1.0);
 	}
+}
+
+void fragment() {
+	vec2 p = UV * rect_size;
+	float r = radar ? length(UV - 0.5) * 2.0 : 0.0;
+	if (r > 1.0) {
+		discard;
+	}
+	vec4 result;
+	if (painted) {
+		paint(p, result);
+	} else {
+		result = vec4(table(p), 1.0);
+	}
+	result.rgb *= 1.0 - 0.55 * smoothstep(0.72, 1.0, r);
+	COLOR = result;
 }

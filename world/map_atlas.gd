@@ -45,6 +45,17 @@ func ready() -> bool:
 	return height != null
 
 
+## Hands the textures and the world's measures to a material using map_relief.gdshader.
+func dress(m: ShaderMaterial) -> void:
+	for id: String in ["height", "water", "forest", "ink"]:
+		m.set_shader_parameter(id + "_tex", get(id))
+	m.set_shader_parameter("biome_a", load(ForestWorld.BIOME_A))
+	m.set_shader_parameter("biome_b", load(ForestWorld.BIOME_B))
+	m.set_shader_parameter("extent", Vector2(MapData.extent_x(), MapData.extent_z()))
+	m.set_shader_parameter("world_size", ForestWorld.SIZE)
+	m.set_shader_parameter("bake_n", float(ForestWorld.BAKE_N))
+
+
 ## Waits for the worker and uploads the textures.
 func finish() -> void:
 	if _task < 0:

@@ -15,14 +15,12 @@ const ASPECT := 1.65
 const DRAG_SLOP := 6.0      # pixels the mouse may travel and still count as a click
 const PICK_RADIUS := 19.0
 const REFRESH := 0.75       # seconds between two readings of the markers while the map is open
-const WARM_UP := 6.0        # seconds into the session when the atlas is prepared in the background
 const REGION_LABEL_TO := 4.2  # zoom above which the land's names give way to the places
 
 var player: Player
 var _view: MapCanvas  # spans the whole valley at MIN_ZOOM; signs are drawn and clicks are read in its space
 var _ground: ColorRect
 var _relief: ShaderMaterial
-var _atlas := MapAtlas.new()
 var _fog_tex: ImageTexture
 var _fog_rev := -1
 var _zoom := MIN_ZOOM
@@ -66,11 +64,6 @@ func _ready() -> void:
 	add_child(_ground)
 	_relief = ShaderMaterial.new()
 	_relief.shader = preload("res://ui/map_relief.gdshader")
-	_relief.set_shader_parameter("extent", Vector2(MapData.extent_x(), MapData.extent_z()))
-	_relief.set_shader_parameter("world_size", ForestWorld.SIZE)
-	_relief.set_shader_parameter("bake_n", float(ForestWorld.BAKE_N))
-	_relief.set_shader_parameter("biome_a", load(ForestWorld.BIOME_A))
-	_relief.set_shader_parameter("biome_b", load(ForestWorld.BIOME_B))
 	_view = MapCanvas.new()
 	_view.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_view.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -92,16 +85,6 @@ func _ready() -> void:
 	add_child(_loading)
 	resized.connect(_layout_map)
 	_layout_map()
-	var warm := Timer.new()
-	warm.one_shot = true
-	warm.wait_time = WARM_UP
-	warm.autostart = true
-	warm.timeout.connect(func() -> void: _atlas.request(player.world))
-	add_child(warm)
-
-
-func _exit_tree() -> void:
-	_atlas.drop()
 
 
 func _build_header() -> void:
@@ -229,11 +212,11 @@ func open() -> void:
 	UITheme.show_animated(self, true)
 	if _ground.material == null:
 		_loading.visible = true
-		_atlas.request(player.world)
-		while not _atlas.ready():
+		var atlas := player.world.map_atlas
+		atlas.request(player.world)
+		while not atlas.ready():
 			await get_tree().process_frame
-		for id: String in ["height", "water", "forest", "ink"]:
-			_relief.set_shader_parameter(id + "_tex", _atlas.get(id))
+		atlas.dress(_relief)
 		_ground.material = _relief
 		_loading.visible = false
 
