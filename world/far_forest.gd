@@ -16,7 +16,7 @@ const END_FADE := 140.0
 const IMPOSTOR_PX := 512
 const CACHE_DIR := "res://assets/textures/impostors"
 const PLACEMENT_CACHE := "user://world_layout_far_forest.bin"
-const VERSION := 13  # bump when the placement rules change
+const VERSION := 14  # wider village clearings
 const SPAWN_CLEAR := 18.0
 const SPECIES := [&"spruce", &"pine", &"alder", &"jungle", &"palm"]
 ## region -> [species, trees per m²] (as Vegetation._chunk)

@@ -12,18 +12,18 @@ const PLANS := {
 		["workshops", Vector2(17, 32), "workshops"],
 		["east_homes", Vector2(31, -18), "homes"],
 	]},
-	"varkai": {"radius": 62.0, "style": "red", "districts": [
+	"varkai": {"radius": 104.0, "style": "red", "districts": [
 		["chiefs_hall", Vector2(-31, -16), "hall"],
 		["barracks", Vector2(28, -21), "garrison"],
 		["workers_quarter", Vector2(27, 24), "workshops"],
 		["homes", Vector2(-22, 28), "homes"],
 	]},
-	"kharum": {"radius": 54.0, "style": "stone", "districts": [
+	"kharum": {"radius": 98.0, "style": "stone", "districts": [
 		["stone_hall", Vector2(-6, -30), "hall"],
 		["terrace_homes", Vector2(-27, 13), "homes"],
 		["stonecutters", Vector2(24, 18), "workshops"],
 	]},
-	"north": {"radius": 57.0, "style": "north", "districts": [
+	"north": {"radius": 108.0, "style": "north", "districts": [
 		["winter_hearth", Vector2(-26, -12), "hall"],
 		["hide_shelters", Vector2(24, -8), "homes"],
 		["winter_stores", Vector2(-6, 28), "stores"],
@@ -31,8 +31,63 @@ const PLANS := {
 }
 
 
+# Courtyards in road order. The mountain village follows the shelf north
+# of the keep. Its southern face drops nearly 40 m in a hundred metres.
+const COURTS := {
+	"north": [
+		["Furriers", Vector2(-58, -59), "work"],
+		["WinterHouses", Vector2(-29, -61), "homes"],
+		["TuskLodge", Vector2(1, -59), "lodge"],
+		["HideMarket", Vector2(31, -61), "market"],
+		["Hunters", Vector2(60, -60), "homes"],
+		["HighHearth", Vector2(-15, -88), "homes"],
+		["SnowHouses", Vector2(16, -87), "homes"],
+	],
+	"kharum": [
+		["EastTerrace", Vector2(69, 21), "homes"],
+		["Potters", Vector2(48, 54), "work"],
+		["LowHouses", Vector2(19, 70), "homes"],
+		["StoneMarket", Vector2(-29, 66), "market"],
+		["GatheringCourt", Vector2(-60, 40), "lodge"],
+		["GoatHerders", Vector2(-72, -17), "homes"],
+		["WestTerrace", Vector2(-56, -44), "homes"],
+		["QuarryYard", Vector2(-19, -71), "work"],
+		["HighHouses", Vector2(23, -67), "homes"],
+		["Weavers", Vector2(58, -39), "market"],
+	],
+	"varkai": [
+		["Dyers", Vector2(73, 21), "work"],
+		["ReedHouses", Vector2(55, 56), "homes"],
+		["SouthMarket", Vector2(21, 75), "market"],
+		["HideWorkers", Vector2(-22, 72), "work"],
+		["GatheringCourt", Vector2(-54, 54), "lodge"],
+		["WestHouses", Vector2(-76, 20), "homes"],
+		["Hunters", Vector2(-73, -21), "homes"],
+		["HighMarket", Vector2(-53, -56), "market"],
+		["RedLodge", Vector2(-18, -74), "lodge"],
+		["CanopyHouses", Vector2(24, -73), "homes"],
+		["BasketMakers", Vector2(56, -51), "work"],
+		["EastHouses", Vector2(76, -18), "homes"],
+	],
+}
+
+
 static func radius(id: String) -> float:
 	return float(PLANS[id].radius)
+
+
+## Keep trees on the valley face below Frosttusk. Its territory and navigation
+## still extend to the high houses, measured from the original central fire.
+static func clearing_offset(id: String) -> Vector2:
+	return Vector2(0, -32) if id == "north" else Vector2.ZERO
+
+
+static func clearing_radius(id: String) -> float:
+	return 86.0 if id == "north" else radius(id)
+
+
+static func court_axis(id: String, offset: Vector2) -> Vector2:
+	return Vector2.UP if id == "north" else offset.normalized()
 
 
 static func build(world: ForestWorld, city: Node3D, id: String, center: Vector2,
@@ -89,7 +144,10 @@ static func build(world: ForestWorld, city: Node3D, id: String, center: Vector2,
 			place_shelter(world, district, lot, hub, Vector2(4.7, 6.4), primary_style, "SideShelter", ruin)
 		if role in ["garrison", "hall"] or id != "aruun":
 			banner(world, district, hub + side * 3.0, plan.style, outward.angle())
-	if id in ["aruun", "varkai"]:
+	if COURTS.has(id):
+		_build_neighborhoods(world, city, id, center, keep_radius, roads)
+		Detail.households(world, city, plan.style, roads)
+	if id == "aruun":
 		var outer := radius(id) - 7.0
 		for direction: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN]:
 			var entry := center + direction * (outer - 8.0)
@@ -104,6 +162,7 @@ static func build(world: ForestWorld, city: Node3D, id: String, center: Vector2,
 	road.mesh = roads.commit()
 	var earth := Graybox.tex("Mud", Color("b39d83"), 0.55).duplicate() as StandardMaterial3D
 	earth.vertex_color_use_as_albedo = true
+	earth.cull_mode = BaseMaterial3D.CULL_DISABLED
 	earth.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	road.material_override = earth
 	road.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -122,6 +181,68 @@ static func build(world: ForestWorld, city: Node3D, id: String, center: Vector2,
 	return posts
 
 
+static func _build_neighborhoods(world: ForestWorld, city: Node3D, id: String, center: Vector2,
+		keep: float, roads: SurfaceTool) -> void:
+	var style: String = PLANS[id].style
+	var mountain := id == "north"
+	var avenue := 56.0 if id == "varkai" else 50.0
+	if mountain:
+		_road(roads, world, center + Vector2(-63, -44), center + Vector2(65, -44), 5.2)
+		_road(roads, world, center + Vector2.UP * (keep + 3.6), center + Vector2(0, -44), 4.8)
+	else:
+		for i in 40:
+			var a := center + Vector2.from_angle(TAU * i / 40.0) * avenue
+			var b := center + Vector2.from_angle(TAU * (i + 1) / 40.0) * avenue
+			_road(roads, world, a, b, 4.8)
+		for direction: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN]:
+			var start := center + direction * (keep + 3.6)
+			_road(roads, world, start, center + direction * (radius(id) if id == "varkai" else avenue), 4.5)
+	for row: Array in COURTS[id]:
+		var block := Node3D.new()
+		block.name = row[0]
+		city.add_child(block)
+		var offset: Vector2 = row[1]
+		var hub := center + offset
+		var axis := court_axis(id, offset)
+		var side := Vector2(-axis.y, axis.x)
+		var start := center + (Vector2(offset.x, -44) if mountain else axis * avenue)
+		_road(roads, world, start, hub, 3.9)
+		_road(roads, world, hub - side * 6.8, hub + side * 6.8, 3.2)
+		var role: String = row[2]
+		var yaw := atan2(-axis.x, -axis.y)
+		var lodge := role == "lodge"
+		var market := role in ["market", "work"]
+		var front := hub + axis * (10.5 if lodge else 9.0)
+		if market:
+			Detail.canopy(world, block, front, style, yaw)
+			for j in (4 if role == "market" else 2):
+				var p := front + axis * 1.5 + side * (j - 1.5) * 0.85
+				var basket := AssetLib.instance(AssetLib.PROPS[&"basket"])
+				basket.position = world.ground_point(p.x, p.y)
+				basket.rotation.y = yaw + j * 0.7
+				block.add_child(basket)
+		else:
+			place_shelter(world, block, front, hub, Vector2(8, 12) if lodge else Vector2(5.4, 6.6),
+					style, "GatheringShelter" if lodge else "LongShelter")
+		_road(roads, world, hub, front - axis * (5.5 if lodge else 2.7), 2.9)
+		for sign_side: float in [-1.0, 1.0]:
+			var flank := side * sign_side
+			var stagger := sin(offset.x * 0.28 + sign_side * offset.y * 0.13)
+			var rear := hub + flank * (10.0 if lodge else 8.6) + axis * (6.3 + stagger)
+			var near := hub + flank * (9.2 + 0.6 * stagger) - axis * (4.5 if sign_side > 0 else 3.4)
+			place_shelter(world, block, rear, hub, Vector2(5.2, 6.4 + stagger * 0.6), style, "LongShelter")
+			place_shelter(world, block, near, hub, Vector2(4.6, 5.2), style, "FamilyShelter")
+			for door: Vector2 in [near, rear]:
+				_road(roads, world, hub + flank * 3.4, door.move_toward(hub, 2.6), 2.3)
+		if lodge:
+			banner(world, block, hub + side * 3.7 + axis * 3.0, style, yaw)
+		if role == "homes":
+			var fire := AssetLib.instance(AssetLib.PROPS[&"fire_pit"])
+			var p := hub + axis * 2.6 + side * 2.9
+			fire.position = world.ground_point(p.x, p.y)
+			block.add_child(fire)
+
+
 static func _road(surface: SurfaceTool, world: ForestWorld, start: Vector2, end: Vector2, width: float) -> void:
 	var dir := (end - start).normalized()
 	var side := Vector2(-dir.y, dir.x) * width * 0.5
@@ -136,7 +257,9 @@ static func _road(surface: SurfaceTool, world: ForestWorld, start: Vector2, end:
 		for strip in 3:
 			var left: float = offsets[strip]
 			var right: float = offsets[strip + 1]
-			var vertices := [a + side * left, b + side * left, a + side * right, b + side * right]
+			var wa := side * (1.0 + 0.11 * sin(a.x * 1.7 + a.y * 0.7) + 0.13 * sin(a.y - a.x * 0.42))
+			var wb := side * (1.0 + 0.11 * sin(b.x * 1.7 + b.y * 0.7) + 0.13 * sin(b.y - b.x * 0.42))
+			var vertices := [a + wa * left, b + wb * left, a + wa * right, b + wb * right]
 			for vertex: int in [0, 1, 2, 2, 1, 3]:
 				var p: Vector2 = vertices[vertex]
 				surface.set_normal(Vector3.UP)
@@ -188,7 +311,8 @@ static func _perimeter(world: ForestWorld, parent: Node3D, center: Vector2,
 		r: float, occupied: bool, style: String) -> void:
 	# Southern, eastern and western entries. North keeps one broken stretch at Aruun.
 	var openings := func(mid: float) -> bool:
-		return absf(sin(mid)) < 0.10 or absf(mid - PI * 0.5) < 0.10 or (occupied and absf(mid - PI * 1.5) < 0.15)
+		var gap := 5.5 / r
+		return absf(sin(mid)) < gap or absf(mid - PI * 0.5) < gap or (occupied and absf(mid - PI * 1.5) < 0.15)
 	Detail.ring_wall(world, parent, center, r, style, openings)
 	for gate in [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN]:
 		var p: Vector2 = center + gate * r

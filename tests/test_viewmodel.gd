@@ -93,3 +93,67 @@ func _idle(m, mass: float) -> void:
 
 func _step(m, mass: float, hit_ratio: float) -> void:
 	m.step(1.0 / 60.0, mass, 1.0, 1.0, 1.0, 1.0, 1.0, false, false, 0.0, false, false, false, false, 0.0, 0.0, hit_ratio)
+
+
+class ChopTarget extends StaticBody3D:
+	var contacts := PackedFloat32Array()
+
+	func on_hit(player: Player, _item: ItemData) -> bool:
+		var model := player._hand_visual.get_node("Model") as Node3D
+		contacts.append(model.to_global(Player.AXE_EDGE).distance_to(player.ray.get_collision_point()))
+		return true
+
+
+func test_chop_contacts_object_before_it_reacts() -> void:
+	var target := ChopTarget.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	target.add_child(shape)
+	tree.root.add_child(target)
+	for id: StringName in [&"stone_axe", &"copper_axe"]:
+		var p := MeleeTestPlayer.new()
+		tree.root.add_child(p)
+		p.set_process(false)
+		p.set_physics_process(false)
+		p.camera = Camera3D.new()
+		p.add_child(p.camera)
+		p.ray = RayCast3D.new()
+		p.camera.add_child(p.ray)
+		p.ray.target_position = Vector3.FORWARD * Player.INTERACT_RANGE
+		p.ray.add_exception(p)
+		p.inventory.add_item(id)
+		p.inventory.equip_slot(p.inventory.first_slot_of(id))
+		p.hand_root = Node3D.new()
+		p.camera.add_child(p.hand_root)
+		p.hand_root.position = Player.HAND_REST
+		p.hand_root.rotation_degrees = Vector3(-8, -12, 0)
+		p.hand_root.scale = Vector3.ONE * 0.75
+		p._hand_item_id = id
+		p._hand_visual = HandModels.build(id)
+		p.hand_root.add_child(p._hand_visual)
+		target.position = Vector3.FORWARD * 2.5
+		await tree.physics_frame
+		target.contacts.clear()
+		p.swing()
+		await tree.create_timer(0.85).timeout
+		check(target.contacts.is_empty(), "interaction range alone cannot chop")
+		for heavy in [false, true]:
+			if heavy:
+				target.set_meta(&"wood", true)
+			else:
+				target.remove_meta(&"wood")
+			target.position = Vector3.FORWARD * (1.8 if heavy else 1.25)
+			await tree.physics_frame
+			var mv: Dictionary = Player.MOVES[Player.move_for(id, heavy)]
+			HandModels.apply_hold(id, p._hand_visual, 0.0, 1.0, mv.get("roll", 0.0))
+			p._swing_cd = 0.0
+			p.swing(heavy)
+			await tree.create_timer(0.85).timeout
+			check(p._chop_weight == 0.0, "the hand releases after chopping")
+		eq(target.contacts.size(), 2, "one contact per animation")
+		for gap in target.contacts:
+			check(gap < 0.001, "%s edge touches before object reacts (gap %.3f)" % [id, gap])
+		p.queue_free()
+		await tree.process_frame
+	target.queue_free()
+	await tree.process_frame

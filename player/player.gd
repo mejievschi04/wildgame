@@ -19,6 +19,11 @@ const SWING_COOLDOWN := 0.65
 const EYE_STAND := 1.62
 const EYE_CROUCH := 1.0
 const INTERACT_RANGE := 2.7
+const CHOP_REACH := 1.45
+# Centre of the exposed edge in SM_Item_stone_axe, also used by the copper variant.
+const AXE_EDGE := Vector3(-0.193, 0.357, 0.035)
+var _chop_weight := 0.0
+var _chop_point := Vector3.ZERO
 const INSULATION := 4.0  # basic hide clothing (°C); clothing items later
 const SAFE_FALL_SPEED := 9.0
 const WAKE_HOUR := 6.5
@@ -1120,8 +1125,8 @@ func _process(delta: float) -> void:
 	# empty hands hang out of view; they come up only to fight (punch, wind-up, guard)
 	var fight := _hand_item_id == &"" and (_swinging or _charging or blocking)
 	_bare_raise = move_toward(_bare_raise, 1.0 if fight else 0.0, delta / (BARE_RAISE_TIME if fight else BARE_LOWER_TIME))
-	_apply_swing_pose()
 	if _hand_item_id == &"bow":
+		_apply_swing_pose()
 		_place_bow(delta)
 		return
 	# aiming pose of the held item's model
@@ -1143,6 +1148,7 @@ func _process(delta: float) -> void:
 		_aim_applied = _aim_w > 0.0
 		_combat_applied = _combat_w > 0.0
 		HandModels.apply_hold(_hand_item_id, _hand_visual, _aim_w, _combat_w, _edge_roll)
+	_apply_swing_pose()
 
 
 ## The bow in the view: raised before the eye while aiming or drawing, lowered on the left otherwise. The hands
@@ -1494,6 +1500,42 @@ func _apply_swing_pose() -> void:
 		lowered = BARE_LOWERED * (1.0 - e)
 	_hand_visual.transform = Transform3D(b, pivot - b * pivot + swing_pos + lowered)
 
+	if _chop_weight <= 0.0 or _hand_item_id not in [&"stone_axe", &"copper_axe"]:
+		return
+	var model := _hand_visual.get_node_or_null("Model") as Node3D
+	if not model:
+		return
+	# The first-person arm uses compressed depth. Preserve its apparent
+	# size as the edge moves onto the surface, including during camera kick.
+	var edge := model.to_global(AXE_EDGE)
+	var depth := -camera.to_local(edge).z
+	var goal := -camera.to_local(_chop_point).z
+	if depth < camera.near or goal < camera.near:
+		return
+	var ratio := lerpf(1.0, clampf(goal / depth, 0.55, 2.4), _chop_weight)
+	var pose := _hand_visual.global_transform
+	pose.basis = pose.basis.scaled(Vector3.ONE * ratio)
+	pose.origin = edge.lerp(_chop_point, _chop_weight) + (pose.origin - edge) * ratio
+	_hand_visual.global_transform = pose
+
+
+func _track_chop(weight: float) -> void:
+	_chop_weight = 0.0
+	if _hand_item_id not in [&"stone_axe", &"copper_axe"]:
+		return
+	ray.force_raycast_update()
+	if not ray.is_colliding() or not ray.get_collider() is StaticBody3D:
+		return
+	_chop_point = ray.get_collision_point()
+	if ray.global_position.distance_to(_chop_point) <= CHOP_REACH:
+		_chop_weight = weight
+		_apply_swing_pose()
+
+
+func _release_chop(tw: Tween, duration: float) -> void:
+	if _chop_weight > 0.0:
+		tw.parallel().tween_property(self, "_chop_weight", 0.0, duration).set_trans(Tween.TRANS_SINE)
+
 
 ## Empty hands: how far below the view they hang at rest (hand anchor space), and how fast they come up / go down.
 const BARE_LOWERED := Vector3(0.05, -0.55, 0.2)
@@ -1542,6 +1584,8 @@ func swing(heavy: bool = false) -> void:
 	tw.tween_callback(func() -> void: Sfx.play(&"whoosh", null, -8.0 if not heavy else -5.0, 0.1))
 	# the strike speeds up all the way to the contact; the view comes back straight at that moment (the ray aims)
 	_tween_pose(tw, mv.strike, strike, Tween.TRANS_CUBIC if big else Tween.TRANS_QUAD, Tween.EASE_IN)
+	if _hand_item_id in [&"stone_axe", &"copper_axe"]:
+		tw.parallel().tween_method(_track_chop, 0.0, 1.0, strike).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func() -> void:
 		var hit := _resolve_swing()
 		_after_impact(hit, mv, recover))
@@ -1573,6 +1617,7 @@ func _after_impact(hit: bool, mv: Dictionary, recover: float) -> void:
 		# stone does not take the blade: the blow stops dead, jars the arm and bounces back off the face
 		var jar := _pose_lerp(strike, wind, 0.28)
 		_tween_pose(tw, jar, 0.06, Tween.TRANS_QUAD, Tween.EASE_OUT)
+		_release_chop(tw, 0.06)
 		tw.tween_interval(0.05)
 		lead = 0.11
 		pace = 0.035 + (0.14 if _heavy else 0.09) + 0.12  # the same rhythm as a blow that bites: only the look differs
@@ -1583,6 +1628,7 @@ func _after_impact(hit: bool, mv: Dictionary, recover: float) -> void:
 	elif hit and _hit_on == &"soft":
 		# brush gives: the blade cuts on through with hardly a check
 		_tween_pose(tw, _pose_lerp(strike, wind, -0.18), 0.06, Tween.TRANS_SINE, Tween.EASE_OUT)
+		_release_chop(tw, 0.06)
 		tw.tween_interval(0.03)
 		lead = 0.09
 		pace = 0.035 + (0.14 if _heavy else 0.09) + 0.12
@@ -1597,6 +1643,7 @@ func _after_impact(hit: bool, mv: Dictionary, recover: float) -> void:
 		var tug := _pose_lerp(strike, wind, 0.2)
 		tug[1] = (strike[1] as Vector3).lerp(wind[1], 0.3) + Vector3(0, 0, 0.04)
 		_tween_pose(tw, tug, 0.12, Tween.TRANS_BACK, Tween.EASE_OUT)
+		_release_chop(tw, 0.12)
 		lead = 0.035 + stuck + 0.12
 		_kick(mv.get("kick", Vector3(0.8, 0.0, 0.0)) * (1.8 if stuck > 0.2 else (1.4 if _heavy else 1.0)))
 	elif big:
@@ -1746,6 +1793,21 @@ func _resolve_swing() -> bool:
 		if item and inventory.wear_hand(1):
 			Events.toast(Loc.t("MSG_TOOL_BROKE", {"item": item.display_name()}), &"danger")
 		return true
+	if item and item.has_tag(&"tool_axe"):
+		if ray.global_position.distance_to(blow_point) > CHOP_REACH:
+			return false
+		if hit is StaticBody3D:
+			if not _swinging or _hand_item_id != item.id or not is_instance_valid(_hand_visual):
+				return false
+			# Tweens run after _process. Commit this frame's pose before
+			# the object opens a notch or emits chips.
+			_chop_point = blow_point
+			_chop_weight = 1.0
+			_apply_swing_pose()
+			var model := _hand_visual.get_node_or_null("Model") as Node3D
+			if not model or model.to_global(AXE_EDGE).distance_to(blow_point) > 0.01:
+				_chop_weight = 0.0
+				return false
 	var target := _find_interactable(hit as Node)
 	if target == null and hit.has_method("on_hit"):
 		target = hit as Node
@@ -1775,6 +1837,7 @@ func _reel(amount: float) -> void:
 	if _charging or _swinging:
 		_charging = false
 		_swinging = false
+		_chop_weight = 0.0
 		_swing_cd = _reeling
 		if _swing_tw and _swing_tw.is_valid():
 			_swing_tw.kill()
@@ -2036,6 +2099,7 @@ func _refresh_hand() -> void:
 		_hand_visual.hide()
 		_hand_visual.process_mode = Node.PROCESS_MODE_DISABLED
 		_hand_visual = null
+	_chop_weight = 0.0
 	_hand_item_id = id
 	_torch_light.visible = id == &"torch"
 	# the held item draws its own hand: the body's arm makes way (the bow is held in the left hand)

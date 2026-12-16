@@ -76,6 +76,7 @@ func build_structures() -> void:
 		add_child(ruin)
 		Layout.build(world, ruin, id, site(RUINS[id]), 0.0)
 	build_city_services()
+	build_court_services()
 
 
 func build_regional_bases(provisioned: Array = []) -> void:
@@ -128,6 +129,25 @@ func build_city_services(provisioned: Array = []) -> void:
 			var p := yard - side * 3.3
 			world.spawn_structure(&"piece", Transform3D(Basis(), world.ground_point(p.x, p.y)),
 				{"piece": "drying_rack", "built": true}, "city_%s_%s_rack" % [id, row[0]])
+
+
+## Track the expansion separately so older villages gain the new facilities
+## once, without restocking the original stores or replacing removed pieces.
+func build_court_services(provisioned: Array = []) -> void:
+	for id: String in Layout.COURTS:
+		if provisioned.has(id):
+			continue
+		var center := site(REGIONAL_BASES[id])
+		for row: Array in Layout.COURTS[id]:
+			if row[2] not in ["work", "market"]:
+				continue
+			var offset: Vector2 = row[1]
+			var axis := Layout.court_axis(id, offset)
+			var at := center + offset + axis * 8.3
+			var xf := Transform3D(Basis(Vector3.UP, atan2(-axis.x, -axis.y)), world.ground_point(at.x, at.y))
+			var piece := "workbench" if row[2] == "work" else "storage"
+			world.spawn_structure(&"piece", xf, {"piece": piece, "built": true},
+					"city_%s_%s_%s" % [id, row[0], piece])
 
 
 func _regional_walls(prefix: String, center: Vector2, radius: float, level: int) -> void:
@@ -259,7 +279,9 @@ func _spawn_regional_guards(base_id: String, c: Vector2, level: int) -> void:
 	var variants: Array = factions.def_of(faction).variants
 	var patrols: Array[Vector2] = _city_posts[base_id]
 	var guard_count := level + 1 + patrols.size()
-	var workers := patrols.size()
+	# Keep the original guard and worker IDs. Append two residents per court.
+	var courts: Array = Layout.COURTS[base_id]
+	var workers := patrols.size() + 2 * courts.size()
 	var radius := Layout.radius(base_id)
 	var g := _make_group("base_%s" % base_id, faction, c, level + 1)
 	g.guards = true
@@ -269,7 +291,12 @@ func _spawn_regional_guards(base_id: String, c: Vector2, level: int) -> void:
 	for i in guard_count + workers:
 		var a := 0.3 + TAU * i / float(level + 1)
 		var pos := c + Vector2(cos(a), sin(a)) * (3.5 if level < 4 else 5.5)
-		if i >= level + 1:
+		var household := i - guard_count - patrols.size()
+		if household >= 0:
+			var offset: Vector2 = courts[household >> 1][1]
+			var axis := Layout.court_axis(base_id, offset)
+			pos = c + offset + Vector2(-axis.y, axis.x) * (-2.3 if household % 2 == 0 else 2.3)
+		elif i >= level + 1:
 			var post_index := (i - level - 1) % patrols.size()
 			pos = patrols[post_index] + (Vector2(1.75, 0.5) if i >= guard_count else Vector2.ZERO)
 		var id := "npc_base_%s_%d" % [base_id, i]
@@ -282,6 +309,8 @@ func _spawn_regional_guards(base_id: String, c: Vector2, level: int) -> void:
 		n.warn_time = 12.0 - level * 2.0
 		n.group = g if i < guard_count else resident_group
 		n.group.members.append(n)
+		if household >= 0:
+			resident_group.beds[i - guard_count] = post
 		if i >= guard_count:
 			n.armed = false
 			n.spears = 0

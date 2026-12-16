@@ -51,7 +51,12 @@
   ],
   "height": 6.3,
   "shape": "round",
-  "tris": 18307
+  "smoke": [
+   0,
+   5.571,
+   0
+  ],
+  "tris": 25281
  },
  "North_House": {
   "footprint": [
@@ -60,7 +65,12 @@
   ],
   "height": 4.8,
   "shape": "round",
-  "tris": 13379
+  "smoke": [
+   0,
+   4.071,
+   0
+  ],
+  "tris": 20037
  },
  "North_Hut": {
   "footprint": [
@@ -69,7 +79,12 @@
   ],
   "height": 4.0,
   "shape": "round",
-  "tris": 11071
+  "smoke": [
+   0,
+   3.271,
+   0
+  ],
+  "tris": 17277
  },
  "North_Tower": {
   "footprint": [
@@ -227,7 +242,7 @@
   ],
   "height": 8.52,
   "shape": "rect",
-  "tris": 16736
+  "tris": 36238
  },
  "Red_House": {
   "footprint": [
@@ -236,7 +251,7 @@
   ],
   "height": 5.56,
   "shape": "rect",
-  "tris": 4304
+  "tris": 15624
  },
  "Red_Hut": {
   "footprint": [
@@ -245,7 +260,7 @@
   ],
   "height": 4.76,
   "shape": "rect",
-  "tris": 3266
+  "tris": 13082
  },
  "Red_Tower": {
   "footprint": [
@@ -308,16 +323,16 @@
   ],
   "height": 7.66,
   "shape": "rect",
-  "tris": 56274
+  "tris": 65210
  },
  "Stone_House": {
   "footprint": [
    5.2,
    6.6
   ],
-  "height": 4.73,
+  "height": 4.74,
   "shape": "rect",
-  "tris": 45516
+  "tris": 38382
  },
  "Stone_Hut": {
   "footprint": [
@@ -326,7 +341,7 @@
   ],
   "height": 4.3,
   "shape": "round",
-  "tris": 10971
+  "tris": 16227
  },
  "Stone_Tower": {
   "footprint": [

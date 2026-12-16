@@ -95,7 +95,30 @@ func test_regional_bases_have_distinct_defenses_and_stream_guards() -> void:
 		check((guards[0] as HumanNPC)._inside_territory(center), "%s guard protects this base" % id)
 		var city: Node = camps.get_node(id.capitalize())
 		check(city.get_node("Streets") is MeshInstance3D, "%s has streets connecting districts" % id)
-		check(city.find_children("*", "StaticBody3D", true, false).size() >= 8, "%s has enterable buildings" % id)
+		var houses := city.find_children("Interior", "", true, false)
+		check(houses.size() >= 35, "%s has enterable buildings across its neighborhoods" % id)
+		var pots := city.get_node("SM_Item_clay_pot") as MultiMeshInstance3D
+		check(pots.multimesh.instance_count >= houses.size(), "%s has pottery in every household" % id)
+		var bedding := city.get_node("SM_Item_hide") as MultiMeshInstance3D
+		eq(bedding.multimesh.instance_count, houses.size() * 2, "bedding is batched per city")
+		if id == "north":
+			check(city.find_children("Smoke", "", true, false).size() > 0, "winter hearths vent through the roofs")
+		var residents := camps.groups["residents_%s" % id] as TribeGroup
+		for court: Array in Camps.Layout.COURTS[id]:
+			var block := city.get_node(court[0])
+			var hub: Vector2 = c + court[1]
+			check(block.find_children("Interior", "", true, false).size() >= 3, "%s has homes" % court[0])
+			check(w.in_settlement(hub.x, hub.y), "keep forest clear of %s" % court[0])
+			if court[2] in ["market", "work"]:
+				var kind := "storage" if court[2] == "market" else "workbench"
+				var piece := w.get_piece("city_%s_%s_%s" % [id, court[0], kind])
+				check(piece != null and piece.piece_id == StringName(kind), "%s has a usable %s" % [court[0], kind])
+			var locals := 0
+			for n: HumanNPC in residents.members:
+				if Vector2(n.home.x, n.home.z).distance_to(hub) < 4.0:
+					locals += 1
+					check(n.home.distance_to(residents.bed_for(n)) < 4.0, "residents sleep in their own court")
+			eq(locals, 2, "%s is inhabited" % court[0])
 		check(city.has_node("LookoutTower") and city.find_child("GatheringShelter", true, false) != null,
 			"%s has its main shelter and lookout tower" % id)
 		var owner := StringName(id)
@@ -130,15 +153,18 @@ func test_regional_bases_migrate_old_saves_without_resetting_new_ones() -> void:
 	var old := w.collect_save()
 	old.erase("regional_bases")
 	old.erase("city_services")
+	old.erase("court_services")
 	old.structures = (old.structures as Array).filter(func(row: Dictionary) -> bool:
 		return not str(row.id).begins_with("base_") and not str(row.id).begins_with("city_"))
 	w.apply_save(old)
 	check(w.get_piece("base_kharum_cache") != null, "older saves gain regional bases")
 	check(w.get_piece("city_varkai_workers_quarter_store") != null, "older saves gain the city's workshop")
+	check(w.get_piece("city_north_Furriers_workbench") != null, "older saves gain village workshops")
 	var state := w.collect_save()
 	state.structures = (state.structures as Array).filter(func(row: Dictionary) -> bool:
-		return str(row.id) not in ["base_kharum_cache", "city_varkai_workers_quarter_store"])
+		return str(row.id) not in ["base_kharum_cache", "city_varkai_workers_quarter_store", "city_north_Furriers_workbench"])
 	w.apply_save(state)
+	check(w.get_piece("city_north_Furriers_workbench") == null, "removed workshop stays removed")
 	check(w.get_piece("base_kharum_cache") == null, "a removed cache stays removed after loading")
 	check(w.get_piece("city_varkai_workers_quarter_store") == null, "a removed city store stays removed after loading")
 	await _teardown(s)

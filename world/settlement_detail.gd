@@ -124,7 +124,7 @@ static func place(world: ForestWorld, parent: Node3D, label: String, style: Stri
 	body.add_child(visual)
 	dress(visual, kind, body.position)
 	if kind in ["Hall", "House", "Hut"]:
-		BuildingInterior.add(visual, model)
+		BuildingInterior.add(visual, model, hash(at) % BuildingInterior.AGE.size())
 	body.set_meta("flora_half", half)
 	body.set_meta("enclosed", kind in ["Hall", "House", "Hut"])
 	_collide(body, String(info.shape), half, float(info.height) * s.y)
@@ -132,12 +132,90 @@ static func place(world: ForestWorld, parent: Node3D, label: String, style: Stri
 		_creature_gate(body, String(info.shape), half)
 	if kind in ["Hall", "House", "Hut", "Ruin", "Tower", "Canopy"]:
 		body.add_to_group("roofed")
-	if info.has("smoke"):  # a lived-in hut: real hearth smoke out of its smoke hole
+	if info.has("smoke") and (style != "north" or kind == "Hall" or hash(at) % 4 == 0):  # a lived-in hut: real hearth smoke out of its smoke hole
 		var smoke := HutSmoke.new()
 		smoke.name = "Smoke"
 		smoke.position = Vector3(info.smoke[0], info.smoke[1], info.smoke[2]) * s
 		body.add_child(smoke)
 	return body
+
+
+## Place small objects in batches per village. These are part of the scenery,
+## so they never change the sequence or IDs of gatherable resources.
+static func households(world: ForestWorld, city: Node3D, style: String, roads: SurfaceTool) -> void:
+	var batches := {}
+	for house: StaticBody3D in city.find_children("*", "StaticBody3D", true, false):
+		if not house.get_meta("enclosed", false):
+			continue
+		var half: Vector2 = house.get_meta("flora_half")
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash(house.position)
+		var door := house.position + house.basis.z * half.y
+		var facing := Vector2(house.basis.z.x, house.basis.z.z)
+		var start := Vector2(door.x, door.z)
+		_threshold(roads, world, start, facing)
+		# Bedding and pottery sit on the interior floor, even on a raised plinth.
+		var bed := house.position + house.basis.x * (half.x * 0.48) - house.basis.z * 0.32
+		for j in 2:
+			_prop(batches, "items/SM_Item_hide", bed + Vector3.UP * (0.11 + j * 0.03)
+					- house.basis.z * j * 0.55, house.rotation.y + 1.45 + rng.randf_range(-0.17, 0.17), 1.72)
+		var pot := house.position - house.basis.x * (half.x * 0.47) + Vector3.UP * 0.04
+		_prop(batches, "items/SM_Item_clay_pot", pot, rng.randf() * TAU, rng.randf_range(1.4, 2.3))
+		# Leave the footpath clear. Store supplies against one jamb.
+		var side := Vector2(facing.y, -facing.x)
+		var yard := start + side * minf(half.x * 0.78, 2.05) + facing * rng.randf_range(0.8, 1.23)
+		var wares: String = ["items/SM_Item_clay_pot", "items/SM_Item_rope", "props/SM_WickerBasket_01"][rng.randi_range(0, 2)]
+		for j in rng.randi_range(1, 3):
+			var at := yard + facing * 0.46 * j + side * rng.randf_range(0.0, 0.22)
+			var sc := rng.randf_range(1.25, 1.85) if wares.begins_with("items") else rng.randf_range(0.76, 1.04)
+			_prop(batches, wares, world.ground_point(at.x, at.y), rng.randf() * TAU, sc)
+		for sign_side: float in [-1.0, 1.0]:
+			var edge := start + side * sign_side * (half.x + 0.46) - facing * rng.randf_range(0.3, half.y)
+			for j in rng.randi_range(3, 7):
+				var at := edge + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.15, 0.96)
+				var point := world.ground_point(at.x, at.y)
+				var plant := "plants/SM_Grass_01"
+				var sc := rng.randf_range(0.82, 1.85)
+				if style == "red" and j % 2 == 0:
+					plant = "plants/SM_Calathea_01" if j == 0 else "plants/SM_Fern_02"
+				elif style == "north" or j == 1:
+					plant = "rocks/SM_RockMoss_A01"
+					sc *= 0.11
+				_prop(batches, plant, point - Vector3.UP * 0.045, rng.randf() * TAU, sc)
+	for path: String in batches:
+		var instances: Array = batches[path]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = AssetLib.mesh("res://assets/models/%s.gltf" % path)
+		mm.instance_count = instances.size()
+		for i in instances.size():
+			mm.set_instance_transform(i, instances[i])
+		var node := MultiMeshInstance3D.new()
+		node.name = path.get_file()
+		node.multimesh = mm
+		node.visibility_range_end = 175.0
+		node.visibility_range_end_margin = 20.0
+		city.add_child(node)
+
+
+static func _prop(batches: Dictionary, path: String, at: Vector3, yaw: float, sc: float) -> void:
+	if not batches.has(path):
+		batches[path] = []
+	batches[path].append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * sc), at))
+
+
+static func _threshold(roads: SurfaceTool, world: ForestWorld, start: Vector2, facing: Vector2) -> void:
+	var side := Vector2(facing.y, -facing.x)
+	var center := start + facing * 1.05
+	for i in 14:
+		for j: int in [-1, i + 1, i]:
+			var a := TAU * j / 14.0
+			var p := center
+			if j >= 0:
+				p += (side * cos(a) * 2.35 + facing * sin(a) * 1.9) * (1.0 + 0.14 * sin(5.0 * a + start.x))
+			roads.set_normal(Vector3.UP)
+			roads.set_color(Color(0.72, 0.66, 0.59, 0.92 if j < 0 else 0.0))
+			roads.add_vertex(world.ground_point(p.x, p.y) + Vector3.UP * 0.064)
 
 
 static func _collide(body: StaticBody3D, shape: String, half: Vector2, height: float) -> void:

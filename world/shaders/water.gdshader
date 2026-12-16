@@ -9,7 +9,6 @@ uniform vec3 shallow_color : source_color = vec3(0.2, 0.33, 0.27);
 uniform vec3 deep_color : source_color = vec3(0.02, 0.07, 0.12);
 uniform vec3 foam_color : source_color = vec3(0.86, 0.91, 0.93);
 instance uniform vec4 rapids = vec4(0.0, 0.0, 0.0, 0.0);
-uniform vec4 crossing_rapids = vec4(0.0);
 instance uniform float ice_start = -100000.0;
 uniform float depth_fade = 1.7;
 uniform float still = 0.0;   // 1 while the surface cuts the lens: flat, so it meets the water line (world/underwater.gd)
@@ -179,7 +178,7 @@ void fragment() {
 	float foam = (1.0 - smoothstep(0.015, 0.16, depth)) * smoothstep(0.22, 0.42, fn) * patches * 0.55 * mid;
 	foam += spd * smoothstep(0.55, 0.8, fn) * 0.25 * mid;
 	if (rapids.w > 0.0) {
-		vec4 plunge = distance(wpos.xz, crossing_rapids.xy) < crossing_rapids.z * 2.5 ? crossing_rapids : rapids;
+		vec4 plunge = rapids;
 		vec2 rel = wpos.xz - plunge.xy;
 		float down = dot(rel, dir);
 		float reach = length(vec2(dot(rel, vec2(-dir.y, dir.x)), down * (down > 0.0 ? 0.45 : 1.0)));

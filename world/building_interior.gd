@@ -9,7 +9,7 @@ const GABLE := {
 	"Player_Hall": [4.0, 5.5, 1.52, 6.85, 1.45, 2.0, "Wattle", "Thatch"],
 	"Player_House": [2.5, 3.2, 1.22, 4.45, 1.1, 1.75, "Wattle", "Thatch"],
 	"Stone_Hall": [4.0, 5.75, 1.82, 6.05, 1.45, 2.0, "Rock", "Thatch"],
-	"Stone_House": [2.6, 3.3, 1.52, 3.9, 1.1, 1.75, "Rock", "Rock"],
+	"Stone_House": [2.6, 3.3, 1.52, 3.9, 1.1, 1.75, "Rock", "Thatch"],
 	"Red_Hall": [4.0, 5.75, 1.25, 6.7, 1.45, 2.0, "Leather", "Leather"],
 	"Red_House": [2.5, 3.3, 0.55, 4.05, 1.1, 1.7, "Leather", "Leather"],
 	"Red_Hut": [2.0, 2.5, 0.5, 3.25, 1.0, 1.55, "Leather", "Leather"],
@@ -23,13 +23,15 @@ const DOME := {
 	"North_Hall": [3.2, 4.6, 1.35, 1.85, 4.55, "Leather", "Leather"],
 }
 
+const AGE := [Color.WHITE, Color("e6dfd1"), Color("d0c4b3"), Color("d0cecb")]
+static var _shells: Dictionary = {}
 static var _skins: Dictionary = {}
 static var _blank: StandardMaterial3D
 
 
-static func add(root: Node3D, model: String) -> void:
+static func add(root: Node3D, model: String, tone: int = 0) -> void:
 	_hide_shadow(root)
-	_seal_shell(root)
+	_seal_shell(root, tone)
 	if root.get_node_or_null("Interior"):
 		return
 	var room := Node3D.new()
@@ -77,7 +79,7 @@ static func _shadow_blank() -> StandardMaterial3D:
 
 ## The shell is built to be seen from outside, so its roof faces the wrong way. From inside those
 ## back faces vanish and the sky and the far trees show through. Draw them from both sides.
-static func _seal_shell(root: Node3D) -> void:
+static func _seal_shell(root: Node3D, tone: int) -> void:
 	for node in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if mi.mesh == null:
@@ -85,9 +87,14 @@ static func _seal_shell(root: Node3D) -> void:
 		for i in mi.mesh.get_surface_count():
 			var mat := mi.get_active_material(i)
 			if mat is BaseMaterial3D:
-				var m := (mat as BaseMaterial3D).duplicate() as BaseMaterial3D
-				m.cull_mode = BaseMaterial3D.CULL_DISABLED
-				mi.set_surface_override_material(i, m)
+				var key := [mat, tone]
+				if not _shells.has(key):
+					var m := (mat as BaseMaterial3D).duplicate() as BaseMaterial3D
+					m.cull_mode = BaseMaterial3D.CULL_DISABLED
+					m.albedo_color *= AGE[tone]
+					m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+					_shells[key] = m
+				mi.set_surface_override_material(i, _shells[key])
 
 
 static func _skin(name: String, scale: float) -> StandardMaterial3D:

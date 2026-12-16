@@ -14,8 +14,9 @@ const PLAYABLE_X := 4000.0
 const PLAYABLE_Z := 4000.0
 const Layout := preload("res://world/world_layout.gd")
 const Divide := preload("res://world/valley_ridge.gd")
-const CrossingFalls := preload("res://world/crossing_falls.gd")
-var crossing_falls: CrossingFalls
+const RiverHead := preload("res://world/river_head.gd")
+static var _heads: Dictionary = {}
+var crossing_falls: Waterfall
 const CampaignScript := preload("res://world/campaign.gd")
 const MissionsScript := preload("res://world/missions.gd")
 const ChapterScript := preload("res://world/chapter.gd")
@@ -178,11 +179,6 @@ func _ready() -> void:
 		var c := _camp_sites[i]
 		_occupy(c.x, c.y, maxf(16.0, _camp_clearings[i].x + 4.0))
 	_scatter()
-	crossing_falls = CrossingFalls.new()
-	crossing_falls.name = "CrossingFalls"
-	add_child(crossing_falls)
-	crossing_falls.place(self)
-	_water_mat.set_shader_parameter("crossing_rapids", crossing_falls.rapids())
 	_build_forest_mask()
 	_build_landmarks()  # after the forest mask: bones and stone rings keep to open ground
 	_place_obsidian()
@@ -419,8 +415,8 @@ func _load_camp_sites() -> void:
 			_add_camp_site(Camps.site(d[k]), 10.0)
 	var towns := Camps.settlements()
 	for id: String in towns:
-		var center := Camps.site(towns[id])
-		var radius := Camps.Layout.radius(id)
+		var center := Camps.site(towns[id]) + Camps.Layout.clearing_offset(id)
+		var radius := Camps.Layout.clearing_radius(id)
 		_add_camp_site(center, radius)
 		# Scatter queries scan adjacent 6 m cells. Tile the reserved area so even
 		# the tree closest to a gate sees the city reservation.
@@ -440,8 +436,8 @@ func in_settlement(x: float, z: float) -> bool:
 	var at := Vector2(x, z)
 	var towns := Camps.settlements()
 	for id: String in towns:
-		var center := Camps.site(towns[id])
-		var radius := Camps.Layout.radius(id)
+		var center := Camps.site(towns[id]) + Camps.Layout.clearing_offset(id)
+		var radius := Camps.Layout.clearing_radius(id)
 		if center.distance_squared_to(at) < radius * radius:
 			return true
 	return false
@@ -489,6 +485,7 @@ static func _load_bake() -> void:
 		_bake.fill(30.0)
 	_cut_river_heads()
 	Divide.raise_divide(_bake)
+	_shape_headwaters()
 	bake_hash ^= hash("western_divide_%d" % Divide.REVISION)
 	bake_hash ^= RIVER_HEAD_REV  # caches built from the ground (far forest, map) see the cut heads
 	CampaignScript.forget_pad_wakes()
@@ -501,7 +498,7 @@ static func _load_bake() -> void:
 ## two rivers are cut as meant). The channel's cross-profile (bank, the same sine wobble, the rolled-off rise) is
 ## applied here over the head only, lowering ground and never raising it, then blended back into the bake
 ## between 10 and 38 m out from the bank (and over the last 50 m downstream) so the valley's sides are kept.
-const RIVER_HEAD_REV := 0x52480001
+const RIVER_HEAD_REV := 0x52480002
 const RIVER_HEAD_UP := 40.0      # m upstream of the source (the rounded end of the channel)
 const RIVER_HEAD_DOWN := 160.0   # m downstream, past where the bake's own channel is whole again
 
@@ -535,6 +532,30 @@ static func _cut_river_heads() -> void:
 					_bake[i] = target
 
 
+## Each section follows the local valley up to a spring or snowfield.
+## Samples are (metres upstream, water elevation). Keep the western
+## tributary on the near flank of the divide, clear of the ford.
+static func _shape_headwaters() -> void:
+	var profiles := {
+		"MainRiver": [Vector2(64, 17), Vector2(104, 39), Vector2(180, 79), Vector2(288, 136), Vector2(420, 204)],
+		"WestRiver": [Vector2(76, 9), Vector2(112, 18), Vector2(180, 20), Vector2(252, 21), Vector2(348, 22), Vector2(432, 23)],
+		"EastRiver": [Vector2(80, 12), Vector2(132, 31), Vector2(200, 59), Vector2(268, 86), Vector2(352, 90), Vector2(412, 91)],
+	}
+	for river: Dictionary in Layout.data.rivers:
+		var start: Array = river.points[0]
+		_heads[river.name] = RiverHead.new(Vector2(start[1], start[0]), Vector2.UP,
+				profiles[river.name], float(start[1]) * 0.01)
+	var z := SPAWN.y - 16.0
+	var west := INF
+	for river: Dictionary in Layout.data.rivers:
+		west = minf(west, Layout.river_x(river, z))
+	_heads["Crossing"] = RiverHead.new(Vector2(west, z), Vector2(0.9, -0.436),
+			[Vector2(124, 4), Vector2(180, 6), Vector2(260, 12),
+			Vector2(320, 26), Vector2(356, 38), Vector2(416, 84)], 1.4)
+	for head: RiverHead in _heads.values():
+		head.carve(_bake)
+
+
 func _load_creeks() -> void:
 	var f := FileAccess.open(STREAMS_JSON, FileAccess.READ)
 	var d: Variant = JSON.parse_string(f.get_as_text()) if f else null
@@ -546,20 +567,25 @@ func _load_creeks() -> void:
 			pts.append(Vector3(float(p[0]), float(p[2]), float(p[1])))
 		if pts.size() < 2:
 			continue
-		var ci := creeks.size()
-		creeks.append(pts)
-		creek_widths.append(float(c.get("width", 0.0)))
-		for si in pts.size() - 1:
-			var a := Vector2(pts[si].x, pts[si].z)
-			var b := Vector2(pts[si + 1].x, pts[si + 1].z)
-			var lo := (a.min(b) - Vector2.ONE * 48.0) / CREEK_HASH
-			var hi := (a.max(b) + Vector2.ONE * 48.0) / CREEK_HASH
-			for gx in range(floori(lo.x), floori(hi.x) + 1):
-				for gz in range(floori(lo.y), floori(hi.y) + 1):
-					var key := Vector2i(gx, gz)
-					var list: PackedInt32Array = _creek_hash.get(key, PackedInt32Array())
-					list.append((ci << 16) | si)
-					_creek_hash[key] = list
+		_register_creek(pts, float(c.get("width", 0.0)))
+
+
+func _register_creek(pts: PackedVector3Array, width: float) -> int:
+	var ci := creeks.size()
+	creeks.append(pts)
+	creek_widths.append(width)
+	for si in pts.size() - 1:
+		var a := Vector2(pts[si].x, pts[si].z)
+		var b := Vector2(pts[si + 1].x, pts[si + 1].z)
+		var lo := (a.min(b) - Vector2.ONE * 48.0) / CREEK_HASH
+		var hi := (a.max(b) + Vector2.ONE * 48.0) / CREEK_HASH
+		for gx in range(floori(lo.x), floori(hi.x) + 1):
+			for gz in range(floori(lo.y), floori(hi.y) + 1):
+				var key := Vector2i(gx, gz)
+				var list: PackedInt32Array = _creek_hash.get(key, PackedInt32Array())
+				list.append((ci << 16) | si)
+				_creek_hash[key] = list
+	return ci
 
 
 ## Distance to the nearest creek's centre line (1e9 when none is within ~48 m).
@@ -794,16 +820,17 @@ func _build_water() -> void:
 	for river: Dictionary in Layout.data.rivers:
 		var points: Array = river.points
 		var line := func(z: float) -> float: return Layout.river_x(river, z)
-		var source_z := float(points[0][0])
-		var source := Vector2(float(points[0][1]), source_z)
-		var downstream := Vector2(Layout.river_x(river, source_z + 1.0) - source.x, 1.0).normalized()
 		var falls := Waterfall.new()
 		falls.name = "%s_Waterfall" % river.name
 		add_child(falls)
-		falls.build(self, source, downstream)
+		falls.build(self, _heads[river.name])
 		waterfalls.append(falls)
 		_build_water_channel(river.name, float(points[0][0]), float(points[-1][0]), 15.0,
 			float(river.width) + 8.0, line, m, true, falls.rapids())
+	crossing_falls = Waterfall.new()
+	crossing_falls.name = "CrossingFalls"
+	add_child(crossing_falls)
+	crossing_falls.build(self, _heads["Crossing"])
 	if Layout.coast_z(0.0) < SIZE:   # no sea on the C3 world
 		_build_ocean(m)
 	_build_lake(m)
@@ -877,6 +904,11 @@ func _build_creek(index: int, material: ShaderMaterial) -> void:
 	var pts := creeks[index]
 	# A little past the waterline (~2.3–3.5 m from the centre), so the ribbon's own edge stays under the banks.
 	var half_width := 4.5 + 2.5 * creek_widths[index]
+	var waterfall: Waterfall
+	for falls: Waterfall in waterfalls + [crossing_falls]:
+		if index == falls.lower_index or index == falls.upper_index:
+			waterfall = falls
+			break
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var along := 0.0
@@ -885,14 +917,17 @@ func _build_creek(index: int, material: ShaderMaterial) -> void:
 		var b := pts[mini(i + 1, pts.size() - 1)]
 		var tangent := Vector2(b.x - a.x, b.z - a.z).normalized()
 		var side := Vector2(tangent.y, -tangent.x)
+		# Use the same contour as the cut on steep bends. Rotating the
+		# cross-section with the flow would lift one edge above the bank.
+		if waterfall:
+			side = waterfall.bank_axis
 		if i > 0:
 			along += Vector2(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z).length()
-		# narrow at the source, full width after the first ~60 m
 		var w := half_width
 		var drop := 0.0
 		if i + 1 < pts.size():
 			drop = pts[i].y - pts[i + 1].y
-		var kind := 0.65 if absf(drop) < 0.02 else 0.0
+		var kind := 0.65 if not waterfall and absf(drop) < 0.02 else 0.0
 		var spd := 0.22 if kind > 0.5 else clampf(0.4 + maxf(drop, 0.0) * 1.5, 0.3, 0.95)
 		for edge: float in [-1.0, 1.0]:
 			var p := Vector2(pts[i].x, pts[i].z) + side * w * edge
@@ -913,11 +948,14 @@ func _build_creek(index: int, material: ShaderMaterial) -> void:
 	surface.name = "Creek%d_Surface" % index
 	surface.mesh = st.commit()
 	surface.material_override = material
+	if waterfall:
+		surface.set_instance_shader_parameter("rapids", waterfall.rapids())
+		surface.set_instance_shader_parameter("ice_start", 10000.0)
 	surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(surface)
 	var i := 0
 	while i < pts.size() - 1:
-		var j := mini(i + 2, pts.size() - 1)
+		var j := mini(i + (1 if waterfall else 2), pts.size() - 1)
 		var p0 := pts[i]
 		var p1 := pts[j]
 		var segment := WaterBody.new()
@@ -2065,6 +2103,7 @@ func collect_save() -> Dictionary:
 		"nodes": nodes, "pickups": pickups, "structures": structures, "structure_counter": _structure_counter,
 		"regional_bases": Camps.REGIONAL_BASES.keys() if camps else [],
 		"city_services": Camps.REGIONAL_BASES.keys() if camps else [],
+		"court_services": Camps.Layout.COURTS.keys() if camps else [],
 		"weather": weather.save_state(), "carcasses": wildlife.save_state(), "wildlife": wildlife.save_director(),
 		"factions": factions.save_state() if factions else {}, "npcs": camps.save_state() if camps else {},
 		"caves": cave_system.save_state() if cave_system else {},
@@ -2078,8 +2117,6 @@ func collect_save() -> Dictionary:
 func restored_position(pos: Vector3, data: Dictionary) -> Vector3:
 	if int(data.get("divide_revision", 0)) < Divide.REVISION:
 		pos = Divide.adjusted(pos)
-		if crossing_falls:
-			pos.y += crossing_falls.surface_lift(pos)
 	return pos
 
 
@@ -2149,6 +2186,7 @@ func apply_save(d: Dictionary) -> void:
 	if camps and current:
 		camps.build_regional_bases(d.get("regional_bases", []))
 		camps.build_city_services(d.get("city_services", []))
+		camps.build_court_services(d.get("court_services", []))
 	if campaign:
 		campaign.load_state(d.get("campaign", {}))
 	if missions:

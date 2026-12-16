@@ -78,8 +78,8 @@ static func _ground_cover(w: ForestWorld) -> PackedFloat32Array:
 					dry[iz * row + ix] = minf(dry[iz * row + ix], smoothstep(3.0, 8.0, d))
 	var towns := Camps.settlements()
 	for id: String in towns:
-		var center := Camps.site(towns[id])
-		var radius := Camps.Layout.radius(id)
+		var center := Camps.site(towns[id]) + Camps.Layout.clearing_offset(id)
+		var radius := Camps.Layout.clearing_radius(id)
 		var lo := (center + Vector2.ONE * (ForestWorld.HALF - radius)) / cell
 		var hi := (center + Vector2.ONE * (ForestWorld.HALF + radius)) / cell
 		for iz in range(maxi(floori(lo.y), 0), mini(ceili(hi.y), row - 1) + 1):

@@ -498,14 +498,26 @@ func test_waterfalls_feed_the_rivers() -> void:
 	var s := await _boot()
 	var w := s.world
 	eq(w.waterfalls.size(), ForestWorld.Layout.data.rivers.size(), "one spring per river")
-	for wf in w.waterfalls:
-		var feeder: PackedVector3Array = wf.get_node("Creek").mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	for wf: Waterfall in w.waterfalls + [w.crossing_falls]:
+		var feeder := w.creeks[wf.upper_index]
+		var outlet := w.creeks[wf.lower_index]
+		check(feeder[0].distance_to(wf.lip) > 250.0, "long upstream valley at %s" % wf.name)
+		check(not wf.has_node("Outcrop"), "cliff belongs to the terrain")
+		for reach: PackedVector3Array in [feeder, outlet]:
+			for i in range(1, reach.size() - 1):
+				for step in 4:
+					var p := reach[i].lerp(reach[i + 1], step * 0.25)
+					check(w.height_at(p.x, p.z) < p.y, "open channel at %s %s" % [wf.name, p])
+		check(outlet[-1].y == ForestWorld.WATER_LEVEL and w.height_at(outlet[-1].x, outlet[-1].z) < 0.0,
+				"outlet joins the main river at %s" % wf.name)
 		var fall: PackedVector3Array = wf.get_node("Fall").mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 		var previous := INF
-		for i in range(0, feeder.size(), 6):
+		for i in feeder.size():
 			check(feeder[i].y <= previous + 0.01, "feeder runs downhill at %s" % wf.name)
 			previous = feeder[i].y
-		var mouth := (feeder[-4] + feeder[-1]) * 0.5
+		var surface := w.get_node("Creek%d_Surface" % wf.upper_index) as MeshInstance3D
+		var vertices: PackedVector3Array = surface.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var mouth := (vertices[-1] + vertices[-2]) * 0.5
 		var start := (fall[0] + fall[1]) * 0.5
 		check(mouth.distance_to(start) < 0.01, "feeder joins the lip at %s" % wf.name)
 		var impact := (fall[-4] + fall[-1]) * 0.5
@@ -577,9 +589,7 @@ func test_river_heads_are_deterministic() -> void:
 	var again := Waterfall.new()
 	w.add_child(again)
 	var river0: Dictionary = ForestWorld.Layout.data.rivers[0]
-	var src := Vector2(float(river0.points[0][1]), float(river0.points[0][0]))
-	var down := Vector2(ForestWorld.Layout.river_x(river0, src.y + 1.0) - src.x, 1.0).normalized()
-	again.build(w, src, down)
+	again.build(w, ForestWorld._heads[river0.name])
 	check(again.foot.distance_to(feet[0]) < 0.001 and again.lip.distance_to(w.waterfalls[0].lip) < 0.001,
 			"a waterfall rebuilt from the same river lands on the same lip and foot")
 	again.queue_free()

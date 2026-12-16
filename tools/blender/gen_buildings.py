@@ -34,6 +34,8 @@ def _load(name, kind):
 
 def _save(arr, name, alpha=False):
     path = os.path.join(TEX, name + (".png" if alpha else ".jpg"))
+    if os.getenv("REUSE_BUILDING_TEXTURES") and os.path.exists(path):
+        return path
     h, w = arr.shape[:2]
     img = bpy.data.images.new(name, w, h, alpha=alpha)
     img.pixels.foreach_set(np.ascontiguousarray(arr, np.float32).ravel())
@@ -638,13 +640,21 @@ def thatch_plane(g, ridge_a, ridge_b, eave_a, eave_b, rows, m="thatch", thick=0.
             d1, c1 = g.v[ids[5]], g.v[ids[4]]
             g.face([ids[5], ids[4], g.vert(c1 + lip), g.vert(d1 + lip)],
                    [uv(u0, t1e), uv(u1, t1e), uv(u1, t1e + 0.15 / S), uv(u0, t1e + 0.15 / S)], m, True)
+    # Eave ends split into tapered reed tufts.
+    if m.startswith("thatch"):
+        for i in range(int(L*32)):
+            u = rng.random()
+            a = eave_a.lerp(eave_b,u) + n*rng.uniform(.015,.13) - sd*.16
+            b = a + sd*rng.uniform(.24,.54) - Vector((0,0,rng.uniform(.04,.27)))
+            w = along.normalized()*rng.uniform(.012,.04)
+            g.quad(a-w,a+w,b+w*.15,b-w*.15, m if i%3 else under)
     # The underside seen from inside / below the eaves.
     g.quad(eave_a - n * 0.02, eave_b - n * 0.02, ridge_b - n * 0.02, ridge_a - n * 0.02, under,
            [(0, 0), (L, 0), (L, S), (0, S)])
 
 
 def thatch_cone(g, center, r_eave, z_eave, z_top, rows, m="thatch", segs=None, thick=0.13, fringe=0.15,
-                squash=(1.0, 1.0), dome=0.0, under="thatch_dark", lift=0.0):
+                squash=(1.0, 1.0), dome=0.0, under="thatch_dark", lift=0.0, door=0.0):
     """Round thatch (conical, or domed when dome > 0) with ragged courses."""
     c = Vector(center)
     segs = segs or max(16, int(2 * math.pi * r_eave / 0.16))
@@ -668,12 +678,16 @@ def thatch_cone(g, center, r_eave, z_eave, z_top, rows, m="thatch", segs=None, t
             o = lift + thick * 0.35 * (rows - k) / rows + rng.uniform(-0.01, 0.03)
             a = P(a0, t0) + out0 * o; b = P(a1, t0) + out1 * o
             cc = P(a1, t1e) + out1 * o; d = P(a0, t1e) + out0 * o
+            if door and d.y < 0 and abs((cc.x+d.x)*.5) < door*.5 and d.z < 2.08:
+                continue
             circ = 2 * math.pi * r_eave
             uv = lambda aa, t: (aa / (2 * math.pi) * circ * 0.9, -t * (z_top - z_eave + r_eave) * 0.9 + k * 0.37)
             g.face([g.vert(a), g.vert(b), g.vert(cc), g.vert(d)], [uv(a0, t0), uv(a1, t0), uv(a1, t1e), uv(a0, t1e)], m)
             lip = Vector((0, 0, -thick - rng.uniform(-0.02, 0.03)))
             g.face([g.vert(d), g.vert(cc), g.vert(cc + lip), g.vert(d + lip)],
                    [uv(a0, t1e), uv(a1, t1e), uv(a1, t1e + 0.05), uv(a0, t1e + 0.05)], m)
+    if door:
+        return  # the enterable dome has a separate interior lining
     # underside
     ring = [g.vert(P(2 * math.pi * s / 24, 1.0) - Vector((0, 0, 0.03))) for s in range(24)]
     apex = g.vert(c + Vector((0, 0, z_top - 0.1)))
@@ -694,6 +708,88 @@ def plank_door(g, x0, x1, z0, z1, y, m="pole_old"):
 
 # ================================================================ archetypes
 
+def lash_frame(g, x, y, h, depth, peak, style):
+    """Small hide rain fly on an uneven pair of uprights. Keep the threshold open."""
+    rng = g.rng
+    rail = []
+    for s in (-1, 1):
+        base = Vector((s * x, y - depth, -.34))
+        joint = base + Vector((rng.uniform(-.11, .11), .06, h + .34 + s * .045))
+        rail.append(joint)
+        g.log(base, joint + Vector((0, 0, rng.uniform(.18, .42))), .087, .062, 'log', 7)
+        g.lashing(joint, (0,0,1), .087)
+        g.log(joint, (s*x, y+.28, peak), .067, .055, 'pole', 6)
+        g.log(joint - Vector((0,0,.53)), joint + Vector((0,.46,.13)), .049, .038, 'pole_old', 5)
+    a,b = rail
+    g.log(a - Vector((.29,0,0)), b + Vector((.27,0,0)), .083, .068, 'log', 7)
+    if style == "stone":
+        thatch_plane(g,(-1.48,y+.24,peak),(1.48,y+.24,peak),
+                     (-1.58,a.y-.14,h+.04),(1.58,b.y-.14,h+.04),3,fringe=.17)
+        return
+    for i in range(3):
+        x0, x1 = (i/3-.5)*2.48*x, ((i+1)/3-.5)*2.48*x
+        g.sheet([(x0-.07,y+.29,peak), (x1+.08,y+.29,peak),
+                 (x1+.13,b.y-.18,b.z+.06), (x0-.15,a.y-.18,a.z+.1)],
+                'dye_red' if i != 1 else 'dye_dark_red', 7, 5, -.055, .035, .11)
+    for s in (-1,1):
+        for j in range(7):
+            px = s*(x-.15+j*.053)
+            g.log((px,a.y-.05,h+.04), (px+s*.04,a.y-.09,h-rng.uniform(.16,.52)),
+                  .025,.008, 'hide' if j%3 else 'rope', 4, n=2)
+
+
+def footing(g, hx, hy, ellipse, gap, timber=True):
+    """Broken fieldstone skirt, irregular buttresses and a short stack of cut timber."""
+    rng = g.rng
+    for i in range(54):
+        angle = (i + rng.uniform(-.3,.3)) * math.tau / 54
+        dx,dy = math.cos(angle),math.sin(angle)
+        stretch = 1 if ellipse else 1/max(abs(dx),abs(dy))
+        x = dx*(hx+rng.uniform(.15,.48))*stretch
+        y = dy*(hy+rng.uniform(.13,.46))*stretch
+        if abs(x) < gap and y < 0:
+            continue
+        scale = rng.uniform(.14,.59)
+        g.stone((x,y,scale*.09), (scale*1.3,scale,scale*.82), angle, cuts=1, rough=.32, tilt=.28)
+    if not timber:
+        return
+    # Stacked lengths lie parallel to the front. Shorter top rows leave a rough silhouette.
+    for j in range(3):
+        for k in range(4-j):
+            z = .11 + j*.175
+            y = -hy-.25-(k+j*.5)*.19
+            g.log((-hx-.22+rng.uniform(-.12,.12),y,z),(-gap-.08+rng.uniform(-.08,.07),y+.05,z),
+                  .102,.091,'log' if (j+k)%3 else 'pole_old',7,n=2)
+
+
+def weather(mesh):
+    """Bake short-range occlusion into vertex colors. Both sides of cloth may be visible."""
+    from mathutils.bvhtree import BVHTree
+    points = [v.co.copy() for v in mesh.vertices]
+    tree = BVHTree.FromPolygons(points, [tuple(f.vertices) for f in mesh.polygons])
+    colors = mesh.color_attributes.new(name='Weather', type='FLOAT_COLOR', domain='POINT')
+    dirs = []
+    for i in range(16):
+        z = (i+.5)/8-1
+        a = i*2.399963
+        dirs.append(Vector((math.cos(a)*math.sqrt(1-z*z), math.sin(a)*math.sqrt(1-z*z),z)))
+    normals = [v.normal.copy() for v in mesh.vertices]
+    for index, (p,n) in enumerate(zip(points,normals)):
+        if n.dot(Vector((p.x,p.y,max(0,p.z-1)))) < 0:
+            n.negate()
+        occlusion = 0
+        for d in dirs:
+            if d.dot(n) <= 0:
+                continue
+            dist = tree.ray_cast(p + n*.018, d, .85)[3]
+            if dist is not None:
+                occlusion += (1-dist/.85)
+        dirt = max(0,1-max(p.z,0)/.68)
+        patina = .94 + .05*math.sin(2.6*p.x+1.9*p.z+math.sin(p.y*3)) + .04*math.sin(p.y*4-p.z*6)
+        light = max(.38,1-.078*occlusion)*patina
+        colors.data[index].color = (light*(1-.36*dirt),light*(1-.43*dirt),light*(1-.50*dirt),1)
+
+
 def gable_house(g, style, W, L, eave_z, ridge_z, wall="stakes", roof="thatch", door_w=1.4, door_h=2.0,
                 overhang=0.7, gable_ext=0.6, crossed=1.2, stakes_around=False, porch=False, ruin=False):
     """Rectangular house, ridge along Y, door in the -Y gable. Walls: stakes | logs | stone | none."""
@@ -705,11 +801,15 @@ def gable_house(g, style, W, L, eave_z, ridge_z, wall="stakes", roof="thatch", d
     # --- walls (long sides)
     if wall == "stone":
         for x in (-hx, hx):
-            g.stone_course((x, -hy, 0), (x, hy, 0), -0.4, eave_z + 0.45, 0.55, courses=5)
+            # Set the wall plate inside the roof slope, including the outward
+            # thickness of the rubble and the uneven top course.
+            inset = math.copysign(.12, x)
+            g.stone_course((x-inset, -hy, 0), (x-inset, hy, 0), -.4, eave_z + .06, .5, courses=5)
+            g.log((x-inset, -hy, eave_z-.24), (x-inset, hy, eave_z-.24), .135, .128, "log", 8)
         g.stone_course((-hx, hy, 0), (hx, hy, 0), -0.4, eave_z + 0.45, 0.55, courses=5)
         for x in (-hx, hx):  # corner menhirs
             for y in (-hy, hy):
-                g.stone((x, y, eave_z * 0.55), (0.75, 0.7, eave_z * 1.4 + 0.6), rng.uniform(0, 3), "stone", 2, 0.12)
+                g.stone((x, y, eave_z * 0.31), (0.67, 0.7, eave_z * .84), rng.uniform(0, 3), "stone", 2, 0.12)
     elif wall in ("stakes", "logs"):
         for x in (-hx, hx):
             n = int(L / 0.24)
@@ -749,7 +849,7 @@ def gable_house(g, style, W, L, eave_z, ridge_z, wall="stakes", roof="thatch", d
         g.log((x, -hy, -0.5 if wall != "stone" else eave_z + 0.2), (x, -hy, top), 0.1, 0.09, "log", 7)
     if wall == "stone":
         for side in (-1, 1):
-            g.stone_course((side * (door_w / 2 + 0.35), -hy, 0), (side * hx, -hy, 0), -0.4, eave_z + 0.4, 0.55, courses=5)
+            g.stone_course((side * (door_w / 2 + 0.35), -hy, 0), (side * (hx-.29), -hy, 0), -0.4, eave_z + 0.4, 0.55, courses=5)
     for side in (-1, 1):  # door jambs + lintel
         g.log((side * (door_w / 2 + 0.08), -hy - 0.12, -0.5), (side * (door_w / 2 + 0.03), -hy - 0.12, door_h + 0.35),
               0.13, 0.11, "log", 8)
@@ -759,7 +859,7 @@ def gable_house(g, style, W, L, eave_z, ridge_z, wall="stakes", roof="thatch", d
     # dim interior: back panel behind the door so the opening reads dark from outside
     g.quad((-door_w / 2, -hy + 1.4, 0), (door_w / 2, -hy + 1.4, 0), (door_w / 2, -hy + 1.4, door_h),
            (-door_w / 2, -hy + 1.4, door_h), "shadow")
-    if not ruin and style in ("player", "stone"):  # hide door curtain, half drawn
+    if not ruin and style == "player":  # hide door curtain, half drawn
         g.sheet([(-door_w / 2 + 0.05, -hy - 0.05, 0.05), (-0.05, -hy - 0.05, 0.1),
                  (-0.05, -hy - 0.05, door_h), (-door_w / 2 + 0.05, -hy - 0.05, door_h)], "hide", 3, 4, 0.03, 0.02)
     # --- roof structure: rafters at both gables, crossed and sticking out past the ridge
@@ -800,9 +900,12 @@ def gable_house(g, style, W, L, eave_z, ridge_z, wall="stakes", roof="thatch", d
             for u0, u1, key in ((0.08, 0.36, "dye_" + style), (0.55, 0.8, "hide"), (0.84, 0.97, "dye_dark_" + style)):
                 P = lambda u, t: ra.lerp(rb, u).lerp(ea.lerp(eb, u), t) + nrm * 0.32
                 g.sheet([P(u0, -0.02), P(u1, -0.02), P(u1, 0.8), P(u0, 0.8)], key, 5, 6, -0.04, 0.015, 0.15)
-                for t in (0.45, 0.78):  # weight stones on ropes
-                    p = P((u0 + u1) / 2 + rng.uniform(-0.05, 0.05), t) + nrm * 0.12
+                u = (u0 + u1) / 2
+                g.log(P(u,0)+nrm*.035,P(u,.83)+nrm*.035,.032,.027,"rope",5)
+                for t in (0.45, 0.78):
+                    p = P(u,t) + nrm * .105
                     g.stone(p, (0.42, 0.36, 0.28), rng.uniform(0, 3), "stone", 1, 0.2)
+                    g.lashing(p,ea-ra,.18,2)
         elif roof in ("hide", "hide_thatch"):
             rows = max(3, int((ra - ea).length / 1.2))
             for k in range(rows):
@@ -859,7 +962,13 @@ def gable_house(g, style, W, L, eave_z, ridge_z, wall="stakes", roof="thatch", d
         g.sheet([(-1.55, y0, z0), (1.55, y0, z0), (1.6, y1 - 0.15, z1 - 0.05), (-1.6, y1 - 0.15, z1 - 0.05)],
                 "dye_" + style, 6, 4, 0.22, 0.03, 0.2)
     # banner on the front gable above the door
-    if not ruin:
+    if style == "stone" and not ruin:
+        g.sheet([(-hx,-hy+.08,eave_z-.04),(hx,-hy+.08,eave_z-.04),
+                 (.035,-hy+.08,ridge_z),(-.035,-hy+.08,ridge_z)],"hide",8,6)
+        lash_frame(g, 1.13, -hy, 2.15, 1.55, 2.73, style)
+        footing(g,hx,hy,False,1.28)
+        skull_bull(g, (0,-hy-.44,3.21), 0, .87)
+    if not ruin and style != "stone":
         g.banner((0, -hy - 0.38, door_h + 0.15 + (ridge_z - door_h) * 0.55), min(1.2, W * 0.16) * 1.35,
                  min(1.7, (ridge_z - door_h) * 0.6), style)
     # firewood + stones around the base
@@ -882,7 +991,7 @@ def dome_house(g, style, R, H, base_h=0.9, cover="fur", ribs="tusk", door=1.2, s
             p = Vector((math.cos(a) * (rx + 0.08), math.sin(a) * (ry + 0.08), -0.15 + k * base_h * 0.5 + base_h * 0.22))
             g.stone(p, (0.55, 0.5, base_h * 0.6 + 0.1), a + math.pi / 2, "stone", 2, 0.16)
     z0 = base_h * 0.75
-    thatch_cone(g, (0, 0, 0), R, z0, H, rows, cover, thick=0.16, fringe=0.2, squash=squash, dome=0.85,
+    thatch_cone(g, (0, 0, 0), R, z0, H, rows, cover, thick=0.16, fringe=0.2, squash=squash, dome=0.85, door=door,
                 under="fur_dark" if cover.startswith("fur") else "thatch_dark")
     # hides draped over the top
     if style in ("north", "stone") and not ruin:
@@ -902,17 +1011,34 @@ def dome_house(g, style, R, H, base_h=0.9, cover="fur", ribs="tusk", door=1.2, s
         out = Vector((math.cos(a), math.sin(a), 0))
         foot = Vector((out.x * (rx + 0.25), out.y * (ry + 0.25), -0.3))
         if ribs == "tusk":
-            top = Vector((out.x * rx * 0.55, out.y * ry * 0.55, H * 0.92 + 0.35))
-            tusk(g, foot, top, out, 0.13 if R > 3 else 0.1, 0.4)
+            pts = [foot]
+            for j in range(10):
+                t = 1-j*.092
+                r = .85*math.sin(t*math.pi/2)+.15*t
+                z = H+(z0-H)*(.85*(1-math.cos(t*math.pi/2))+.15*t)
+                pts.append(Vector((out.x*(rx*r+.105),out.y*(ry*r+.105),z+.1)))
+            g.tube(pts, [.14-.011*j for j in range(11)], 'bone' if i%3 else 'log', 8, wobble=.045)
+            for j in (2,6):
+                g.lashing(pts[j], pts[j+1]-pts[j-1], .14-.011*j, 2)
         else:
-            pts = []
-            for j in range(7):
-                t = j / 6
-                ang = t * math.pi / 2 * 0.92
-                pts.append(Vector((out.x * (rx + 0.2) * math.cos(ang), out.y * (ry + 0.2) * math.cos(ang),
-                                   z0 + (H + 0.25 - z0) * math.sin(ang))))
-            pts[0].z = -0.3
-            g.tube(pts, [0.07] * 6 + [0.05], "pole", 6)
+            pts = [foot]
+            for j in range(9):
+                t = 1-j*.12
+                r = .85*math.sin(t*math.pi/2)+.15*t
+                z = H+(z0-H)*(.85*(1-math.cos(t*math.pi/2))+.15*t)
+                pts.append(Vector((out.x*(rx*r+.085),out.y*(ry*r+.085),z+.09)))
+            g.tube(pts, [.074]*9+[.055], "pole", 6)
+    # Tension bands follow the actual skin, stopping at the porch below the lintel.
+    for t in (.34,.57,.79):
+        r = .85*math.sin(t*math.pi/2)+.15*t
+        z = H+(z0-H)*(.85*(1-math.cos(t*math.pi/2))+.15*t)
+        gap = .43 if z<2.2 else 0
+        path = []
+        for j in range(65):
+            a = -math.pi/2+gap+(math.tau-2*gap)*j/64
+            path.append(((rx*r+.15)*math.cos(a),(ry*r+.15)*math.sin(a),z+.08+.065*math.sin(7*a)))
+        g.tube(path,.033,'rope',5)
+    footing(g,rx,ry,True,1.23,False)
     # smoke hole poles at the top
     for i in range(5):
         a = 2 * math.pi * i / 5 + 0.3
@@ -936,11 +1062,26 @@ def dome_house(g, style, R, H, base_h=0.9, cover="fur", ribs="tusk", door=1.2, s
     for s in (-1, 1):
         g.quad((s * (door / 2 + 0.05), y, 0), (s * (door / 2 + 0.05), -ry + 0.5, 0),
                (s * (door / 2 + 0.05), -ry + 0.5, dh + 0.5), (s * (door / 2 + 0.05), y, dh), cover)
-    if not ruin:
-        g.sheet([(-door / 2 + 0.05, y - 0.08, 0.0), (0.0, y - 0.08, 0.05), (0.0, y - 0.08, dh), (-door / 2 + 0.05, y - 0.08, dh)],
-                "hide" if style != "north" else "fur", 3, 4, 0.04, 0.02)
+    if not ruin and R > 4:
         g.banner((door / 2 + 0.55, y - 0.4, dh + 0.25), 0.75, 1.1, style, 0.0)
         g.log((door / 2 + 0.55, y - 0.38, -0.4), (door / 2 + 0.55, y - 0.38, dh + 0.55), 0.06, 0.05, "pole", 6)
+    if not ruin:
+        # Low fur-lined tunnel, tied back on both sides of the opening.
+        for s in (-1,1):
+            side = s * (door*.5+.28)
+            g.sheet([(side,-ry+.49,2.25),(side,y-.68,2.08),
+                     (side*1.22,y-.61,-.12),(side*1.24,-ry+.16,-.1)],cover,6,9,.07,.05,.04)
+            if style == "north":
+                tusk(g,(side*1.06,y-.72,-.26),(s*.11,y-.83,2.47),(s,0,.4),.117,.72)
+            else:
+                g.log((side,y-.65,-.24),(side*.9,y-.68,2.29),.097,.076,"log",7)
+                g.lashing((side*.9,y-.68,2.04),(0,0,1),.093)
+            for j in range(3):
+                x = side+s*(.1+j*.14)
+                g.sheet([(x,y-.1,2.01),(x+s*.17,y-.1,2.02),
+                         (x+s*.26,y-.34,1.24+j*.21),(x,y-.32,1.15+j*.21)],
+                        'dye_'+style if j==0 else cover,3,5,.04,.04,.18)
+        g.log((-1.12,y-.61,2.05),(1.12,y-.61,2.04),.066,.05,"log",7)
     if style == "north" and not ruin:
         skull_deer(g, (0, y - 0.45, dh + 0.5), 0.0, 0.8)
     if style == "stone" and not ruin:
@@ -959,6 +1100,14 @@ def a_frame(g, style, W, L, H, wall_h=0.0, door_w=1.3):
                 g.log((x, -hy - 0.2, z), (x, hy + 0.2, z), 0.13, 0.12, "log", 8)
             for y in (-hy, hy):
                 g.log((x, y, -0.5), (x, y, wall_h + 0.4), 0.15, 0.14, "log", 8, sharp=0.25)
+        # Raised side walls also need a solid sill across both gables.
+        for j in range(math.ceil(wall_h/.21)+1):
+            z = .21*j
+            g.log((-hx,hy,z),(hx,hy,z+.025),.13,.12,"log",7)
+            for sign in (-1,1):
+                g.log((sign*.79,-hy-.16,z),(sign*hx,-hy,z+.03),.126,.118,"log",7)
+        for sign in (-1,1):
+            g.log((sign*.81,-hy-.25,-.26),(sign*.81,-hy-.25,wall_h+.25),.11,.094,'log',7)
     nr = max(3, int(L / 1.4) + 1)
     for i in range(nr):
         y = -hy + L * i / (nr - 1)
@@ -979,7 +1128,7 @@ def a_frame(g, style, W, L, H, wall_h=0.0, door_w=1.3):
                 t0, t1 = k / rows - 0.03, (k + 1) / rows
                 P = lambda yy, t: Vector((s * (hx + 0.35) * t, yy, H + (ez - H) * t)) + Vector((s * 0.08, 0, 0.04))
                 r = rng.random()
-                key = "dye_" + style if r < 0.6 else ("dye_dark_" + style if r < 0.85 else "hide")
+                key = "dye_" + style if r < 0.41 else ("dye_dark_" + style if r < 0.72 else "hide")
                 c = [P(y0 - 0.05, t0), P(y1 + 0.05, t0), P(y1 + 0.05, t1), P(y0 - 0.05, t1)]
                 if s > 0:
                     c = [c[1], c[0], c[3], c[2]]
@@ -992,16 +1141,45 @@ def a_frame(g, style, W, L, H, wall_h=0.0, door_w=1.3):
             continue
         for s in (-1, 1):
             base_out = Vector((s * (hx + 0.3), y, ez - 0.1))
-            base_in = Vector((s * door_w / 2, y - 0.25, ez - 0.1 if ez > 0 else 0.0))
+            base_in = Vector((s * .83, y - .25, -.1))
             top = Vector((0, y, H - 0.1))
-            g.sheet([base_out, base_in, top + Vector((s * 0.02, 0, 0)), top], "dye_" + style if s > 0 else "hide",
-                    4, 6, 0.06, 0.02)
+            g.sheet([base_out, base_in, top + Vector((s * .46, 0, -.55)), top], "dye_dark_" + style if s > 0 else "hide",
+                    9, 12, 0.12, 0.06)
         g.quad((-door_w / 2, -hy + 1.2, 0), (door_w / 2, -hy + 1.2, 0), (0.05, -hy + 1.2, H * 0.8),
                (-0.05, -hy + 1.2, H * 0.8), "shadow")
-    g.banner((0, -hy - 0.5, H * 0.72), min(1.3, W * 0.2), min(1.8, H * 0.38), style)
+    # Battered outer poles hold the seams down. Stitch the overlapping hides together.
+    for sign in (-1,1):
+        for j in range(nr):
+            y = -hy + j*L/(nr-1)
+            a = Vector((sign*.10,y,H+.16))
+            b = Vector((sign*(hx+.49),y,ez-.18))
+            g.log(a,b,.053,.086,'pole_old',6,bend=.046)
+            for t in (.33,.67,.94):
+                g.lashing(a.lerp(b,t), b-a, .078, 2)
+        for t in (.33,.67,.95):
+            g.log((sign*(.14+(hx+.39)*t),-hy-.24,H+.16+(ez-H-.34)*t),
+                  (sign*(.14+(hx+.39)*t),hy+.24,H+.16+(ez-H-.34)*t),.044,.035,'rope',5,sag=.09)
+        # Rawhide hems tied back against the door posts.
+        g.log((sign*(hx+.32),-hy-.24,-.32),(0,-hy-.36,H+.25),.11,.065,'log',7)
+        g.log((sign*.81,-hy-.28,-.25),(sign*.66,-hy-.39,min(H*.72,2.84)),.085,.073,'pole',7)
+        for j in range(5):
+            x = sign*(.7+.036*j)
+            g.log((x,-hy-.32,.18),(sign*.56,-hy-.33,2.41),.046,.03,'hide',5,bend=.11)
+    # Close the triangle over the porch. Stitch a faded ochre hide to its frame.
+    span = (hx+.34)*(1-2.18/H)
+    g.sheet([(-span,-hy-.29,2.18),(span,-hy-.29,2.18),
+             (.025,-hy-.2,H-.04),(-.025,-hy-.2,H-.04)],"dye_red",12,10,.06,.043,.05)
+    for s in (-1,1):
+        g.log((s*span,-hy-.37,2.18),(s*.025,-hy-.33,H-.06),.046,.036,"rope",5)
+        for j in range(7):
+            t = (j+1)/9
+            x = s*span*(1-t)
+            z = 2.18+(H-2.24)*t
+            g.log((x-.07,-hy-.38,z-.04),(x+.07,-hy-.38,z+.04),.017,.014,"rope",4,n=1)
+    lash_frame(g,1.04,-hy,2.08,1.66,2.65,style)
+    footing(g,hx+.18,hy,False,1.14,False)
     if wall_h:
-        stakes_ring(g, (0, 0, 0), max(hx, hy) + 1.4, int(2 * math.pi * (max(hx, hy) + 1.4) / 1.3), 0.9,
-                    gap=(-math.pi / 2, 0.45))
+        g.banner((0,-hy-.5,H*.72),1.16,1.66,style)
 
 
 def canopy(g, style, W, L, H, roof="thatch", tusks=False):
@@ -1272,7 +1450,7 @@ def catalogue():
     # Stone tribe: dry-stone walls, menhirs, bull skulls, rust-red hides.
     add("Stone_Hall", lambda g: gable_house(g, "stone", 8.0, 11.5, 2.0, 6.6, "stone", "thatch_hides", 1.6, 2.2,
                                             crossed=1.4), (8.0, 11.5))
-    add("Stone_House", lambda g: gable_house(g, "stone", 5.2, 6.6, 1.7, 4.3, "stone", "slate", 1.2, 1.9,
+    add("Stone_House", lambda g: gable_house(g, "stone", 5.2, 6.6, 1.7, 4.3, "stone", "thatch", 1.2, 1.9,
                                              crossed=0.6), (5.2, 6.6))
     add("Stone_Hut", lambda g: dome_house(g, "stone", 2.6, 3.4, 1.4, "thatch", "pole", 1.1), (5.2, 5.2), "round")
     add("Stone_Canopy", lambda g: canopy(g, "stone", 4.4, 5.4, 3.3, "hide"), (4.4, 5.4), "open")
@@ -1302,7 +1480,9 @@ def export(obj, name):
     obj.select_set(True)
     bpy.context.view_layer.objects.active = obj
     path = os.path.join(OUT, f"SM_Bld_{name}.gltf")
+    aged = "Weather" in obj.data.color_attributes
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLTF_SEPARATE", export_texture_dir="textures",
+                              export_vertex_color="ACTIVE" if aged else "MATERIAL", export_keep_originals=aged,
                               use_selection=True, export_image_format="AUTO", export_yup=True, export_normals=True)
     g = json.load(open(path))
     for m in g.get("materials", []):
@@ -1345,9 +1525,14 @@ def main():
                 bpy.data.objects.remove(obj)
                 obj = extra
             obj.name = "SM_Bld_" + name
+        clan, kind = name.split("_")
+        if clan in ("North", "Stone", "Red") and kind in ("House", "Hut", "Hall"):
+            weather(obj.data)
         tris = sum(len(p.vertices) - 2 for p in obj.data.polygons)
         mn = [min(v.co[i] for v in obj.data.vertices) for i in range(3)]
         mx = [max(v.co[i] for v in obj.data.vertices) for i in range(3)]
+        if clan == "North" and kind in ("House", "Hut", "Hall"):
+            EXTRA_META[name] = {"smoke": [0, round(mx[2] - .73, 3), 0]}
         export(obj, name)
         meta[name] = {"footprint": list(fp), "shape": shape, "height": round(mx[2], 2), "tris": tris}
         meta[name].update(EXTRA_META.get(name, {}))
