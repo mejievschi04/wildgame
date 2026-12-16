@@ -1,6 +1,6 @@
 # WILDBOUND: Primal Age — viziune și plan de dezvoltare
 
-**Stare:** document de lucru, bazat pe alegerile făcute în conversație  
+**Stare:** document de lucru, rescris în decembrie 2026 pornind de la firul care e deja în joc  
 **Direcție:** aventură preistorică eroică, cu supraviețuire, triburi și construirea unui imperiu
 
 ## 1. Premisa
@@ -64,8 +64,8 @@ După prima noapte, Atek descoperă urme de unelte Aruun și le urmărește pân
 
 ### Structura lumii deschise
 
-- Primele misiuni sunt ghidate și învață bucla de survival: Atek trece prima noapte, îl găsește pe Enar și ridică prima tabără.
-- După acest început, valea se deschide. Sunt puține misiuni principale, iar jucătorul decide ce face și în ce ordine: explorează, vânează, caută supraviețuitori, eliberează avanposturi sau atacă baze.
+- Primul arc e un singur drum, deja în joc: de la cele trei focuri până la alegerea de la bârlogul Kharum. Fiecare loc se deschide doar când cel dinainte e închis. Nimic din drum nu primește un punct pe hartă.
+- După bârlog, valea se deschide. Rămân puține misiuni principale, iar jucătorul alege ordinea bazelor care încă nu există: Meyra, Ossara, Tavren și conducătorul Kharum. Drumul deja construit nu se reface ca o listă de obiective libere.
 - Referința de gameplay este structura open-world din Far Cry Primal: teritorii, avanposturi eliberabile, baze mai mari și libertatea de a alege activitățile dintre puținele misiuni principale. Sistemele și povestea rămân originale pentru WILDBOUND.
 - Harta inițială era un graybox de aproximativ 260 × 260 m, cu doar trei tabere de facțiune și două puncte de interes. Prima extindere tehnică a păstrat valea de start; ținta curentă este o suprafață jucabilă de 4 × 4 km, conform brief-ului de mediu.
 - Viteza normală de mers a lui Atek este 3,6 m/s; traversarea dreaptă a unei laturi de 4 km durează aproximativ 18,5 minute, fără opriri și schimbări de relief.
@@ -76,25 +76,23 @@ După prima noapte, Atek descoperă urme de unelte Aruun și le urmărește pân
 - Pâraiele sunt trasate din scurgerea apei pe relieful erodat. Nivelul apei lor coboară mereu, iar ele se varsă în râu, în lac sau în alt pârâu. Apa lor se poate bea și se poate pescui, iar albia are ~5–8 m lățime, cu maluri de pietriș.
 - Peșteri: Gura Peșterii, lângă baza Kharum (un tunel de ~70 m cu o sală la capăt), și o grotă în abruptul vestic al platoului Varkai. Sunt săpate în relief ca un șanț (podeaua și pereții sunt teren, deci coliziunea nu are nevoie de găuri). Un acoperiș de stâncă le închide (`world/cave.gd`): fața lui de sus reproduce dealul, iar cea de jos e tavanul. Înăuntru e întuneric, iar peștera oferă adăpost de vreme.
 - Vaduri: Vadul de Piatră (z ≈ −200, cu pietre de trecere) și Vadul Secat (z ≈ 1150, un banc de pietriș în sud). Apa ajunge acolo până la gleznă sau genunchi.
-- Fiecare clan rival are teritoriu cu avanposturi și o bază principală. Numărul avanposturilor diferă în funcție de clan și teritoriu. Avanposturile sunt obiective mai mici; baza este o zonă amplă, cu mai multe părți apărate care trebuie cucerite înainte de confruntarea cu liderul clanului.
-- Pozițiile tuturor bazelor sunt marcate pe hartă de la început; jucătorul descoperă pe teren intrările și rutele de atac.
-- Harta folosește ceață de război: terenul neexplorat este acoperit, dar marcajele bazelor rămân vizibile.
-- Enar marchează bazele cunoscute pe harta lui Atek, folosind amintirile și informațiile lăsate de Orun; pozițiile sunt aproximative, iar terenul neexplorat, intrările și rutele rămân de cercetat.
-- Avanposturile nu sunt marcate la început. Atek le descoperă observând indicii din teren — fum, urme, patrule sau semne de tabără — iar poziția și o estimare a numărului de paznici apar apoi pe hartă. Intrările și rutele de atac trebuie cercetate separat.
-- Uciderea celor cinci conducători rivali este necesară pentru încheierea arcului principal, dar jucătorul alege ordinea.
-- Dificultatea fiecărui teritoriu este fixă și reflectă puterea clanului; harta indică riscul, iar jucătorul poate încerca orice zonă în orice moment. Eliberarea avanposturilor și pregătirea pot slăbi baza înainte de atac.
-- Eliberarea unui avanpost înseamnă înfrângerea garnizoanei și preluarea acelui loc de către Aruun; supraviețuitorii îl ocupă automat, iar locul devine punct de reapariție și punct de fast travel între avanposturile eliberate. Fast travel poate fi pornit doar din baza Aruun sau dintr-un avanpost eliberat, nu din sălbăticie. Atek nu gestionează garnizoana. Clanul inamic poate ataca și recuceri avanpostul; dacă apărătorii Aruun pierd, avanpostul revine inamicului și Atek pierde acel punct de reapariție și fast travel. Eliberarea nu creează alianță și nu oprește ostilitatea întregului clan.
-- Dacă Atek moare, reapare întotdeauna la baza principală Aruun. Pierde o parte din resursele purtate, dar își păstrează armele și uneltele; cantitatea pierdută se stabilește la echilibrare.
-- Cercetașii Aruun îl avertizează din timp pe Atek când un avanpost este amenințat. Dacă Atek nu ajunge să-l apere personal, Varkai îl recuceresc; apărătorii nu rezistă singuri.
-- Uciderea conducătorului clanului este condiția pentru alianță cu acel clan; după moartea lui, clanul se aliază automat cu Atek. Nu există negocieri, armistiții sau alianțe temporare înainte de asta.
+- Fiecare clan rival are teritoriu cu avanposturi și o bază principală. Cele unsprezece avanposturi sunt deja locuri pe drumul primului arc. Baza rămâne o zonă amplă, cu mai multe părți apărate, înainte de conducător. Din ele, doar fortăreața lui Tharok e în joc, și nici ea nu predă platoul.
+- Nimic din drum nu e un punct pe hartă. Baza lui Atek nu e pe hartă nici după bârlog: o ridică unde alege el, pe pământul pe care îl ocupă. Vatra veche rămâne un loc al poveștii, nu capitala lui.
+- Uciderea celor cinci conducători rivali rămâne necesară pentru încheierea arcului mare. Tharok poate fi ucis acum, pe drum. Ceilalți patru încă nu există, și ordinea lor o alege jucătorul după ce piatra Kharum e închisă.
+- Dificultatea teritoriilor de după bârlog e fixă. Pe drumul de până acolo, ordinea e una singură: nu poți intra în mlaștină înainte de soarta lui Kavor.
+- Pe drumul deja construit, eliberarea schimbă locul și atât: stuful se deschide, țărușii ies, crengile se dau la o parte, bolovanii și lespedea pleacă, focul de pe movilă și cel din sală se sting. Aruun nu rămân în garnizoană și nu apare un punct de călătorie rapidă. Doar Straja Vadului, Poarta Cenușii și Depozitul de Piatră au o noapte pe care o poți pierde; dacă lipsești, garnizoana revine. Moartea îl aduce pe Atek la ultimul dintre aceste trei posturi pe care încă îl ține, sau la tabără.
+- Garnizoana Aruun, reapariția la orice post eliberat și călătoria rapidă între ele rămân pentru bazele de după bârlog. Eliberarea nu creează alianță.
+- Dacă Atek moare pe drumul deja construit, reapare la ultimul post ținut dintre vad, poartă și depozit, sau la adăpostul pe care l-a ridicat. Pierderea unei părți din resurse, cu armele păstrate, rămâne de echilibrat. Nu există o bază Aruun marcată la care să se întoarcă.
+- Cercetașii care avertizează că un post e amenințat nu sunt în joc. Pe drum, doar vadul, poarta și depozitul se pot pierde într-o noapte, fără un avertisment separat.
+- Uciderea conducătorului rămâne condiția pentru alianță. În joc, moartea lui Tharok nu predă încă platoul și nu aduce luptători. Predarea, succesorul și sprijinul de mai jos sunt regula pentru bazele de după bârlog.
 - Uciderea fiecărui conducător rival schimbă situația văii și aduce clanul său în alianța condusă de Atek; uciderea tuturor conducătorilor-țintă este necesară pentru finalul arcului principal.
 - După moartea conducătorului, bătrânii clanului aleg un succesor, care conduce comunitatea locală în cadrul uniunii lui Atek. Teritoriul trece sub controlul direct al Aruun, iar luptătorii clanului intră în uniune.
-- Baza principală cucerită devine bază Aruun, sub controlul direct al lui Atek.
+- O bază rivală cucerită trece sub Aruun. Nu devine casa lui Atek și nu apare ca baza lui pe hartă. Casa lui e locul pe care îl alege și îl construiește.
 - Clanurile aliate oferă luptători și sprijin specific culturii lor; aceștia participă doar la atacuri asupra bazelor și la apărarea așezărilor, nu îl însoțesc pe Atek în explorare. Atek nu le administrează sarcinile sau proviziile în detaliu.
 - Exemple propuse de sprijin: Aruun — meșteșuguri și construcție; Meyra — leacuri și orientare prin zone umede; Kharum — apărători rezistenți; Ossara — capcane și ambuscade; Tavren — urmărirea animalelor și recunoaștere; Varkai — luptători de asalt.
 - Confruntarea cu liderul are loc în baza clanului, după cucerirea zonelor apărate. Stilul bazei, apărările și lupta cu liderul reflectă identitatea acelui clan.
-- După recucerirea vetrei Aruun, așezarea devine baza principală a lui Atek și poate fi reconstruită și extinsă.
-- Misiunile și activitățile din vale oferă informații, resurse, sprijin Aruun și acces la teritorii; nu există un traseu obligatoriu prin toate clanurile.
+- Vatra Aruun poate fi reaprinsă. Nu devine baza lui și nu e marcată pe hartă. Așezarea pe care o extinde e cea pe care a ales-o el.
+- Misiunile de după piatră dau informații, resurse și acces. Prin clanurile care încă nu au conducător nu există un traseu obligatoriu. Drumul până la bârlog rămâne obligatoriu și în ordine.
 
 ### Harta văii — amplasare propusă
 
@@ -102,14 +100,14 @@ Râul și munții periferici din harta actuală rămân reperele geografice prin
 
 | Regiune | Clan | Amplasare și rol | Bază și avanposturi propuse |
 |---|---|---|---|
-| Ridicătura din valea centrală | **Aruun** | Așezarea pierdută și vatra sacră domină râul; oferă vedere și apărare, dar accesul la apă cere o coborâre pe potecă | O bază Aruun, ocupată inițial de Varkai; după recucerire devine baza lui Atek |
+| Ridicătura din valea centrală | **Aruun** | Așezarea pierdută și vatra sacră domină râul; oferă vedere și apărare, dar accesul la apă cere o coborâre pe potecă | Vatra e un loc al poveștii, ocupat la început de Varkai. Baza lui Atek nu stă aici și nu stă pe hartă: o face unde alege |
 | Platoul stâncos din nord-est | **Varkai** | Teritoriu deschis și ușor de patrulat, apropiat de vechea așezare Aruun; fortăreața e ascunsă după o creastă și trebuie descoperită | Fortăreața lui Tharok și Kavor; 3 avanposturi pentru patrule și aprovizionare |
 | Mlaștina de pe cursul inferior al râului | **Meyra** | Canale, stuf și insule joase, cu rute ascunse | Bază pe o insulă ridicată; 2 avanposturi de trecere și recoltare |
 | Crestele și peșterile din vest | **Kharum** | Teren abrupt, pasuri înguste și puncte de observație | Bază în peșteră; 2 avanposturi care controlează trecătorile |
 | Câmpia deschisă din sud | **Ossara** | Orizont larg, vegetație joasă și rute de ambuscadă | Bază mobilă la marginea câmpiei; 2 avanposturi de vânătoare și capcane |
 | Pădurea deasă din nord-vest | **Tavren** | Vizibilitate redusă, poteci greu de urmărit și multă faună | Bază ascunsă sub coronament; 2 avanposturi de observație și urmărire |
 
-Distribuția de mai sus este o schiță, nu coordonate finale. Decizie: **11 avanposturi** — 3 în teritoriul Varkai și câte 2 în teritoriile Meyra, Kharum, Ossara și Tavren; există **5 baze rivale**. Baza principală se cucerește în mai multe zone, iar avanposturile pot fi atacate în orice ordine. Curățarea lor slăbește apărarea bazei, dar nu este condiție obligatorie pentru atac.
+Cele unsprezece avanposturi sunt în joc, pe drum, nu în orice ordine. Trei sunt Varkai (Straja Vadului, Poarta Cenușii, Depozitul de Piatră), câte două sunt Meyra (Vadul Stufului, Insula Leacurilor), Ossara (Vadul Secat, Movila Vântului), Tavren (Poteca Cerbului, Stejarul Vechi) și Kharum (Pasul Pietrei, Gura Peșterii). Fortăreața lui Tharok e o bază, nu unul din cele unsprezece. Relieful copt corectează busola vechii schițe: stepa Ossara e la est de lac, pădurea Tavren e pădurea deasă, creasta Kharum e șira de piatră. Bazele Meyra, Ossara și Tavren, plus conducătorul Kharum, încă nu sunt în joc. Curățarea avanposturilor de pe drum nu slăbește încă o bază pe care o poți ataca separat.
 
 #### Schiță spațială și rute
 
@@ -129,7 +127,7 @@ Distribuția de mai sus este o schiță, nu coordonate finale. Decizie: **11 ava
 
 Râul trece la est de valea Aruun, apoi se ramifică în canale și mlaștini pe teritoriul Meyra. Așezarea Aruun stă pe o ridicătură deasupra văii; o potecă coboară la apă. Poziția oferă vedere și apărare, dar accesul la apă ia timp. Există mai multe treceri: Vadul de Piatră (rapid, dar expus) și Vadul Secat (sudic și greu de găsit) sunt rutele principale; alte traversări sunt scurtături riscante prin apă adâncă, stuf sau teren instabil. Trecătorile Kharum și potecile Tavren oferă rute alternative spre nord; niciuna nu este blocată obligatoriu de cucerirea unui alt clan.
 
-Fortăreața Varkai este ascunsă în spatele crestei și nu se vede fizic de la vatra Aruun, dar poziția bazei este marcată pe hartă de la început. Atek trebuie să cerceteze platoul pentru a descoperi intrările și rutele de acces.
+Fortăreața Varkai este ascunsă în spatele crestei și nu se vede fizic de la vatra Aruun. Nu e marcată pe hartă. Atek o găsește cercetând platoul.
 
 | Clan | Avanposturi propuse | Ruta/rolul lor |
 |---|---|---|
@@ -147,137 +145,51 @@ Abordările bazelor variază după relief și cultura clanului. Exemple de lucru
 
 ### Deschiderea campaniei
 
-Jocul începe după atac, cu Atek singur în sălbăticie. Jucătorul descoperă treptat ce s-a întâmplat cu Aruun prin supraviețuitori, urme și întâlniri; atacul nu este jucat ca secvență de început.
+Jocul începe după atac, cu Atek singur în sălbăticie. Atacul nu este jucat. Ce s-a întâmplat se află de la Enar, de la vatră și de la Kavor.
 
-Primul obiectiv al lui Atek este să găsească apă și adăpost înainte de căderea nopții. Prima noapte aduce frig și vreme rea, dar și pericolul unui lup singuratic, rănit sau înfometat. Jucătorul trebuie să pregătească focul și adăpostul, apoi să decidă dacă se ascunde sau își apără tabăra. Lupul nu atacă obligatoriu: Atek îi poate observa urmele și auzi sunetele, apoi poate evita întâlnirea dacă e atent. Această secvență introduce supraviețuirea și stabilește tensiunea înainte ca povestea despre Aruun să se dezvăluie.
+Prima noapte nu mai are lupul scriptat. La căderea nopții se aprind trei focuri pe malul celălalt. Focul din mijloc se stinge înaintea celorlalte: semnalul prin care Enar își avertiza ucenicii. Dacă Atek e viu la 05:30 și acoperișul pe care l-a ridicat încă stă, tăieturi de daltă duc de la gropi până la ascunzătoare. O salvare veche, o moarte sau o dimineață fără acoperiș nu cresc urma.
 
-### Firul de început și momentele principale
+### Firul care e în joc
 
-Misiunile 1–3 formează introducerea ghidată. După ele, obiectivele de mai jos sunt disponibile în lumea deschisă și nu trebuie parcurse într-o ordine fixă. Recucerirea vetrei Aruun este un obiectiv principal, iar avanposturile, salvarea supraviețuitorilor și reconstruirea bazei pot fi făcute în ritmul jucătorului.
+Drumul e unul singur. Linia de aur stă deasupra listei de supraviețuire și numește locul deschis. Se oprește, încă, la sala vânătorilor: peștera, bârlogul și ultima alegere nu au rând. Oamenii de pe drum, în afară de Enar, Kavor și Tharok, nu sunt conducători. Sunt călăuze.
 
-#### Misiunea 1 — Înainte de noapte
+1. **Enar și tabăra.** La capătul tăieturilor stau Enar și doi supraviețuitori. A doua replică e pandantivul: îl recunoaște pe Atek ca fiu al lui Orun. Pandantivul nu e un obiect din inventar. Vatra aprinsă, o masă și adăpostul deja ridicat fac prima tabără. Atunci Enar spune că Orun ar fi deschis iarna apa și adăpostul fiecărui clan, iar Kavor a dat Varkai drumul spre Aruun. Soarta lui Koren încă nu e spusă.
+2. **Straja Vadului.** Prizonierii ies prin stuf, iar Varkai păstrează vadul, sau garnizoana cade și vadul e ținut. Noaptea în care se întorc e ținută minte. Dacă Atek lipsește, îl pierd.
+3. **Vatra sacră.** Kavor îl vede pe Atek și fuge. Atek îl urmărește spre fortăreață sau rămâne și reaprinde flacăra. Ambele au un preț la lupta următoare: pe creastă stă un grup care trebuie oprit, sau ruinele sunt lovite noaptea. Flacăra reaprinsă nu cheamă încă alți Aruun.
+4. **Poarta Cenușii și Depozitul de Piatră.** Ambele se țin prin noapte. Lipsești, și garnizoana sau piatra pleacă. O poartă ținută subțiază depozitul. O fortăreață avertizată stă cu mai mulți oameni. Moartea îl aduce la ultimul dintre vad, poartă și depozit pe care încă îl ține.
+5. **Tharok și Kavor.** Câți stau cu Tharok ține de poartă, de piatră și de oamenii de la vatră. Când cade, Kavor e acolo. Poate fi izgonit sau ucis. Nu mai scapă ca să rămână o țintă pentru un arc ulterior: soarta lui se decide aici și se simte pe tot drumul de după.
+6. **Meyra.** Vadul Stufului, în mlaștina din sud. Malul căzut deschide un canal. La capăt, Insula Leacurilor: cunoscătoarea pune feșe în traistă, una dacă Kavor a murit, trei dacă a fost izgonit. Le dă o singură dată.
+7. **Ossara.** După feșe, Vadul Secat pe stepa din est, nu un al doilea vad în mlaștină. Capcana e deja sărită. Dozorul căzut scoate țărușii. Mai departe, Movila Vântului: focul de semnal arde cât timp ceasul stă și se stinge când cade.
+8. **Tavren.** După focul stins, Poteca Cerbului în pădurea deasă. Urme de copită și un paravan de crengi. Dozorul căzut dă crengile la o parte și pădurea acoperă drumul. Stejarul Vechi, mai departe pe aceeași potecă, deschide un flanc.
+9. **Kharum, până la bârlog.** Pasul Pietrei: bolovanii stau între doi stâlpi și se dau la o parte. Gura Peșterii: o lespede peste gaură, apoi tăieturi în piatră. Sala vânătorilor: un acoperiș jos și un foc care se stinge. Sub sală, un surpăt închide peștera. Dozorul căzut deschide bârlogul. Acolo stă un urs. Dacă l-ai izgonit pe Kavor, pe fiecare din locurile astea, de la stuf până la bârlog, stă un om în plus.
 
-**Obiectiv:** găsește apă și un loc sigur înainte să se întunece.
+### Alegerea de la bârlog
 
-- Jucătorul învață deplasarea, culegerea și citirea indiciilor din mediu fără o explicație lungă în HUD.
-- Frigul și vremea rea fac focul și adăpostul utile imediat.
-- Un lup singuratic, rănit sau înfometat își lasă urmele și se aude în apropiere. Jucătorul îl poate evita, se poate ascunde sau își poate apăra tabăra.
-- Nu există o luptă obligatorie și nici o singură soluție corectă.
+Ursul mort deschide ultima replică a drumului. Atek astupă drumul sau îl lasă deschis. Jurnalul spune acum că valea e ținută sau că valea e pierdută. Cuvintele astea sunt mai mari decât locul. Decizie: alegerea închide piatra Kharum. Drumul astupat ține creasta. Drumul lăsat deschis lasă peștera să ia ce ai deschis pe creastă. Nu închide războiul văii și nu ține locul celorlalți patru conducători. Textul de pe carte se îngustează la creastă, la o trecere ulterioară.
 
-**Rezultat:** Atek trece prima noapte și descoperă că poate supraviețui singur în vale.
+Cele patru cărți de iarnă (început, stăpân, plecare, ultim supraviețuitor) rămân un alt deznodământ. Citesc tabăra, ziua și relațiile. Nu citesc firul lui Atek și nu se amestecă cu cartea de la bârlog.
 
-#### Misiunea 2 — Urmele Aruun
+### Ce urmează după piatră
 
-**Obiectiv:** află cine a trecut prin apropiere.
+După ce creasta e închisă, valea se deschide. Ordinea nu mai e fixă.
 
-- Dimineața, Atek găsește urme proaspete de unelte Aruun și le urmărește.
-- Urmele îl duc la tabăra ascunsă a lui Enar; explorarea, nu un marker care apare automat, face legătura.
-- Pandantivul îl identifică pe Atek drept fiul lui Orun, iar Enar îl primește.
+- **Conducătorul Kharum**, în baza de sub piatră, după sălile deja deschise. Numele încă nu e ales.
+- **Baza Meyra** pe insula din mlaștină, **baza Ossara** la marginea stepei, **baza Tavren** sub coronament. Fiecare are un conducător, tot fără nume, și se cucerește în părți înainte de el.
+- Moartea unui conducător dă clanul lui Atek: un succesor local, teritoriul sub Aruun, luptători doar la atacul unei baze și la apărarea așezării. Până atunci, nicio alianță.
+- Enar spune soarta lui Koren. Flacăra reaprinsă cheamă alți Aruun la locul pe care Atek l-a ales, nu la un punct de pe hartă. Acolo, oamenii preiau focul, hrana și paza.
+- Drumul până la bârlog rămâne fără ace. Baza lui nu primește ac nici după. Garnizoana Aruun și călătoria rapidă, dacă se fac, pleacă din adăpostul ridicat de el, nu dintr-un loc dat pe hartă.
 
-**Rezultat:** Atek găsește primul supraviețuitor și primește un scop apropiat.
+### Alegerile care rămân
 
-#### Misiunea 3 — Prima vatră
+| Moment | Alegere | Ce se întâmplă acum |
+|---|---|---|
+| Straja Vadului | Stuf sau mal | Prizonierii ajung, iar Varkai păstrează trecerea, sau vadul e ținut și noaptea poate fi pierdută |
+| Vatra sacră | Urmă sau flacără | Urmărirea pune un grup pe creastă. Flacăra cheamă un atac de noapte pe ruine. Kavor scapă din ambele, până la Tharok |
+| Kavor, după Tharok | Izgonit sau ucis | Izgonit: un om în plus pe fiecare loc de după, și trei feșe. Ucis: un singur om, o feșă, fără ecou |
+| Bârlogul | Drumul astupat sau lăsat | Creasta ține, sau peștera ia ce e deschis pe ea. Valea de după piatră rămâne |
 
-**Obiectiv:** ajută-l pe Enar să ridice o tabără sigură.
+Lupta și explorarea rămân la persoana întâi. Aliații, când vor exista, luptă singuri la baze și la apărarea așezării. Atek nu dă comenzi tactice.
 
-- Atek adună materiale, construiește un adăpost simplu și pregătește focul.
-- Enar îl ajută cu meșteșugurile și îi arată cum să pregătească întoarcerea spre așezarea Aruun.
-- După ce Atek îl ajută, Enar îi dezvăluie că Orun voia să unească clanurile văii și că Kavor i-a trădat pe Aruun.
-- Enar îi spune și soarta lui Koren, mentorul care l-a scos pe Atek din așezare și a murit în atac.
-
-**Rezultat:** tabăra devine prima bază a renașterii Aruun, iar motivația lui Atek trece de la supraviețuire la întoarcere și unificare.
-
-#### Misiunea 4 — Drumul spre vatra sacră
-
-**Obiectiv:** pregătește o cale de întoarcere la așezarea ocupată de Varkai.
-
-- Atek cercetează împrejurimile și descoperă patrule și puncte de acces.
-- Jucătorul poate reuni supraviețuitori Aruun, cerceta patrulele sau strânge resurse pentru o infiltrare.
-- Clanurile nu oferă ajutor și nu negociază înainte ca Atek să le ucidă conducătorul.
-
-**Rezultat:** jucătorul alege abordarea pentru recucerirea vetrei, iar pregătirea are efecte vizibile.
-
-#### Misiunea 5 — Flacăra Aruun
-
-**Obiectiv:** ajungi la vatra sacră din așezarea Aruun și reaprinde flacăra.
-
-Jucătorul poate alege între:
-
-- **Infiltrare:** intră pe ascuns, evită sau dezactivează patrulele și aprinde vatra.
-- **Atac cu supraviețuitori Aruun:** adună oamenii clanului său și atacă așezarea; pierderile și starea așezării contează.
-
-Abordarea schimbă cine controlează așezarea, relațiile și ramurile de final disponibile. Reaprinderea flăcării îl recunoaște pe Atek ca lider și trimite chemarea către supraviețuitorii Aruun.
-
-**Rezultat de vertical slice:** jucătorul a trecut de la supraviețuire solitară la conducerea primei comunități și a făcut o alegere care schimbă lumea.
-
-#### Misiunea 6 — Urmărirea lui Kavor
-
-**Obiectiv:** urmărește Varkai care se retrag după încăierare și află unde se află Kavor: într-un avanpost izolat, de unde coordonează patrulele.
-
-- Atek citește urmele, resturile lăsate în urmă și semnele de pe traseu.
-- Urmărirea dezvăluie poziția lui Kavor fără să forțeze o confruntare imediată.
-- Avanpostul este o țintă vulnerabilă, dar păzită.
-- Atek atacă avanpostul și îl obligă pe Kavor să fugă din nou; acțiunea slăbește controlul Varkai asupra zonei.
-- Kavor se retrage la fortăreața lui Tharok, unde este mult mai greu de ajuns.
-- Atek nu îl urmărește imediat; se întoarce la tabără pentru a reuni mai mulți supraviețuitori Aruun și a-și întări grupul.
-
-#### Misiunea 7 — Terenul de vânătoare
-
-**Obiectiv:** găsește supraviețuitorii Aruun într-un vechi teren de vânătoare.
-
-- Atek urmărește semnele și marcajele lăsate de Aruun pentru a-și găsi oamenii.
-- Supraviețuitorii se ascund acolo după căderea așezării; reuniunea lor extinde comunitatea lui Atek.
-- Unii îl urmează, dar alții refuză să-l accepte ca lider doar pe baza pandantivului; Atek trebuie să-i convingă prin fapte sau misiuni.
-- Pentru a-i câștiga, Atek salvează un grup de Aruun capturat de Varkai într-o tabără cu pază redusă, aproape de terenul de vânătoare; reușita îi convinge pe cei neîncrezători să i se alăture.
-- Jucătorul alege abordarea: infiltrare nocturnă sau atac direct asupra taberei.
-- Oamenii găsiți oferă sprijin pentru tabără și următoarele expediții, fără a transforma încă jocul într-un sistem complex de comandă.
-
-**Rezultat:** grupul lui Atek crește și dobândește o bază mai sigură pentru planul de unificare.
-
-#### Misiunea 8 — Reconstruirea vetrei
-
-**Obiectiv:** întoarce-te la așezarea Aruun și transform-o într-o casă sigură pentru supraviețuitori.
-
-- Atek și supraviețuitorii repară clădirile esențiale și extind așezarea treptat.
-- Jucătorul alege ce construiește întâi, în timp ce oamenii se ocupă automat de sarcinile de rutină.
-- Misiunea consolidează renașterea Aruun înainte ca Atek să pornească împotriva altor conducători.
-- Nu există negocieri sau alianțe cu celelalte clanuri în această etapă.
-
-**Rezultat:** Aruun au din nou o așezare locuită și o bază pentru unificarea ulterioară a văii.
-- Informația obținută oferă o direcție pentru campania următoare și pentru planul de unificare.
-
-**Rezultat:** Atek transformă apărarea reușită într-un avantaj de informații și obține o țintă concretă pentru următoarea etapă.
-
-### Ramificații și consecințe — propunere de design
-
-Aceste consecințe sunt o schiță pentru validare, nu decizii narative definitive. Alegerile timpurii trebuie să schimbe pregătirea, relațiile sau costul misiunilor ulterioare, fără să blocheze povestea după o greșeală mică.
-
-| Moment | Abordare | Consecință imediată | Efect ulterior propus |
-|---|---|---|---|
-| Prima noapte | Se ascunde de lup | Rămâne nevătămat, dar pierde timp și resurse | Învață să evite pericolele; găsește mai puține provizii dimineața |
-| Prima noapte | Îl alungă sau îl înfruntă | Risc de rană; poate obține resurse | Enar observă urmele lupului și recunoaște că Atek a supraviețuit singur |
-| Urmele Aruun | Le urmărește cu grijă | Drum mai lent, dar găsește resurse și evită primejdii | Ajunge la Enar pregătit și primește o întâlnire mai sigură |
-| Urmele Aruun | Grăbește urmărirea | Ajunge mai repede, dar consumă mai multă energie și poate fi rănit | Enar trebuie să-l ajute să se refacă înainte de construcție |
-| Prima tabără | Alege o poziție ascunsă | Mai sigură față de patrule, mai departe de resurse | Pregătirea atacului favorizează infiltrarea |
-| Prima tabără | Alege o poziție accesibilă | Resursele sunt la îndemână, dar tabăra e mai ușor de găsit | Mai mulți supraviețuitori o pot găsi; patrulele o pot observa |
-| Pregătirea întoarcerii | Reunește supraviețuitori Aruun | Obține sprijin și cunoaștere locală | Atacul are mai mulți luptători Aruun; tabăra se dezvoltă mai repede |
-| Pregătirea întoarcerii | Strânge resurse și echipament | Alege infiltrația cu mai multă pregătire | Reduce riscul descoperirii, dar întârzie întoarcerea |
-| Pregătirea întoarcerii | Cercetează patrulele Varkai | Obține informații și un acces vulnerabil | Infiltrarea devine mai ușoară; Tharok poate întări paza dacă este alertat |
-
-#### Consecințele celor trei abordări la vatra sacră
-
-- **Infiltrare:** minimizează luptele și poate proteja locuitorii, dar Atek ajunge să depindă de informații și de un acces discret. Dacă este detectat, rămâne izolat în așezare. Kavor află că Atek a revenit.
-- **Atac cu supraviețuitori Aruun:** oferă sprijin numeric și recuperează așezarea prin forță, dar poate provoca pierderi. Supraviețuitorii îl văd pe Atek conducând în luptă.
-
-În toate cele trei rute, flacăra sacră poate fi reaprinsă. Se schimbă însă cine îl sprijină pe Atek, costul recuceririi, reacția lui Kavor și Tharok și starea așezării după misiune. Evităm trei finaluri complet separate pentru slice; alegerea trebuie să creeze ramuri care se reunesc, păstrând consecințe persistente pentru campania următoare.
-
-Kavor apare în timpul misiunii de la vatra sacră, dar fuge când începe lupta și scapă înainte ca Atek să-l poată înfrunta definitiv. Întâlnirea confirmă trădarea și stabilește conflictul personal pentru restul campaniei.
-
-Atek alege să nu-l urmărească. Se întoarce la vatră ca să-și apere oamenii și să reaprindă flacăra, punând renașterea Aruun înaintea răzbunării imediate.
-
-Tharok află că flacăra a fost reaprinsă și trimite un grup mic de războinici să lovească renașterea Aruun. Nu este un asediu: Atek și supraviețuitorii își apără direct așezarea într-o încăierare scurtă și gestionabilă. Atacul arată că Tharok a observat revenirea lui Atek și pune în mișcare conflictul următor.
-
-Lupta și explorarea se desfășoară din perspectiva protagonistului. În atacurile asupra bazelor și la apărarea așezărilor, luptătorii aliați acționează autonom; Atek luptă direct, fără comenzi tactice pentru grupuri și fără vedere strategică separată.
 
 ## 5. Principii de design
 
@@ -290,83 +202,53 @@ Lupta și explorarea se desfășoară din perspectiva protagonistului. În atacu
 
 ## 6. Plan etapizat
 
-### Etapa 0 — Alinierea proiectului cu viziunea
+### Etapa 1 — făcută: drumul până la bârlog
 
-**Scop:** stabilim ce sisteme existente servesc noua direcție și corectăm documentele care nu mai reflectă proiectul.
+**Scop:** primul arc, de la semnal până la piatra Kharum.
 
-- Comparăm codul, scenele și datele cu documentele de fază existente.
-- Separăm funcționalitățile implementate de cele doar descrise sau planificate.
-- Stabilim platforma țintă și criteriile măsurabile pentru performanță.
-- Alegem conținutul minim necesar pentru un vertical slice al noii povești.
+- Trei focuri, urma, Enar, tabăra, vadul, vatra și prețul ei, poarta, depozitul, Tharok, soarta lui Kavor.
+- Apoi Meyra, Ossara, Tavren și Kharum, fiecare loc deschis doar de cel dinainte.
+- Salvarea ține drumul. O lume fără capitol nu îl crește. Nimic din el nu e un punct pe hartă.
 
-**Criteriu de ieșire:** există o listă prioritizată de sisteme reutilizabile, probleme concrete și criterii de acceptare pentru slice.
+**Criteriu de ieșire:** atins. Jucătorul poate merge de la prima noapte până la urs.
 
-### Etapa 1 — Vertical slice: supraviețuire și eliberarea unui avanpost
+### Etapa 2 — de îngustat pe drumul existent
 
-**Scop:** validăm începutul și prima activitate open-world cap-coadă.
+**Scop:** cartea de la bârlog spune ce face de fapt, iar locurile de după sală se văd.
 
-- Atek supraviețuiește primei nopți, îl găsește pe Enar și ridică o tabără.
-- Valea se deschide; jucătorul poate explora liber și alege o activitate.
-- Un avanpost Varkai poate fi eliberat, devine punct de reapariție Aruun și poate fi atacat ulterior.
-- O salvare păstrează starea taberei, avanpostului și activităților.
+- Textul „valea e ținută / valea e pierdută” devine creasta ținută sau creasta luată de peșteră.
+- Linia de aur numește peștera, bârlogul și alegerea.
+- Enar spune soarta lui Koren după ce tabăra stă.
 
-**Criteriu de ieșire:** jucătorul înțelege povestea lui Atek și bucla „explorează → eliberează → folosește avanpostul → apără-l”.
+**Criteriu de ieșire:** alegerea de la bârlog nu mai anunță sfârșitul văii.
 
-### Etapa 2 — Sistemul de teritorii și avanposturi
+### Etapa 3 — războiul de după piatră
 
-**Scop:** facem libertatea lumii deschise funcțională, persistentă și ușor de citit.
+**Scop:** cele patru baze care încă nu există, în ordinea aleasă de jucător.
 
-- Teritorii cu dificultate fixă, afișată clar pe hartă.
-- Împărțim terenul în sectoare încărcabile și testăm LOD/instancing înainte să extindem dincolo de vertical slice.
-- Avanposturi cu garnizoane, confruntare de eliberare, control Aruun și reapariție.
-- Cercetașii avertizează asupra contraatacurilor; dacă Atek nu ajunge, avanpostul poate fi recucerit.
-- Numărul și tipul avanposturilor variază în funcție de clan și teritoriu.
-- Refolosim AI-ul, salvarea și world-state existente acolo unde se potrivesc.
+- Conducătorul Kharum, apoi bazele Meyra, Ossara și Tavren, fiecare cu un conducător al cărui nume se alege înainte de loc.
+- Moartea conducătorului predă clanul: succesor local, teritoriu Aruun, luptători doar la baze și la apărare.
+- Tharok e deja mort pe drumul vechi. Moartea lui încă nu predă platoul; predarea se leagă aici, nu se rejoacă fortăreața.
+- Flacăra reaprinsă cheamă alți Aruun la adăpostul pe care l-a ridicat Atek, unde a ales el. Acolo oamenii preiau focul, hrana și paza. Locul nu e pe hartă.
 
-**Criteriu de ieșire:** eliberarea, apărarea, pierderea și recucerirea unui avanpost funcționează într-o buclă completă.
+**Criteriu de ieșire:** un conducător mort schimbă ceva vizibil, iar ordinea bazelor e liberă.
 
-### Etapa 3 — Bază principală și lider de clan
+### Etapa 4 — lansare
 
-**Scop:** prototipăm o cucerire amplă pentru clanul Varkai.
+**Scop:** arcul se poate termina, iar salvarea și performanța țin pe platforma țintă.
 
-- Baza are mai multe zone apărate, iar liderul este înfruntat în interiorul ei.
-- Jucătorul poate slăbi baza prin eliberarea avanposturilor din teritoriu, dar poate ataca și fără această pregătire.
-- Atek îl ucide pe Tharok; moartea conducătorului mută teritoriul sub controlul Aruun și face clanul automat aliat.
-- Bătrânii clanului aleg un succesor local; forțele clanului intră în uniunea lui Atek.
-- Kavor scapă din luptă și rămâne o țintă personală pentru arcul ulterior.
+- Finalul citește creasta, soarta lui Kavor și câți conducători au căzut. Cele patru cărți de iarnă rămân ale taberei, până când cineva le leagă de fir.
+- Profilare, optimizare, verificări pe configurațiile țintă, build de distribuție.
 
-**Criteriu de ieșire:** cucerirea bazei schimbă vizibil controlul teritoriului, alianțele și sprijinul militar.
-
-### Etapa 4 — Așezare, supraviețuitori și sprijin aliat
-
-**Scop:** conectăm eliberarea oamenilor cu dezvoltarea bazei și a uniunii.
-
-- Atek găsește supraviețuitorii Aruun și îi salvează pe cei capturați.
-- Așezarea Aruun poate fi reconstruită și extinsă cu sarcini de rutină automatizate.
-- Luptătorii aliați se mobilizează automat doar la atacurile asupra bazelor și la apărarea așezărilor; nu îl însoțesc pe Atek în explorare.
-- Fiecare clan oferă sprijin distinct, fără management detaliat.
-
-**Criteriu de ieșire:** creșterea comunității produce beneficii vizibile în apărare și cucerirea bazelor.
-
-### Etapa 5 — Cele cinci clanuri rivale, campanie și lansare
-
-**Scop:** extindem sistemele validate la întreaga vale și încheiem arcul principal.
-
-- Fiecare clan primește teritorii, avanposturi și o bază cu stil propriu; jucătorul alege ordinea atacurilor.
-- Toți cei cinci conducători rivali trebuie uciși; clanul fiecăruia se aliază automat după moartea lui.
-- Atek îl urmărește pe Kavor după ce Tharok a fost ucis; confruntarea cu Kavor încheie firul personal al trădării.
-- Finalul reflectă starea văii și alegerile făcute în cucerirea teritoriilor.
-- Facem profilare, optimizare și verificări pe configurațiile Windows țintă, apoi pregătim buildul de distribuție.
-
-**Criteriu de ieșire:** campania poate fi terminată, ordinea cuceririlor schimbă experiența, iar performanța și salvările sunt verificate pe platforma țintă.
+**Criteriu de ieșire:** campania se poate termina fără ca o lespede să închidă valea înaintea clanurilor.
 
 ## 7. Riscuri și ordine de lucru
 
-- **Risc de extindere excesivă:** șase clanuri, așezări și războaie sunt o creștere mare de scop. Validăm întâi o singură așezare și un clan adversar în vertical slice.
-- **Risc de management prea complex:** automatizăm sarcinile de rutină și adăugăm decizii strategice numai când au consecințe clare.
-- **Risc de sisteme fără legătură:** fiecare etapă trebuie să lege supraviețuirea, explorarea și construirea puterii.
-- **Risc de performanță:** stabilim bugetele pe Windows înainte de a extinde populația, vegetația și așezările.
-- Multiplayerul nu este inclus în planul apropiat; se reevaluează numai după validarea campaniei single-player.
+- **Risc de extindere excesivă:** primul arc e deja lung. Următorul adaos e un conducător și baza lui, nu un al doilea drum de unsprezece locuri.
+- **Risc de două finale:** cartea de la bârlog și cărțile de iarnă nu se cunosc. Se îngustează întâi cartea de la bârlog, apoi se vede dacă iarna citește și firul.
+- **Risc de management prea complex:** oamenii preiau focul, hrana și paza abia când o bază există. Până atunci, Atek face totul singur.
+- **Risc de performanță:** bugetele pe platforma țintă se stabilesc înainte de a umple bazele cu garnizoane.
+- Multiplayerul nu este în planul apropiat. Se reevaluează după campania single-player.
 
 ## 8. Decizii stabilite și întrebări deschise
 
@@ -378,17 +260,15 @@ Lupta și explorarea se desfășoară din perspectiva protagonistului. În atacu
 - Protagonistul este fiul conducătorului Aruun.
 - Tatăl protagonistului a murit apărând vatra sacră Aruun în timpul atacului.
 - Tatăl lui Atek și conducătorul Aruun se numea Orun.
-- Protagonistul păstrează pandantivul tatălui, gravat cu semnul Aruun și recunoscut de supraviețuitori și de alte clanuri.
+- Protagonistul păstrează pandantivul tatălui. În joc, Enar îl recunoaște din vorbă. Nu e încă un obiect din inventar.
 - Atek a scăpat din atac cu ajutorul unui războinic loial, care a rămas în urmă.
 - Războinicul veteran care l-a salvat pe Atek se numea Koren.
 - Koren îi fusese mentor lui Atek și îl antrenase.
 - Campania începe după atac, cu Atek singur în sălbăticie; trecutul se dezvăluie treptat.
-- Primul obiectiv jucabil este găsirea apei și a adăpostului înainte de căderea nopții.
-- Prima noapte combină frigul/vremea rea cu amenințarea prădătorilor; jucătorul pregătește foc și adăpost și poate alege să se ascundă sau să-și apere tabăra.
-- Întâlnirea cu prădătorul este evitabilă și anunțată prin urme și sunete; nu este un atac forțat.
-- Prădătorul din prima noapte este un lup singuratic, rănit sau înfometat.
-- Războinicul a murit în atac; Atek află acest lucru ulterior.
-- Un supraviețuitor Aruun îi dezvăluie lui Atek soarta războinicului.
+- Primul obiectiv jucabil rămâne apa și adăpostul. Lista de supraviețuire le predă. Povestea stă deasupra, pe linia de aur.
+- Prima noapte a poveștii este semnalul: trei focuri, iar cel din mijloc se stinge. Lupul scriptat din prima noapte nu mai face parte din deschidere.
+- Urma de dimineață există doar dacă Atek e viu sub acoperișul pe care l-a ridicat.
+- Koren a murit în atac. Enar încă nu spune asta. Rămâne de adăugat după ce tabăra stă.
 - Primul supraviețuitor întâlnit este un meșteșugar care ajută la ridicarea primei tabere și pregătirea întoarcerii la vatră.
 - Numele meșteșugarului și primului aliat este Enar.
 - Atek îl găsește urmărind urme de unelte Aruun după prima noapte.
@@ -408,8 +288,9 @@ Lupta și explorarea se desfășoară din perspectiva protagonistului. În atacu
 - Trădătorul Kavor: mâna dreaptă a conducătorului Aruun și o persoană respectată de Atek; a vândut secretele clanului pentru putere.
 - Trădătorul a supraviețuit și a devenit mâna dreaptă a conducătorului Varkai, care este o persoană diferită.
 - Obiectiv: reconstruirea unei puteri noi și răzbunare cu alegeri și consecințe.
-- La vatra sacră, Atek îl lasă pe Kavor să fugă și alege să-și apere oamenii și să reaprindă flacăra.
-- După reaprinderea flăcării, Tharok trimite un grup mic de războinici; Atek și supraviețuitorii se apără într-o încăierare, fără asediu amplu.
+- La vatra sacră, Kavor fuge. Atek îl urmărește sau rămâne și reaprinde flacăra. Prețul se vede la lupta următoare.
+- După Tharok, Kavor poate fi izgonit sau ucis. Izgonirea pune un om în plus pe drumul de după și trei feșe pe insulă. Uciderea lasă un om și o feșă.
+- Alegerea de la bârlog închide creasta, nu valea. Drumul astupat o ține. Drumul lăsat deschis lasă peștera să ia ce e deschis pe ea.
 - Atek continuă visul tatălui de a uni Aruun și cele cinci clanuri rivale; răzbunarea face parte din acest scop mai mare.
 - Unificarea urmărită de Atek ia forma unei uniuni conduse de el. Clanurile rămân independente/ostile până când Atek le ucide conducătorii; apoi bătrânii aleg un succesor local, teritoriul trece sub control direct Aruun, iar luptătorii clanului intră în uniune.
 - Autonomia ulterioară a teritoriilor cucerite depinde de alegerile lui Atek și de felul în care tratează clanurile, cu efecte asupra loialității și stabilității uniunii.
@@ -419,19 +300,18 @@ Lupta și explorarea se desfășoară din perspectiva protagonistului. În atacu
 - Conducere: administrare simplă, sarcini obișnuite automatizate.
 - Perspectivă: aventură și luptă la persoana întâi; aliații luptă autonom în atacuri și apărarea așezărilor.
 - Aruun și cele cinci clanuri rivale au identități și puncte forte/slăbiciuni proprii.
-- Atek trebuie să-i ucidă pe cei cinci conducători rivali, în ordinea aleasă de jucător.
+- Tharok se înfruntă pe drumul deja construit. Ceilalți patru conducători se înfruntă după bârlog, în ordinea aleasă de jucător.
 - Nume stabilite: **Aruun** (clanul protagonistului), **Varkai** (clanul atacator), **Meyra**, **Kharum**, **Ossara** și **Tavren**.
 - Simbolul clanului Aruun este focul ca semn al renașterii; protagonistul trebuie să reaprindă flacăra clanului.
 - Aruun păstrau ritualurile focului și erau meșteșugari pricepuți, cunoscuți pentru unelte și așezări trainice.
-- Ritualul flăcării îl recunoaște pe protagonist ca lider și transmite supraviețuitorilor Aruun chemarea de a se reuni.
-- Vatra sacră se află în așezarea Aruun distrusă, aflată sub ocupația Varkai. Jucătorul poate încerca infiltrarea sau poate ataca alături de supraviețuitorii Aruun; nu există înțelegeri cu alte clanuri.
-- Abordarea aleasă schimbă substanțial consecințele: pierderile, relațiile cu celelalte clanuri, controlul așezării și deznodămintele disponibile. Alianțele rămân blocate până când este ucis conducătorul clanului vizat.
-- Soarta Varkai rămâne la alegerea jucătorului: răzbunare împotriva conducerii, pace sau absorbirea clanului în noul imperiu.
+- Ritualul flăcării îl recunoaște pe protagonist ca lider. Chemarea către supraviețuitorii împrăștiați încă nu e în joc. Rămâne pentru războiul de după piatră.
+- Baza lui Atek nu e pe hartă. O ridică unde alege. Vatra veche nu îi ține locul.
+- Soarta lui Kavor, izgonit sau ucis, e alegerea personală deja în joc. Predarea Varkai către Aruun încă nu se întâmplă când Tharok cade.
 
 ### De decis în continuare
 
-- Ce anume a făcut clanul protagonistului să pară o amenințare.
-- Cine a trădat clanul și ce motivație a avut.
-- Scara campaniei și numărul aproximativ de așezări/teritorii.
-- Cât de letală este lupta și cât de ușor pot muri oamenii recrutați.
-- Platforma minimă țintă și limba de lansare.
+- Numele conducătorilor Meyra, Ossara, Tavren și Kharum.
+- Cum arată predarea unui clan după moartea conducătorului: cine e succesorul, ce se schimbă pe pământul lui, ce sprijin aduce.
+- Dacă garnizoana Aruun și călătoria rapidă pleacă din adăpostul ales de el. Baza lui nu se pune pe hartă.
+- Cât de letală este lupta și cât de ușor mor oamenii care vor fi recrutați.
+- Platforma minimă țintă și limba de lansare. Jocul vorbește acum rusește cu jucătorul. Documentele sunt în română.

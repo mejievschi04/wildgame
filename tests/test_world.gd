@@ -769,9 +769,21 @@ func test_map_shift_click_teleport() -> void:
 	var p := s.player
 	p.set_physics_process(false)
 	var map := s.map_screen
-	map._zoom = MapScreen.MIN_ZOOM
 	s.open_map()
 	await tree.process_frame
+	check(map._map_px().x > map._map_px().y, "the map opens in landscape format")
+	check(map._uv_to_screen(Vector2.ZERO).is_zero_approx(), "northwest corner is visible")
+	check(map._uv_to_screen(Vector2.ONE).is_equal_approx(map._view.size), "southeast corner is visible")
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	wheel.position = map._view.size * Vector2(0.3, 0.7)
+	var before := map._screen_to_uv(wheel.position)
+	map._on_input(wheel)
+	check(map._zoom > MapScreen.MIN_ZOOM and map._screen_to_uv(wheel.position).is_equal_approx(before),
+			"zoom preserves the location under the cursor")
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	map._on_input(wheel)
 
 	var site := Camps.site(Camps.REGIONAL_BASES["varkai"])
 	var original := p.global_position
@@ -800,6 +812,85 @@ func test_map_shift_click_teleport() -> void:
 	check(MapData.explored(s.world.map_fog, at.x, at.y), "arrival reveals the map")
 	check(p.input_enabled, "teleport returns control to the player")
 	await _teardown(s)
+
+
+func test_map_signs_follow_the_world_and_the_fog() -> void:
+	var s: GameSession = await _boot()
+	var w := s.world
+	var map := s.map_screen
+	var ids := func() -> Array: return MapMarkers.collect(s.player).map(func(m: Dictionary) -> String: return m.id)
+	check(not "varkai" in ids.call(), "an unseen clan is not on the map")
+	check(not "aruun" in ids.call(), "nor are the unseen ruins")
+	var red := Camps.site(Camps.REGIONAL_BASES["varkai"])
+	w.reveal_map(red.x, red.y, MapData.REVEAL_RADIUS)
+	check("varkai" in ids.call(), "a walked one is")
+	var before: int = ids.call().size()
+	var at := s.player.global_position + Vector3(4, 0, 4)
+	w.spawn_structure(&"campfire", Transform3D(Basis(), w.ground_point(at.x, at.z)))
+	eq(ids.call().size(), before + 1, "a fire the player lays appears")
+	w.missions.take("fetch")
+	check("errand_fetch" in ids.call(), "a taken errand is marked")
+	w.missions.offer_side("sq01_lost_child")
+	w.missions.take_side("sq01_lost_child")
+	for m in MapMarkers.collect(s.player):
+		check(m.name != "" and not String(m.name).begins_with("MAP_"), "%s has a name (%s)" % [m.id, m.name])
+		check(Loc.has_key("MAP_LEGEND_" + String(m.kind).to_upper()), "legend word for %s" % m.kind)
+		check(MapIcons.SVG.has(m.icon), "sign for %s" % m.icon)
+		if m.id == "sq01_lost_child":
+			var off: float = w.missions.side_place(m.id).distance_to(m.at)
+			check(m.area > 0.0 and off > 20.0 and off < m.area, "a search shows the stretch of land, not the spot (%.0f m)" % off)
+
+	s.open_map()
+	for i in 600:
+		if map._ground.material != null:
+			break
+		await tree.process_frame
+	check(map._ground.material != null, "the ground is painted from the session's terrain")
+	map.reset_view()
+	var clan := map._find("varkai")
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.position = map._world_to_screen(clan.at.x, clan.at.y)
+	press.pressed = true
+	map._on_input(press)
+	var move := InputEventMouseMotion.new()
+	move.relative = Vector2(30, 0)
+	map._on_input(move)
+	press.pressed = false
+	map._on_input(press)
+	eq(map._selected, "", "a drag that starts on a sign does not pick it")
+	eq(w.waypoint, Vector3.INF, "nor sets a waypoint")
+	press.pressed = true
+	map._on_input(press)
+	press.pressed = false
+	map._on_input(press)
+	eq(map._selected, "varkai", "a click does")
+	check(map._card.visible and map._card_name.text == clan.name and map._card_desc.text != "", "its name and words are shown")
+	eq(w.waypoint, Vector3.INF, "picking leaves the waypoint alone")
+	map._mark_selected()
+	near(w.waypoint.x, red.x, 0.01, "the card's button marks it")
+	map._zoom = 4.0
+	map.centre_on_player()
+	var here := map._world_to_screen(s.player.global_position.x, s.player.global_position.z)
+	check(Rect2(Vector2.ZERO, map._view.size).has_point(here), "the player is in view after centring")
+	map.reset_view()
+	check(map._uv_to_screen(Vector2.ZERO).is_zero_approx(), "reset shows the whole valley")
+	map.close()
+	await _teardown(s)
+
+
+func test_map_atlas_matches_the_ground() -> void:
+	ForestWorld._load_bake()
+	var canopy := Image.create(8, 8, false, Image.FORMAT_L8)
+	var none: Array[PackedVector3Array] = []
+	var images := MapAtlas.build(ForestWorld._bake, none, canopy)
+	for p: Vector2 in [ForestWorld.SPAWN, ForestWorld.REGIONS[&"steppe"], ForestWorld.REGIONS[&"kharum"]]:
+		var uv := ((p / ForestWorld.SIZE + Vector2(0.5, 0.5)) * (ForestWorld.BAKE_N - 1) + Vector2(0.5, 0.5)) / ForestWorld.BAKE_N
+		var h: float = images.height.get_pixelv(Vector2i(uv * MapAtlas.RES)).r
+		near(h, ForestWorld.bake_height(p.x, p.y), 5.0, "map height at %s" % p)
+	var river: Dictionary = ForestWorld.Layout.data.rivers[0]
+	var on := MapData.to_uv(ForestWorld.Layout.river_x(river, 500.0), 500.0) * MapAtlas.RES
+	check(images.water.get_pixelv(Vector2i(on)).r > 0.9, "the river runs where the world has it")
 
 
 func test_dry_twig_bushes_give_sticks_and_stand_out_of_the_grass() -> void:

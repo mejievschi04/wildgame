@@ -202,10 +202,6 @@ func _draw_marks(c: Vector2, rad: float) -> void:
 	var world := player.world
 	if world == null:
 		return
-	var home := ForestWorld.SPAWN
-	var home_at := _to_local(home.x, home.y)
-	if home_at.distance_to(c) <= rad - 10.0:
-		mark(_chrome, home_at, UITheme.OCHRE, "camp", 0.7)
 	for f: Campfire in get_tree().get_nodes_in_group("campfire"):
 		if f.eternal or f.structure_id == "player_camp_fire":
 			continue

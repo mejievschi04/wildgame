@@ -403,15 +403,19 @@ func _ready() -> void:
 	if scenario == "map":  # the world map open, after a bit of exploring, with a fire and a waypoint
 		session.world.wildlife.enabled = false
 		var w := session.world
-		for q: Vector2 in [Vector2(0, 0), Vector2(120, 60), Vector2(250, 150), Vector2(300, 300), Vector2(-150, -120), Vector2(92, 62)]:
-			for k in 6:
-				w.reveal_map(q.x + k * 25.0, q.y + k * 18.0, MapData.REVEAL_RADIUS)
+		if _env("walked") == "all":  # SHOT_WALKED=all: the whole valley explored; otherwise a walk east from the start
+			w.map_fog.fill(255)
+			w.map_fog_rev += 1
+		else:
+			for k in 40:
+				w.reveal_map(ForestWorld.SPAWN.x + k * 70.0, ForestWorld.SPAWN.y + sin(k * 0.25) * 420.0, MapData.REVEAL_RADIUS * 1.5)
+		w.missions.take("scout")
+		w.missions.offer_side("sq01_lost_child")
+		w.missions.take_side("sq01_lost_child")
 		var fp := p.global_position + Vector3(6, 0, 3)
 		var fire: Campfire = w.spawn_structure(&"campfire", Transform3D(Basis(), w.ground_point(fp.x, fp.z)))
 		fire.add_fuel(300)
 		fire.ignite()
-		w.waypoint = w.ground_point(260.0, 170.0)
-		session.open_map.call_deferred()
 	if scenario == "felled":  # a felled alder: cut stump + the butt of the trunk lying beside it
 		session.world.wildlife.enabled = false
 		var ft: TreeNode = null
@@ -1539,6 +1543,24 @@ func _process(delta: float) -> void:
 		# Look at the falling crown.
 		var pl2 := (get_parent() as GameSession).player
 		pl2.head.rotation.x = lerpf(pl2.head.rotation.x, 0.25, 0.4)
+	if scenario == "map" and session and _env("views") != "":  # SHOT_VIEWS=zoom:x:z[:marker id],...: one view per shot frame
+		var views := _env("views").split(",")
+		var v := views[mini(shot_list.filter(func(f: int) -> bool: return f < _n).size(), views.size() - 1)].split(":")
+		var map := session.map_screen
+		map._zoom = float(v[0])
+		map._center = map._clamp_center(MapData.to_uv(float(v[1]), float(v[2])))
+		map._sync_ground()
+		var pick := v[3] if v.size() > 3 else ""
+		if _env("uiscale") != "":
+			get_tree().root.content_scale_factor = float(_env("uiscale"))
+		if map._selected != pick and _n % 10 == 0 and not map._find(pick).is_empty():  # a real click, through the viewport
+			var sign := map._find(pick)
+			for down: bool in [true, false]:
+				var click := InputEventMouseButton.new()
+				click.button_index = MOUSE_BUTTON_LEFT
+				click.pressed = down
+				click.position = map._view.get_global_transform_with_canvas() * map._world_to_screen(sign.at.x, sign.at.y)
+				get_viewport().push_input(click, true)
 	if _env("poses") != "" and session:  # SHOT_POSES=side:windup,side:strike,...: one pose per shot frame
 		var poses := _env("poses").split(",")
 		var k := mini(shot_list.filter(func(f: int) -> bool: return f < _n).size(), poses.size() - 1)

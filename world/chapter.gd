@@ -194,6 +194,28 @@ func hud_line() -> String:
 	return "%s. %s" % [title, step]
 
 
+## Where the open step is, for the map; Vector2.INF when the step has no fixed place (craft, gather, follow tracks).
+func objective_spot() -> Vector2:
+	if dormant or active == "" or _campaign_counts():
+		return Vector2.INF
+	for row: Variant in _quest(active).get("objectives", []):
+		var obj: Dictionary = row
+		if _flag(active, str(obj.get("id", ""))):
+			continue
+		var kind := str(obj.get("kind", ""))
+		var target := kind.get_slice(":", 1) if ":" in kind else ""
+		match kind.get_slice(":", 0):
+			"camp":
+				var site := _camp_site(target)
+				return Vector2.INF if is_nan(site.x) else site
+			"cave":
+				for cave: UndergroundCave in world.cave_system.caves if world.cave_system else []:
+					if String(cave.def.id) == target and not cave.openings.is_empty():
+						return Vector2(cave.openings[0].x, cave.openings[0].z)
+		return Vector2.INF  # only the step he is on
+	return Vector2.INF
+
+
 ## The valley has a step running against the clock: the hud belongs to it until it is settled.
 func _campaign_counts() -> bool:
 	var c: Node = world.get("campaign") if world != null else null

@@ -70,6 +70,7 @@ const SVG := {
 	"tip": '<path d="M4 20L20 4M4 4l16 16"/><path d="M16.4 3.6h4v4M7.6 3.6h-4v4"/>',
 	# Input glyphs
 	"mouse_l": '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v7.5M6 10.5h12"/><path d="M12 3.3a5.7 5.7 0 0 0-5.7 5.7v1.5H12z" fill="C"/>',
+	"mouse_w": '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 6.2v5" stroke-width="3"/><path d="M2.6 9l1.2-2 1.2 2M2.6 15l1.2 2 1.2-2"/>',
 	"mouse_r": '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v7.5M6 10.5h12"/><path d="M12 3.3a5.7 5.7 0 0 1 5.7 5.7v1.5H12z" fill="C"/>',
 	"chev_l": '<path d="M14.5 5.5L8 12l6.5 6.5"/>',
 	"chev_r": '<path d="M9.5 5.5L16 12l-6.5 6.5"/>',

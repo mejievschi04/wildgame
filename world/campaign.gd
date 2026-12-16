@@ -415,6 +415,52 @@ func load_state(d: Dictionary) -> void:
 	_dress()
 
 
+## Where the open beat of the valley story stands, for the map; Vector2.INF when it has no place.
+## Same order as HUD.story_line(), so the place always belongs to the line the player reads.
+func objective_spot() -> Vector2:
+	if stage == 1 or stage == 2:
+		var fire := signal_fire("signal_mid")
+		return Vector2(fire.global_position.x, fire.global_position.z) if fire else Vector2.INF
+	if found == 1:
+		return Vector2.INF  # he follows the cuts himself
+	if found == 2 and heard < 3:
+		var enar := get_node_or_null("enar") as Node3D
+		return Vector2(enar.global_position.x, enar.global_position.z) if enar else Vector2.INF
+	if heard >= 3 and not raised:
+		return Vector2.INF  # the camp goes where he chooses
+	if raised and ford == "" or ford == "held":
+		return _ford_spot(0.0)
+	if flame == "open" or flame == "seen":
+		return _hearth_at()
+	if price == "wait":
+		return _price_spot()
+	if ash == "open" or ash == "held":
+		return _ash_spot()
+	if depot == "open" or depot == "held":
+		return _depot_spot()
+	if fort == "open" or fort == "kavor":
+		return _fort_spot()
+	if channel == "open":
+		return _channel_bank()
+	if isle == "open":
+		return _isle_spot()
+	if dry == "open":
+		return _dry_bank()
+	if mound == "open":
+		return _mound_spot()
+	if deer == "open":
+		return _deer_bank()
+	if oak == "open":
+		return _oak_spot()
+	if gap == "blocked":
+		return _gap_bank()
+	if mouth == "shut":
+		return _mouth_spot()
+	if hall == "held":
+		return _hall_spot()
+	return Vector2.INF
+
+
 func signal_fire(id: String) -> Campfire:
 	if world == null or world.structures_root == null:
 		return null

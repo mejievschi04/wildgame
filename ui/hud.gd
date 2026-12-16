@@ -658,6 +658,24 @@ func _update_days() -> void:
 	var steps: Array = _DAY_STEPS if opening else (_HOLD_STEPS if holding else _WEEK_STEPS)
 	var prefix := "DAY_" if opening else ("HOLD_" if holding else "WEEK_")
 	_day_title.text = Loc.t("DAY_HEADER" if opening else ("HOLD_HEADER" if holding else "WEEK_HEADER")).to_upper()
+	var story := story_line(w)
+	_story_row.visible = story != ""
+	_story_row.text = story
+	var left: PackedStringArray = []
+	for id: String in steps:
+		if not w.days_done.has(id):
+			left.append(id)
+	_days_plate.visible = (not left.is_empty() or story != "") and not suppressed
+	for i in _day_rows.size():
+		if i < left.size():
+			_day_rows[i].text = "›    " + Loc.t("%s%s" % [prefix, left[i].to_upper()])
+			_day_rows[i].visible = true
+		else:
+			_day_rows[i].visible = false
+
+
+## The gold line: the step of the story the player is on. The map shows the same words.
+static func story_line(w: ForestWorld) -> String:
 	var story := ""
 	if w.chapter and w.chapter.hud_line() != "":
 		story = w.chapter.hud_line()
@@ -714,19 +732,7 @@ func _update_days() -> void:
 			story = Loc.t("STORY_MOUTH")
 		elif w.campaign.hall == "held":
 			story = Loc.t("STORY_HALL")
-	_story_row.visible = story != ""
-	_story_row.text = story
-	var left: PackedStringArray = []
-	for id: String in steps:
-		if not w.days_done.has(id):
-			left.append(id)
-	_days_plate.visible = (not left.is_empty() or story != "") and not suppressed
-	for i in _day_rows.size():
-		if i < left.size():
-			_day_rows[i].text = "›    " + Loc.t("%s%s" % [prefix, left[i].to_upper()])
-			_day_rows[i].visible = true
-		else:
-			_day_rows[i].visible = false
+	return story
 
 
 func _process_work(_delta: float) -> void:

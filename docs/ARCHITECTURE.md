@@ -79,6 +79,9 @@ scenes/main_menu.tscn ─(New/Continue)→ Game.start_session(save) → scenes/g
 Generated nodes have deterministic ids (fixed seed), so saves store only *changed* state.
 Runtime-spawned objects (pickups, structures) are serialized as lists and re-spawned.
 
+**Map marker** (group `map_marker`): `get_map_marker() -> Dictionary` — `{id, kind, at: Vector2(x, z), name, desc}`,
+optionally `min_zoom`, `label`, `area`, `color`, `hidden` (see `ui/map_markers.gd`); `{}` = nothing to show now.
+
 **Time simulation** (group `time_sim`): `simulate(seconds)` — used for sleeping/time skips
 so fires, regrowth and needs advance consistently without running physics.
 
@@ -89,6 +92,21 @@ so fires, regrowth and needs advance consistently without running physics.
 `BuildController.evaluate(aim, normal, collider, yaw)` is a pure query returning
 `{valid, reason, xform, supports}`, so snapping is unit-tested headless.
 Support is a graph of structure ids; `ForestWorld.remove_piece()` cascades collapse.
+
+## 3c. World map
+
+| File | Job |
+|---|---|
+| `world/map_data.gd` | world (x, z) ↔ map uv, exploration grid (fog) |
+| `world/map_atlas.gd` | textures of this session's ground: height grid, distance to rivers/creeks, canopy (worker thread) |
+| `ui/map_relief.gdshader` | paints them as an illustrated hide; unwalked land stays dark |
+| `ui/map_markers.gd` | reads the signs from Camps, CaveSystem, Landmarks, Wildlife, Missions, Chapter, Campaign… |
+| `ui/map_icons.gd` | the signs themselves (SVG) |
+| `ui/map_screen.gd` | view, mouse, selection card, legend |
+
+The 3D world is never rendered for the map. `Chapter.objective_spot()` / `Campaign.objective_spot()` give the open
+step's place (`Vector2.INF` = it has none); `HUD.story_line()` gives its words. The valley is square and the map is
+drawn `MapScreen.ASPECT` times wider than deep; the scale bar therefore shows both axes.
 
 ## 4. Data tables
 
