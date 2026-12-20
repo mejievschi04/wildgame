@@ -37,6 +37,7 @@ var camera: Camera3D
 var ray: RayCast3D
 var hand_root: Node3D
 const _ViewMotion := preload("res://player/viewmodel_motion.gd")
+const _LogCarry := preload("res://player/log_carry.gd")
 ## Between the camera and hand_root: the held item's sway, bob and sprint pose (hand_root keeps its own tweens).
 var view_root: Node3D
 var _view = _ViewMotion.new()
@@ -223,14 +224,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				equip_id(ids[i])
 			get_viewport().set_input_as_handled()
 			return
-	if not drawing and not aiming and not _charging:
+	if not drawing and not aiming and not _charging and not is_carrying_logs():
 		if event.is_action_pressed("hotbar_next"):
 			cycle_weapon(1)
 		elif event.is_action_pressed("hotbar_prev"):
 			cycle_weapon(-1)
-	if event.is_action_pressed("gesture"):
+	if event.is_action_pressed("gesture") and not is_carrying_logs():
 		gesture()
-	if event.is_action_pressed("cycle_arrow") and _hand_is(&"bow") and not drawing and not build.active and not placement.active:
+	if event.is_action_pressed("cycle_arrow") and _hand_is(&"bow") and not drawing and not build.active and not placement.active \
+			and not is_carrying_logs():
 		cycle_arrow()
 		get_viewport().set_input_as_handled()
 		return
@@ -241,6 +243,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_crouching = not _crouching
 	if is_carrying_body() and (event.is_action_pressed("primary_action") or event.is_action_pressed("secondary_action")):
 		return  # both hands are on the body
+	if is_carrying_logs():
+		_log_input(event)
+		return
 	if event.is_action_pressed("primary_action"):
 		if build.active:
 			build.confirm()
@@ -314,7 +319,7 @@ func _physics_work(delta: float) -> void:
 		if not bool(Settings.get_value("gameplay", "toggle_crouch")):
 			_crouching = Input.is_action_pressed("crouch")
 	var sprint_held := _sprint_toggled if bool(Settings.get_value("gameplay", "toggle_sprint")) else Input.is_action_pressed("sprint")
-	var sprinting := active and sprint_held and move.y < -0.1 and not _crouching and stats.can_sprint() and is_on_floor() 		and not is_carrying_body()
+	var sprinting := active and sprint_held and move.y < -0.1 and not _crouching and stats.can_sprint() and is_on_floor() 		and not is_carrying_body() and carried_logs < MAX_LOGS
 	if _sprint_toggled and (move.length() < 0.1 or not stats.can_sprint()):
 		_sprint_toggled = false
 
@@ -325,12 +330,15 @@ func _physics_work(delta: float) -> void:
 	var wading := water_depth > 0.22 and not swimming
 	if swimming or wading:
 		sprinting = false
+	if swimming and is_carrying_logs():
+		_drop_all_logs()  # the water takes them off the shoulder
 	var speed := SPRINT_SPEED if sprinting else (CROUCH_SPEED if _crouching else WALK_SPEED)
 	speed *= inventory.weight_factor()
 	if stats.has_condition(&"fracture"):
 		speed *= 0.6
 	if is_carrying_body():
 		speed *= CARRY_SPEED
+	speed *= LOG_SPEED[carried_logs]
 	if swimming:
 		speed = minf(speed, 2.2)
 		if stats.stamina < 8.0 or stats.has_condition(&"hypothermia"):
@@ -452,6 +460,8 @@ func _physics_work(delta: float) -> void:
 			_env = survival_env()
 		_env.sleeping = is_sleeping
 		_env.sprinting = (sprinting or swimming) and move.length() > 0.1
+		if sprinting and is_carrying_logs() and move.length() > 0.1:
+			stats.use_stamina(minf(LOG_SPRINT_DRAIN * delta, stats.stamina))
 		_env["soaked"] = 1.0 if water_depth > 0.3 else 0.0
 		stats.tick(delta, _env)
 		_spoil_t += delta
@@ -470,7 +480,7 @@ func _tick_ladder(delta: float, move: Vector2, active: bool) -> void:
 	if not ladder_path.is_empty() or dead or is_sleeping or not active or _ladder_cool > 0.0:
 		_clear_ladder_exempt()
 		return
-	var ladder := _ladder_at(global_position)
+	var ladder := _ladder_at(global_position) if not is_carrying_logs() else null
 	if ladder == null:
 		_clear_ladder_exempt()
 		return
@@ -534,7 +544,8 @@ var _mantle_cool := 0.0
 
 func _try_mantle(move: Vector2) -> void:
 	_mantle_cool = maxf(_mantle_cool - get_physics_process_delta_time(), 0.0)
-	if _mantle_cool > 0.0 or move.y > -0.3 or not Input.is_action_pressed("jump") or is_carrying_body():
+	if _mantle_cool > 0.0 or move.y > -0.3 or not Input.is_action_pressed("jump") or is_carrying_body() \
+			or carried_logs >= MAX_LOGS:
 		return
 	if is_on_floor() and not Input.is_action_just_pressed("jump") and not is_on_wall():
 		return
@@ -1119,6 +1130,8 @@ func _process(delta: float) -> void:
 		water_depth > 0.22, not is_on_floor(), velocity.y, _bob_t, hit_ratio)
 	view_root.position = _view.pos
 	view_root.rotation_degrees = _view.rot
+	if _log_carry:
+		_log_carry.step(_planar_speed, _bob_t, _view.lag, calm, not is_on_floor(), _sprinting)
 	# the body turning with a blow, and the jolt of a blade stopping in something (decays; frozen by a hit stop)
 	_cam_kick = _cam_kick.lerp(Vector3.ZERO, 1.0 - exp(-11.0 * delta))
 	camera.rotation_degrees = (swing_cam + _cam_kick) * calm
@@ -1258,6 +1271,9 @@ func _update_interaction(delta: float) -> void:
 				{"action": &"interact", "text": Loc.t("ACT_RAISE_EFFIGY", {"n": sticks, "need": EFFIGY_STICKS}),
 					"hold": 2.0, "enabled": sticks >= EFFIGY_STICKS, "op": &"raise_effigy"},
 				{"action": &"alt_interact", "text": Loc.t("ACT_DROP_BODY"), "hold": 0.0, "enabled": true, "op": &"drop_body"}]
+	elif is_carrying_logs() and ladder_path.is_empty() and not placement.active and not build.active \
+			and not look_options.any(func(o: Dictionary) -> bool: return o.get("action") == &"alt_interact"):
+		look_options = look_options + [{"action": &"alt_interact", "text": Loc.t("ACT_DROP_LOG"), "hold": 0.0, "enabled": true, "op": &"drop_log"}]
 	look_track = {}
 	var ground := ray.get_collider() as Node if ray.is_colliding() else null
 	if target == null and input_enabled and ground and world and world.tracks \
@@ -1283,6 +1299,8 @@ func _update_interaction(delta: float) -> void:
 					sleep_at(self)
 				elif pressed_opt.get("op", &"") == &"drop_body":
 					drop_body()
+				elif pressed_opt.get("op", &"") == &"drop_log":
+					drop_log()
 				elif target:
 					target.perform_interaction(self, pressed_opt.action)
 			return
@@ -1887,6 +1905,9 @@ func equippable_choices() -> Array[StringName]:
 
 ## Takes an item of this kind in hand (the least worn one); &"" puts the hand item away.
 func equip_id(id: StringName) -> void:
+	if is_carrying_logs():
+		Events.toast(Loc.t("ACT_HANDS_FULL"), &"info")
+		return
 	if id == &"":
 		inventory.unequip()
 		return
@@ -1927,7 +1948,10 @@ func use_slot(i: int) -> void:
 			Sfx.play(&"rustle", null, -6.0)
 			Events.toast(Loc.t("MSG_WORN", {"item": data.display_name()}), &"good")
 	elif data.is_equippable():
-		inventory.equip_slot(i)
+		if is_carrying_logs():
+			Events.toast(Loc.t("ACT_HANDS_FULL"), &"info")
+		else:
+			inventory.equip_slot(i)
 	elif data.category == &"placeable":
 		placement.begin(i, data)
 	else:
@@ -2104,8 +2128,7 @@ func _refresh_hand() -> void:
 	_torch_light.visible = id == &"torch"
 	# the held item draws its own hand: the body's arm makes way (the bow is held in the left hand)
 	# (empty hands draw both forearms)
-	if body:
-		body.set_hidden_arms(HandModels.shows_hand(id) or id == &"bow", HandModels.shows_left_hand(id))
+	_sync_arms()
 	_hand_visual = _hand_models.get(id)
 	if _hand_visual == null:
 		_hand_visual = _prepare_hand_model(id)
@@ -2271,6 +2294,7 @@ func is_carrying_body() -> bool:
 func pick_up_body(info: Dictionary) -> void:
 	if is_carrying_body():
 		return
+	_drop_all_logs()  # the body needs both hands and the shoulder: the logs go down first
 	carried_body = info.duplicate()
 	carried_body["rot"] = float(info.get("rot", 0.0))
 	aiming = false
@@ -2345,7 +2369,144 @@ func _show_carry(on: bool) -> void:
 	if _carry_visual:
 		_carry_visual.visible = on
 	if hand_root:
-		hand_root.visible = not on
+		hand_root.visible = not on and not is_carrying_logs()
+
+
+# ---------------------------------------------------------------- carrying logs
+
+## Logs go on the right shoulder, not into the pack (as in Sons of the Forest): one or two at a time, carried to a
+## blueprint and laid in it (E), or dropped (LMB, or R when the target offers nothing on R). The hands are on the
+## load: no blows, guard, aim or weapon change while it is up. Two are heavy: no running and no pulling up a ledge.
+const MAX_LOGS := 2
+const LOG_SPEED := [1.0, 0.82, 0.66]
+const LOG_SPRINT_DRAIN := 4.0  # stamina/s on top of the sprint's own cost, with one log up
+var carried_logs := 0
+var _log_species: Array[StringName] = []  # the tree each carried log was cut from (its bark), bottom one first
+var _log_carry: _LogCarry
+var _log_hint_shown := false
+
+
+func is_carrying_logs() -> bool:
+	return carried_logs > 0
+
+
+func can_carry_log() -> bool:
+	return not dead and not swimming and not is_carrying_body() and carried_logs < MAX_LOGS
+
+
+## Takes a log lying in the world onto the shoulder. False (and the log stays) when it cannot be carried now.
+func pick_up_log(piece: LogPiece) -> bool:
+	if piece == null or not can_carry_log():
+		return false
+	_drop_hands()
+	carried_logs += 1
+	_log_species.append(piece.species)
+	piece.queue_free()
+	_show_logs(true)
+	_noise_burst = maxf(_noise_burst, 0.4)
+	Sfx.play(&"step_wood", null, -3.0, 0.1, 0.8)
+	Sfx.play(&"rustle", null, -10.0)
+	if not _log_hint_shown:
+		_log_hint_shown = true
+		Events.toast(Loc.t("MSG_CARRY_LOG", {"key": InputSetup.label(&"primary_action")}), &"info")
+	return true
+
+
+## Takes up to `n` logs off the shoulder (laid into a blueprint). Returns how many were taken.
+func take_carried_logs(n: int) -> int:
+	var taken := clampi(n, 0, carried_logs)
+	if taken > 0:
+		carried_logs -= taken
+		_log_species.resize(carried_logs)
+		_show_logs(true)
+	return taken
+
+
+## Lets one log go: tossed down about a metre in front at chest height, lying across the view.
+func drop_log() -> LogPiece:
+	if carried_logs <= 0 or world == null:
+		return null
+	var fwd := -global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
+	var chest := global_position + Vector3.UP * (0.85 if _crouching else 1.25)
+	var reach := 1.0
+	var q := PhysicsRayQueryParameters3D.create(chest, chest + fwd * (reach + 0.3), 1, [get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		reach = clampf(chest.distance_to(hit.position) - 0.3, 0.35, reach)
+	var across := Vector3.UP.cross(fwd).normalized()
+	var xf := Transform3D(Basis(across.cross(fwd), across, fwd), chest + fwd * reach)
+	var piece := world.spawn_log(xf, _log_species.pop_back() if not _log_species.is_empty() else &"")
+	carried_logs -= 1
+	_show_logs(true)
+	if piece:
+		piece.linear_velocity = Vector3(velocity.x, 0.0, velocity.z) + fwd * 2.0 + Vector3.DOWN * 0.3
+		piece.angular_velocity = across.cross(Vector3.UP) * randf_range(-0.6, 0.6)
+	_noise_burst = maxf(_noise_burst, 0.5)
+	Sfx.play(&"whoosh", null, -16.0, 0.1, 0.7)
+	return piece
+
+
+## Everything on the shoulder put down (death, the water, a body taken up).
+func _drop_all_logs() -> void:
+	while carried_logs > 0:
+		var before := carried_logs
+		drop_log()
+		if carried_logs == before:
+			carried_logs = 0
+			_show_logs(false)
+
+
+## Whatever the hands were doing stops: the load takes them.
+func _drop_hands() -> void:
+	aiming = false
+	_charging = false
+	_set_blocking(false)
+	if drawing:
+		_cancel_draw()
+
+
+## With logs up, LMB lets one go (in build or placement mode it still confirms the ghost, RMB cancels it).
+func _log_input(event: InputEvent) -> void:
+	if event.is_action_pressed("primary_action"):
+		if build.active:
+			build.confirm()
+		elif placement.active:
+			placement.confirm()
+		else:
+			drop_log()
+	elif event.is_action_pressed("secondary_action"):
+		if build.active:
+			build.cancel()
+		elif placement.active:
+			placement.cancel()
+
+
+## The logs on the shoulder in view; the held item is put out of sight while they are up.
+func _show_logs(animate: bool) -> void:
+	if _log_carry == null and is_carrying_logs() and camera:
+		_log_carry = _LogCarry.new()
+		camera.add_child(_log_carry)
+	if _log_carry:
+		_log_species.resize(carried_logs)
+		_log_carry.set_count(carried_logs, _log_species, animate)
+	if hand_root:
+		hand_root.visible = not is_carrying_logs() and not is_carrying_body()
+	_sync_arms()
+
+
+## The body's own arms make way for the hands drawn in the view (the held item's, or the right one on the logs).
+func _sync_arms() -> void:
+	if body == null:
+		return
+	var id := _hand_item_id
+	if id == &"-":
+		return
+	if is_carrying_logs():
+		body.set_hidden_arms(true, false)
+	else:
+		body.set_hidden_arms(HandModels.shows_hand(id) or id == &"bow", HandModels.shows_left_hand(id))
 
 
 # ---------------------------------------------------------------- sleep
@@ -2410,6 +2571,7 @@ func sleep_at(bed: Node3D) -> void:
 
 func _on_died(cause: StringName) -> void:
 	drop_body()
+	_drop_all_logs()
 	dead = true
 	placement.cancel()
 	build.cancel()
@@ -2455,7 +2617,7 @@ func to_dict() -> Dictionary:
 		"pos": [p.x, p.y, p.z], "yaw": rotation.y, "pitch": head.rotation.x,
 		"respawn": [respawn_point.x, respawn_point.y, respawn_point.z],
 		"crouch": _crouching, "stats": stats.to_dict(), "inventory": inventory.to_dict(),
-		"skills": skills.to_dict(), "carry": carried_body.duplicate(),
+		"skills": skills.to_dict(), "carry": carried_body.duplicate(), "logs": carried_logs, "log_species": _log_species.map(func(sp: StringName) -> String: return String(sp)),
 		"ground": GroundDig.save_of(world),
 	}
 
@@ -2474,6 +2636,11 @@ func from_dict(d: Dictionary) -> void:
 	apply_skill_body()
 	carried_body = (d.get("carry", {}) as Dictionary).duplicate()
 	_show_carry(is_carrying_body())
+	carried_logs = 0 if is_carrying_body() else clampi(int(d.get("logs", 0)), 0, MAX_LOGS)
+	_log_species.clear()
+	for sp: Variant in d.get("log_species", []):
+		_log_species.append(StringName(str(sp)))
+	_show_logs(false)
 	stats.health = minf(stats.health, stats.max_health())
 	stats.stamina = minf(stats.stamina, stats.max_stamina())
 	dead = stats.dead

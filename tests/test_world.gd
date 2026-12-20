@@ -239,10 +239,15 @@ func test_core_loop_gather_craft_fire_cook() -> void:
 	for i in TreeNode.LIMB_HITS:
 		check(tree_node.on_hit(p, axe), "lop off the crown")
 	check(tree_node.on_hit(p, axe), "buck the fallen trunk")
-	for l: Node in tree.get_nodes_in_group("pickup"):
+	var before := tree.get_nodes_in_group("pickup")
+	for l: Node in before:
 		if l is LogPiece:
-			l.perform_interaction(p, &"interact")  # the log rolls off the trunk; pick it up
-	eq(p.inventory.count_of(&"wood"), 1, "got wood")
+			for i in LogPiece.SPLIT_HITS:
+				l.on_hit(p, axe)  # the log rolls off the trunk; split it into billets
+	for w2: Node in tree.get_nodes_in_group("pickup"):
+		if not w2 in before and not w2 is LogPiece and (w2 as WorldPickup).stack.id == &"wood":
+			w2.perform_interaction(p, &"interact")
+	eq(p.inventory.count_of(&"wood"), LogPiece.SPLIT_BILLETS, "split log gives wood")
 	# Campfire: place, fuel, ignite, warmth, cook.
 	var fire: Campfire = w.spawn_structure(&"campfire", Transform3D(Basis(), p.global_position + Vector3(1.5, 0, 0)))
 	fire.perform_interaction(p, &"interact")  # add fuel (stick)

@@ -316,6 +316,32 @@ func test_bodies_are_carried_and_burned_or_they_rot_and_sicken() -> void:
 	await _teardown(s)
 
 
+func test_a_body_cannot_be_taken_up_with_logs_on_the_shoulder() -> void:
+	var s: GameSession = await _boot()
+	var w := s.world
+	var p := s.player
+	var party := w.raids.start(&"varkai", 1)
+	var n: HumanNPC = party[0]
+	n.global_position = p.global_position + Vector3(2, 0, 0)
+	n.die(true, false)
+	p.carried_logs = 1
+	var carry := n.get_interactions(p).filter(func(o: Dictionary) -> bool: return o.action == &"alt_interact")
+	check(not carry.is_empty() and not carry[0].enabled and carry[0].text == Loc.t("ACT_HANDS_FULL"), "hands full with a log")
+	n.perform_interaction(p, &"alt_interact")
+	check(not p.is_carrying_body() and not n.is_queued_for_deletion(), "the body stays where it lies")
+	p.carried_logs = 0
+	n.perform_interaction(p, &"alt_interact")
+	var body := p.drop_body()
+	p.carried_logs = 1
+	var opt: Dictionary = body.get_interactions(p)[0]
+	check(not opt.enabled and opt.text == Loc.t("ACT_HANDS_FULL"), "a laid-down body is refused too")
+	body.perform_interaction(p, &"alt_interact")
+	check(not p.is_carrying_body() and not body.is_queued_for_deletion(), "and stays")
+	p.carried_logs = 0
+	w.raids.call_off()
+	await _teardown(s)
+
+
 func test_an_effigy_turns_the_raiders_back() -> void:
 	var s: GameSession = await _boot()
 	var w := s.world

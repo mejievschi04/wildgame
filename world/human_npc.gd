@@ -841,7 +841,9 @@ func get_interactions(player: Node) -> Array:
 		if not looted:
 			opts.append({"action": &"interact", "text": Loc.t("ACT_SEARCH_BODY"), "hold": 1.4, "enabled": true})
 		if player.get("carried_body") is Dictionary and (player.carried_body as Dictionary).is_empty():
-			opts.append({"action": &"alt_interact", "text": Loc.t("ACT_CARRY_BODY"), "hold": 0.8, "enabled": true})
+			var logs: bool = player.has_method("is_carrying_logs") and player.is_carrying_logs()
+			opts.append({"action": &"alt_interact", "text": Loc.t("ACT_HANDS_FULL") if logs else Loc.t("ACT_CARRY_BODY"),
+				"hold": 0.8, "enabled": not logs})
 		return opts
 	if state in [State.COMBAT, State.FLEE, State.SLEEP, State.HUNT] or factions.stance(faction) == &"hostile":
 		return []
@@ -861,11 +863,13 @@ func get_interactions(player: Node) -> Array:
 func perform_interaction(player: Node, action: StringName) -> void:
 	if is_dead():
 		if action == &"alt_interact":
-			if player.has_method("pick_up_body") and not is_queued_for_deletion():
+			if player.has_method("pick_up_body") and not is_queued_for_deletion() \
+					and not (player.has_method("is_carrying_logs") and player.is_carrying_logs()):
 				player.pick_up_body({"rot": rot, "faction": String(faction)})
-				if not looted:
-					_search_body(player)  # what he carried comes along with him
-				queue_free()
+				if player.get("carried_body") is Dictionary and not (player.carried_body as Dictionary).is_empty():
+					if not looted:
+						_search_body(player)  # what he carried comes along with him
+					queue_free()
 		else:
 			_search_body(player)
 		return

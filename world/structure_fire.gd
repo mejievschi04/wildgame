@@ -22,7 +22,7 @@ static func ignite(target: Node, saved_seconds := -1.0, saved_duration := LEGACY
 	if target is BuildingPiece:
 		# Full material cost includes delivered upgrades. Thick timbers outlast brush and thatch.
 		var materials: Dictionary = target.refund(1.0)
-		fire.duration = 60.0 + 60.0 * int(materials.get(&"wood", 0)) \
+		fire.duration = 60.0 + 60.0 * (int(materials.get(&"wood", 0)) + int(materials.get(&"log", 0))) \
 			+ 10.0 * int(materials.get(&"stick", 0)) + 4.0 * int(materials.get(&"fiber", 0))
 		fire.size = clampf(sqrt(fire.duration / 240.0), 0.7, 3.0)
 	fire.seconds_left = fire.duration

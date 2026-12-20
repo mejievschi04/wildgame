@@ -148,8 +148,11 @@ func test_buck_clear_regrow_and_save() -> void:
 		check(l.global_position.y - g < 1.2, "the log rests on the ground, not thrown up (%.1f m)" % (l.global_position.y - g))
 		check(l.global_position.distance_to(t.global_position) < t.height + 4.0, "and stays by the trunk")
 	for l: LogPiece in logs:
+		eq(l.stack.id, &"log", "a bucked log is a whole log, not pack wood")
+	for l: LogPiece in logs:
 		l.perform_interaction(p, &"interact")
-	eq(p.inventory.count_of(&"wood"), t.capacity, "picking the logs up gives the wood")
+	eq(int(p.get("carried_logs")), mini(t.capacity, 2), "logs go on the shoulder, two at most")
+	eq(p.inventory.count_of(&"wood") + p.inventory.count_of(&"log"), 0, "and never into the pack")
 	t.simulate(t.regrow_seconds + 1.0)
 	eq(t.stage, TreeNode.Stage.STANDING, "tree regrows")
 	await _teardown(s)

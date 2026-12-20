@@ -11,6 +11,35 @@ func _boot() -> GameSession:
 	return s
 
 
+## Stands in for the player's shoulder (Player: carried_logs, can_carry_log, pick_up_log, take_carried_logs).
+class LogCarrier extends Node3D:
+	var inventory := Inventory.new(24, 999.0)
+	var carried_logs := 0
+
+	func can_carry_log() -> bool:
+		return carried_logs < 2
+
+	func pick_up_log(l: LogPiece) -> bool:
+		if not can_carry_log():
+			return false
+		carried_logs += 1
+		l.queue_free()
+		return true
+
+	func take_carried_logs(n: int) -> int:
+		var k := mini(n, carried_logs)
+		carried_logs -= k
+		return k
+
+	func give_item(id: StringName, count: int, _durability: int = -1) -> void:
+		inventory.add_item(id, count)
+
+
+func _logs_near(at: Vector3, radius: float) -> Array:
+	return tree.get_nodes_in_group("pickup").filter(func(n: Node) -> bool:
+		return n is LogPiece and not n.is_queued_for_deletion() and (n as Node3D).global_position.distance_to(at) < radius)
+
+
 func _teardown(s: GameSession) -> void:
 	s.queue_free()
 	await tree.process_frame
@@ -57,23 +86,44 @@ func test_piece_data_and_translations() -> void:
 
 func test_staged_delivery() -> void:
 	var s: GameSession = await _boot()
-	var p := s.player
+	var p := LogCarrier.new()
 	var f := _foundation(s, Vector3(4, 0, 4), false)
 	check(not f.built and f.collision_layer == 4, "blueprint is soft (walk-through)")
 	var opts := f.get_interactions(p)
 	check(not opts[0].enabled, "needs a hammer tool to build")
 	p.inventory.add_item(&"stone", 1)
-	p.inventory.add_item(&"wood", 2)
-	check(f.get_interactions(p)[0].enabled, "can deliver with tool + some material")
+	p.inventory.add_item(&"stick", 2)
+	check(f.get_interactions(p)[0].enabled and f.get_interactions(p)[0].op == &"deliver", "can deliver with tool + some material")
 	f.perform_interaction(p, &"interact")
 	check(not f.built, "partial delivery keeps blueprint")
-	eq(int(f.delivered.get(&"wood", 0)), 2, "wood delivered")
-	eq(p.inventory.count_of(&"wood"), 0, "wood taken from inventory")
-	p.inventory.add_item(&"wood", 5)
-	p.inventory.add_item(&"stick", 10)
+	eq(int(f.delivered.get(&"stick", 0)), 2, "sticks delivered")
+	eq(p.inventory.count_of(&"stick"), 0, "sticks taken from inventory")
+	p.inventory.add_item(&"stick", 5)
+	p.inventory.add_item(&"log", 3)
+	f.perform_interaction(p, &"interact")
+	eq(p.inventory.count_of(&"stick"), 3, "only the missing sticks consumed")
+	eq(p.inventory.count_of(&"log"), 3, "a log in the pack is never taken by a blueprint")
+	eq(int(f.delivered.get(&"log", 0)), 0, "no log delivered from the pack")
+	var need: Dictionary = f.get_interactions(p)[0]
+	check(not f.built and not need.enabled and need.text == Loc.t("ACT_NEED_LOGS", {"n": 3}), "asks for carried logs: %s" % need.text)
+	p.carried_logs = 2
+	var lay: Dictionary = f.get_interactions(p)[0]
+	check(lay.enabled and lay.op == &"place_log" and lay.text == Loc.t("ACT_PLACE_LOG", {"n": 0, "m": 3}), "lays a carried log in")
+	f.perform_interaction(p, &"interact")
+	f.perform_interaction(p, &"interact")
+	eq(int(f.delivered.get(&"log", 0)), 2, "two logs laid in")
+	eq(p.carried_logs, 0, "off the shoulder")
+	check(not f.built, "one log still missing")
+	p.carried_logs = 1
 	f.perform_interaction(p, &"interact")
 	check(f.built and f.collision_layer == 1, "completed foundation is solid")
-	eq(p.inventory.count_of(&"wood"), 4, "only the missing wood consumed")
+	eq(p.inventory.count_of(&"log"), 3, "the pack logs are still there")
+	var bare := LogCarrier.new()
+	var f2 := _foundation(s, Vector3(-4, 0, 4), false)
+	bare.carried_logs = 1
+	check(f2.get_interactions(bare)[0].enabled, "a log needs no tool to be laid in")
+	p.free()
+	bare.free()
 	await _teardown(s)
 
 
@@ -84,7 +134,10 @@ func test_camp_blueprints_become_structures() -> void:
 		var id := p.structure_id
 		var inv := Inventory.new(12)
 		for item: StringName in p.cost().keys():
-			inv.add_item(item, int(p.cost()[item]))
+			if item == BuildingPiece.LOG:
+				p.delivered[item] = int(p.cost()[item])  # logs come on the shoulder, not from the pack
+			else:
+				inv.add_item(item, int(p.cost()[item]))
 		check(p.deliver_from(inv), "camp blueprint accepts its materials")
 		await tree.process_frame
 		var finished := s.world.structures_root.get_node_or_null(id)
@@ -321,50 +374,73 @@ func test_new_pieces_tiers_translated() -> void:
 
 func test_construction_stages_follow_delivery() -> void:
 	var s: GameSession = await _boot()
-	var p := s.player
+	var p := LogCarrier.new()
 	var f := _foundation(s, Vector3(4, 0, 4), false)
-	eq(f.stage_count(), 3, "foundation goes up in 3 stages")
+	eq(f.stage_count(), 7, "foundation goes up in 7 stages, one per load")
 	eq(f.stages_done(), 0, "fresh blueprint: nothing built yet")
 	p.inventory.add_item(&"stone", 1)
-	p.inventory.add_item(&"wood", 3)
-	f.perform_interaction(p, &"interact")
-	check(f.stages_done() >= 1 and not f.built, "delivered wood raises the first stages (%d)" % f.stages_done())
-	var looks := BuildingVisuals.stage_nodes(f._visual)
-	var first: MeshInstance3D = (looks[0][0] as Node).find_children("*", "MeshInstance3D", true, false)[0]
-	var last: MeshInstance3D = (looks[2][0] as Node).find_children("*", "MeshInstance3D", true, false)[0]
-	check(first.material_override == null, "built stage shows real materials")
-	check(last.material_override == BuildingPiece._blueprint_mat(), "unbuilt stage is still a plan")
 	p.inventory.add_item(&"stick", 4)
 	f.perform_interaction(p, &"interact")
-	check(f.built and f.stages_done() == 3, "completed: all stages")
+	eq(f.stages_done(), 4, "delivered sticks raise the first stages")
+	var looks := BuildingVisuals.stage_nodes(f._visual)
+	var first: MeshInstance3D = (looks[0][0] as Node).find_children("*", "MeshInstance3D", true, false)[0]
+	var last: MeshInstance3D = (looks[6][0] as Node).find_children("*", "MeshInstance3D", true, false)[0]
+	check(first.material_override == null, "built stage shows real materials")
+	check(last.material_override == BuildingPiece._blueprint_mat(), "unbuilt stage is still a plan")
+	p.carried_logs = 2
+	f.perform_interaction(p, &"interact")
+	eq(f.stages_done(), 5, "every log laid in raises one more stage")
+	f.perform_interaction(p, &"interact")
+	eq(f.stages_done(), 6, "and the next")
+	p.carried_logs = 1
+	f.perform_interaction(p, &"interact")
+	check(f.built and f.stages_done() == 7, "completed: all stages")
+	for id: StringName in [&"log_wall", &"log_roof", &"palisade", &"platform"]:
+		var logs := int(ItemDB.piece_cost(id).get(&"log", 0))
+		var v := BuildingPiece.build_visual(id, 0, 1)
+		check(int(v.get_meta("stages", 1)) > logs, "%s shows each delivered log (%d stages for %d logs)" % [id, int(v.get_meta("stages", 1)), logs])
+		v.free()
+	p.free()
 	await _teardown(s)
 
 
 func test_upgrade_wall_through_tiers() -> void:
 	var s: GameSession = await _boot()
-	var p := s.player
+	var p := LogCarrier.new()
 	var f := _foundation(s)
 	var wall := _place(s, &"wall", "edge", f.global_position, 0)
 	near(wall.max_health, 150.0, 0.01, "wattle wall health")
 	var opts := wall.get_interactions(p)
 	check(not opts[0].enabled and opts[0].op == &"upgrade", "upgrade needs hammer + materials")
 	p.inventory.add_item(&"stone", 1)
-	p.inventory.add_item(&"wood", 4)
-	check(wall.get_interactions(p)[0].enabled, "upgrade offered with the materials")
+	p.inventory.add_item(&"log", 4)
+	check(not wall.get_interactions(p)[0].enabled, "logs in the pack do not count toward an upgrade")
+	p.carried_logs = 2
+	check(wall.get_interactions(p)[0].op == &"place_log_upgrade", "carried logs are laid in toward the upgrade")
 	wall.perform_interaction(p, &"interact")
-	eq(wall.tier, 1, "now a log wall")
+	wall.perform_interaction(p, &"interact")
+	eq(int(wall.upgrade_delivered.get(&"log", 0)), 2, "two logs laid in")
+	eq(wall.tier, 0, "still wattle until every log is in")
+	p.carried_logs = 2
+	wall.perform_interaction(p, &"interact")
+	wall.perform_interaction(p, &"interact")
+	eq(wall.tier, 1, "the last log rebuilds it as a log wall")
+	check(wall.upgrade_delivered.is_empty(), "laid logs used up")
 	near(wall.max_health, 300.0, 0.01, "log wall is twice as strong")
-	eq(p.inventory.count_of(&"wood"), 0, "logs used")
+	eq(p.inventory.count_of(&"log"), 4, "pack logs untouched")
 	eq(wall.display_name(), Loc.t("BUILD_WALL_T1"), "named as a log wall")
 	var shape := wall.get_children().filter(func(n: Node) -> bool: return n is CollisionShape3D)[0] as CollisionShape3D
 	near((shape.shape as BoxShape3D).size.z, BuildingPiece.WALL_THICK, 0.001, "wall collision stays thick enough to stop a body")
 	p.inventory.add_item(&"stone", 10)
-	p.inventory.add_item(&"wood", 1)
+	p.carried_logs = 1
 	wall.perform_interaction(p, &"interact")
+	eq(int(wall.upgrade_delivered.get(&"log", 0)), 0, "log laid in and used")
 	eq(wall.tier, 2, "now a stone wall")
+	eq(p.inventory.count_of(&"stone"), 1, "the stone came from the pack")
 	check(wall.get_interactions(p)[0].op != &"upgrade", "no tier above stone")
 	var refund := wall.refund(0.5)
-	check(int(refund.get(&"stone", 0)) == 5 and int(refund.get(&"wood", 0)) == 2, "dismantling returns part of every tier (%s)" % refund)
+	check(int(refund.get(&"stone", 0)) == 5 and int(refund.get(&"log", 0)) == 2, "dismantling returns part of every tier (%s)" % refund)
+	p.free()
 	var data: Dictionary = JSON.parse_string(JSON.stringify(s.build_save()))
 	await _teardown(s)
 	Game.pending_save = data
@@ -522,4 +598,88 @@ func test_storey_stairs_and_ladder() -> void:
 		await tree.physics_frame
 	Input.action_release(&"move_forward")
 	check(p.global_position.y > y0 + 0.45, "holding forward climbs the ladder (%.2f)" % (p.global_position.y - y0))
+	await _teardown(s)
+
+
+func test_log_is_shouldered_not_packed() -> void:
+	var s: GameSession = await _boot()
+	var p := LogCarrier.new()
+	var at := s.player.global_position + Vector3(3, 0, 3)
+	var l := s.world.spawn_log(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), at))
+	check(l is LogPiece and l.stack.id == &"log", "a world log is a log")
+	check(l.global_position.y >= s.world.ground_y(at) + TreeNode.LOG_R, "it lies on the ground, not in it")
+	var opt: Dictionary = l.get_interactions(p)[0]
+	check(opt.enabled and opt.text == Loc.t("ACT_TAKE_LOG"), "offered to shoulder")
+	l.perform_interaction(p, &"interact")
+	eq(p.carried_logs, 1, "on the shoulder")
+	check(l.is_queued_for_deletion(), "gone from the ground")
+	eq(p.inventory.count_of(&"log") + p.inventory.count_of(&"wood"), 0, "nothing went into the pack")
+	p.carried_logs = 2
+	var full := s.world.spawn_log(Transform3D(Basis(), at + Vector3(1, 0, 0)))
+	opt = full.get_interactions(p)[0]
+	check(not opt.enabled and opt.text == Loc.t("ACT_HANDS_FULL"), "hands full at two logs")
+	full.perform_interaction(p, &"interact")
+	check(not full.is_queued_for_deletion() and p.carried_logs == 2, "a third log stays where it lies")
+	check(s.world.spawn_pickup(ItemStack.new(&"log", 1), at + Vector3(0, 0, 2)) is LogPiece, "a log dropped as a pickup lies as a real log")
+	check(LogPiece.generic_mesh() != null and LogPiece.generic_mesh() == LogPiece.generic_mesh(), "generic log mesh is shared")
+	p.free()
+	await _teardown(s)
+
+
+func test_axe_splits_a_log_into_wood() -> void:
+	var s: GameSession = await _boot()
+	var at := s.player.global_position + Vector3(3, 0, -3)
+	var l := s.world.spawn_log(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), at))
+	var before := tree.get_nodes_in_group("pickup")
+	check(not l.on_hit(s.player, null), "bare hands do not split a log")
+	var axe := ItemDB.get_item(&"stone_axe")
+	for i in LogPiece.SPLIT_HITS - 1:
+		check(l.on_hit(s.player, axe), "the axe bites")
+	check(not l.is_queued_for_deletion(), "not split yet")
+	l.on_hit(s.player, axe)
+	check(l.is_queued_for_deletion(), "split on the last blow")
+	var billets := tree.get_nodes_in_group("pickup").filter(func(n: Node) -> bool:
+		return not n in before and not n is LogPiece and (n as WorldPickup).stack.id == &"wood")
+	eq(billets.size(), LogPiece.SPLIT_BILLETS, "split into billets of wood")
+	for b: Node3D in billets:
+		check(b.global_position.distance_to(l.global_position) < 1.5, "the billets lie where the log was")
+	await _teardown(s)
+
+
+func test_log_survives_save_and_load() -> void:
+	var s: GameSession = await _boot()
+	var at := s.player.global_position + Vector3(5, 0, 2)
+	var l := s.world.spawn_log(Transform3D(Basis(Vector3.FORWARD, PI * 0.5), at), &"pine")
+	var pos := l.global_position
+	var data: Dictionary = JSON.parse_string(JSON.stringify(s.build_save()))
+	await _teardown(s)
+	Game.pending_save = data
+	var s2: GameSession = load("res://scenes/game.tscn").instantiate()
+	tree.root.add_child(s2)
+	for i in 3:
+		await tree.physics_frame
+	var back := _logs_near(pos, 1.5)
+	eq(back.size(), 1, "the log is restored as a log")
+	if not back.is_empty():
+		var r: LogPiece = back[0]
+		eq(r.stack.id, &"log", "still a log, not pack wood")
+		eq(r.species, &"pine", "with its bark")
+	await _teardown(s2)
+
+
+func test_dismantled_blueprint_drops_its_logs() -> void:
+	var s: GameSession = await _boot()
+	var p := LogCarrier.new()
+	var f := _foundation(s, Vector3(6, 0, -4), false)
+	p.carried_logs = 2
+	f.perform_interaction(p, &"interact")
+	f.perform_interaction(p, &"interact")
+	eq(int(f.delivered.get(&"log", 0)), 2, "two logs laid in")
+	var at := f.global_position
+	var before := _logs_near(at, 3.0).size()
+	f.perform_interaction(p, &"alt_interact")
+	await tree.process_frame
+	eq(_logs_near(at, 3.0).size() - before, 2, "the laid logs fall out as real logs")
+	eq(p.inventory.count_of(&"log"), 0, "not into the pack")
+	p.free()
 	await _teardown(s)

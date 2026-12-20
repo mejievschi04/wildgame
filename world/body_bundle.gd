@@ -34,12 +34,18 @@ func get_display_name() -> String:
 func get_interactions(player: Node) -> Array:
 	if player.get("carried_body") is Dictionary and not (player.carried_body as Dictionary).is_empty():
 		return []
-	return [{"action": &"alt_interact", "text": Loc.t("ACT_CARRY_BODY"), "hold": 0.8, "enabled": true}]
+	var logs: bool = player.has_method("is_carrying_logs") and player.is_carrying_logs()
+	return [{"action": &"alt_interact", "text": Loc.t("ACT_HANDS_FULL") if logs else Loc.t("ACT_CARRY_BODY"),
+		"hold": 0.8, "enabled": not logs}]
 
 
 func perform_interaction(player: Node, action: StringName) -> void:
-	if action == &"alt_interact" and not is_queued_for_deletion() and player.has_method("pick_up_body"):
-		player.pick_up_body({"rot": rot, "faction": String(faction)})
+	if action != &"alt_interact" or is_queued_for_deletion() or not player.has_method("pick_up_body"):
+		return
+	if player.has_method("is_carrying_logs") and player.is_carrying_logs():
+		return
+	player.pick_up_body({"rot": rot, "faction": String(faction)})
+	if player.get("carried_body") is Dictionary and not (player.carried_body as Dictionary).is_empty():
 		queue_free()
 
 

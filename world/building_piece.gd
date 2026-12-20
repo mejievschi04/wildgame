@@ -27,6 +27,10 @@ var piece_id: StringName
 var def: Dictionary = {}
 var built := false
 var delivered: Dictionary = {}  # StringName -> int
+## Logs are never in the pack: they are carried on the shoulder and laid in one at a time.
+const LOG := &"log"
+## Logs already laid in toward the next tier (StringName -> int).
+var upgrade_delivered: Dictionary = {}
 var max_health := 100.0
 var health := 100.0
 var supported_by: Array[String] = []
@@ -123,13 +127,27 @@ func upgrade_cost() -> Dictionary:
 	return out
 
 
+## Logs the next tier still needs laid in by hand.
+func upgrade_logs_missing() -> int:
+	return maxi(int(upgrade_cost().get(LOG, 0)) - int(upgrade_delivered.get(LOG, 0)), 0)
+
+
+## All logs laid in, a hammer and the rest of the cost in the pack.
 func can_upgrade(inv: Inventory) -> bool:
-	if not built or tier >= max_tier() or not inv.has_tag(&"tool_hammer"):
+	if not built or tier >= max_tier() or not inv.has_tag(&"tool_hammer") or upgrade_logs_missing() > 0:
 		return false
 	var c := upgrade_cost()
 	for id: StringName in c.keys():
-		if inv.count_of(id) < int(c[id]):
+		if id != LOG and inv.count_of(id) < int(c[id]):
 			return false
+	return true
+
+
+## Lays one carried log in toward the next tier. Returns true when a log was laid.
+func place_upgrade_log(player: Node) -> bool:
+	if not built or tier >= max_tier() or upgrade_logs_missing() <= 0 or not _take_log(player):
+		return false
+	upgrade_delivered[LOG] = int(upgrade_delivered.get(LOG, 0)) + 1
 	return true
 
 
@@ -139,7 +157,9 @@ func upgrade(inv: Inventory) -> bool:
 		return false
 	var c := upgrade_cost()
 	for id: StringName in c.keys():
-		inv.remove_item(id, int(c[id]))
+		if id != LOG:
+			inv.remove_item(id, int(c[id]))
+	upgrade_delivered.clear()
 	var ratio := health / max_health
 	tier += 1
 	max_health = _tier_health()
@@ -150,10 +170,11 @@ func upgrade(inv: Inventory) -> bool:
 	if is_inside_tree():
 		var n := stage_count()
 		var nodes := BuildingVisuals.stage_nodes(_visual)
+		var gap := minf(0.3, 1.8 / n)  # the whole rebuild takes about as long, however many stages
 		for i in n:
 			for s: Node3D in nodes.get(i, []):
 				s.scale = Vector3(1, 0.001, 1)
-			get_tree().create_timer(0.3 * i + 0.05).timeout.connect(_reveal_stage.bind(i))
+			get_tree().create_timer(gap * i + 0.05).timeout.connect(_reveal_stage.bind(i, i == n - 1))
 		Events.toast(Loc.t("MSG_UPGRADED", {"name": display_name()}), &"good")
 	return true
 
@@ -221,26 +242,59 @@ func missing() -> Dictionary:
 	return out
 
 
-func can_deliver(inv: Inventory) -> bool:
+func missing_logs() -> int:
+	return int(missing().get(LOG, 0))
+
+
+## Pack materials still missing (everything but logs).
+func missing_from_pack() -> Dictionary:
 	var m := missing()
+	m.erase(LOG)
+	return m
+
+
+func can_deliver(inv: Inventory) -> bool:
+	var m := missing_from_pack()
 	for id: StringName in m.keys():
 		if inv.count_of(id) > 0:
 			return true
 	return false
 
 
-## Moves as many missing materials as possible from the inventory. Returns true when completed.
+## Moves as many missing pack materials as possible from the inventory. Returns true when completed.
 func deliver_from(inv: Inventory) -> bool:
-	var m := missing()
+	var m := missing_from_pack()
 	for id: StringName in m.keys():
 		var n := mini(inv.count_of(id), int(m[id]))
 		if n > 0 and inv.remove_item(id, n):
 			delivered[id] = int(delivered.get(id, 0)) + n
+	return _settle()
+
+
+## Lays one log from the player's shoulder into the blueprint. Returns true when a log was laid.
+func place_log(player: Node) -> bool:
+	if built or missing_logs() <= 0 or not _take_log(player):
+		return false
+	delivered[LOG] = int(delivered.get(LOG, 0)) + 1
+	_settle()
+	return true
+
+
+func _settle() -> bool:
 	if missing().is_empty():
 		complete()
 		return true
 	_refresh()
 	return false
+
+
+static func carried_logs_of(player: Node) -> int:
+	var n: Variant = player.get("carried_logs")
+	return int(n) if n != null else 0
+
+
+func _take_log(player: Node) -> bool:
+	return carried_logs_of(player) > 0 and player.has_method("take_carried_logs") and int(player.take_carried_logs(1)) >= 1
 
 
 func complete() -> void:
@@ -270,6 +324,7 @@ func _finish_structure() -> void:
 
 
 ## Refund for dismantling/collapse: blueprints return everything delivered, built pieces a ratio of cost.
+## Logs laid in toward an upgrade come back whole.
 func refund(ratio: float) -> Dictionary:
 	if not built:
 		return delivered.duplicate()
@@ -282,6 +337,8 @@ func refund(ratio: float) -> Dictionary:
 		var n := floori(int(c[id]) * ratio)
 		if n > 0:
 			out[id] = n
+	for id: StringName in upgrade_delivered.keys():
+		out[id] = int(out.get(id, 0)) + int(upgrade_delivered[id])
 	return out
 
 
@@ -295,13 +352,15 @@ func damage(amount: float) -> void:
 			world.remove_piece(self, 0.25, null)
 
 
+## Log pieces are patched with split wood from the pack.
 func repair_item() -> StringName:
 	var c := cost()
+	var item: StringName = c.keys()[0] if not c.is_empty() else &""
 	if tier > 0:  # patch an upgraded piece with what it is made of now
 		var tc: Dictionary = _tier_def(tier).get("cost", {})
 		if not tc.is_empty():
-			return StringName(str(tc.keys()[0]))
-	return c.keys()[0] if not c.is_empty() else &""
+			item = StringName(str(tc.keys()[0]))
+	return &"wood" if item == LOG else item
 
 
 func repair(inv: Inventory) -> bool:
@@ -349,11 +408,18 @@ func get_interactions(player: Node) -> Array:
 	var inv: Inventory = player.inventory
 	var opts: Array = []
 	if not built:
-		var tool := StringName(str(def.get("tool", "tool_hammer")))  # a garden bed is dug, not hammered
-		var has_tool := inv.has_tag(tool)
-		var can := can_deliver(inv)
-		var text := Loc.t("NEED_%s" % String(tool).to_upper()) if not has_tool else (Loc.t("ACT_DELIVER") if can else Loc.t("ACT_NO_MATERIALS"))
-		opts.append({"action": &"interact", "text": text, "hold": 0.6, "enabled": has_tool and can, "op": &"deliver"})
+		var logs := missing_logs()
+		if logs > 0 and carried_logs_of(player) > 0:
+			opts.append({"action": &"interact", "text": Loc.t("ACT_PLACE_LOG", {"n": int(delivered.get(LOG, 0)), "m": int(cost().get(LOG, 0))}),
+				"hold": 0.35, "enabled": true, "op": &"place_log"})
+		elif logs > 0 and missing_from_pack().is_empty():
+			opts.append({"action": &"interact", "text": Loc.t("ACT_NEED_LOGS", {"n": logs}), "hold": 0.6, "enabled": false, "op": &"deliver"})
+		else:
+			var tool := StringName(str(def.get("tool", "tool_hammer")))  # a garden bed is dug, not hammered
+			var has_tool := inv.has_tag(tool)
+			var can := can_deliver(inv)
+			var text := Loc.t("NEED_%s" % String(tool).to_upper()) if not has_tool else (Loc.t("ACT_DELIVER") if can else Loc.t("ACT_NO_MATERIALS"))
+			opts.append({"action": &"interact", "text": text, "hold": 0.6, "enabled": has_tool and can, "op": &"deliver"})
 	else:
 		var primary := _primary_option(inv)
 		if not primary.is_empty():
@@ -363,20 +429,26 @@ func get_interactions(player: Node) -> Array:
 			opts.append({"action": &"interact", "text": Loc.t("ACT_REPAIR", {"item": ItemDB.get_item(item).display_name()}),
 				"hold": 1.0, "enabled": inv.count_of(item) > 0, "op": &"repair"})
 		elif tier < max_tier():
-			opts.append(_upgrade_option(inv))
+			opts.append(_upgrade_option(player))
 	if ForestWorld.is_player_structure(structure_id):
 		opts.append({"action": &"alt_interact", "text": Loc.t("ACT_DISMANTLE"), "hold": 1.5, "enabled": true, "op": &"dismantle"})
 	return opts
 
 
-## "Upgrade to <next tier> (materials)": hold to rebuild the piece in better material.
-func _upgrade_option(inv: Inventory) -> Dictionary:
-	var parts := PackedStringArray()
+## "Upgrade to <next tier> (materials)": lay the logs in one by one, then hold to rebuild the piece in better material.
+func _upgrade_option(player: Node) -> Dictionary:
+	var inv: Inventory = player.inventory
 	var c := upgrade_cost()
-	for id: StringName in c.keys():
-		parts.append("%s %d/%d" % [ItemDB.get_item(id).display_name(), mini(inv.count_of(id), int(c[id])), int(c[id])])
 	var key := "BUILD_%s_T%d" % [String(piece_id).to_upper(), tier + 1]
-	var text := Loc.t("ACT_UPGRADE", {"name": Loc.t(key) if Loc.has_key(key) else display_name(), "cost": ", ".join(parts)})
+	var next_name := Loc.t(key) if Loc.has_key(key) else display_name()
+	if upgrade_logs_missing() > 0 and carried_logs_of(player) > 0:
+		return {"action": &"interact", "text": Loc.t("ACT_UPGRADE_LOG", {"name": next_name, "n": int(upgrade_delivered.get(LOG, 0)), "m": int(c[LOG])}),
+			"hold": 0.35, "enabled": true, "op": &"place_log_upgrade"}
+	var parts := PackedStringArray()
+	for id: StringName in c.keys():
+		var have := int(upgrade_delivered.get(LOG, 0)) if id == LOG else inv.count_of(id)
+		parts.append("%s %d/%d" % [ItemDB.get_item(id).display_name(), mini(have, int(c[id])), int(c[id])])
+	var text := Loc.t("ACT_UPGRADE", {"name": next_name, "cost": ", ".join(parts)})
 	if not inv.has_tag(&"tool_hammer"):
 		text = Loc.t("NEED_TOOL_HAMMER")
 	return {"action": &"interact", "text": text, "hold": 1.4, "enabled": can_upgrade(inv), "op": &"upgrade"}
@@ -418,8 +490,17 @@ func perform_interaction(player: Node, action: StringName) -> void:
 		&"deliver":
 			Sfx.play(&"build", global_position + Vector3.UP)
 			if deliver_from(inv):
-				Events.toast(Loc.t("MSG_BUILT", {"name": display_name()}), &"good")
-				Events.building_completed.emit(self)
+				_announce_built()
+		&"place_log":
+			if place_log(player):
+				Sfx.play(&"build", global_position + Vector3.UP)
+				if built:
+					_announce_built()
+		&"place_log_upgrade":
+			if place_upgrade_log(player):
+				Sfx.play(&"build", global_position + Vector3.UP)
+				if upgrade_logs_missing() == 0 and can_upgrade(inv):
+					upgrade(inv)
 		&"repair":
 			repair(inv)
 		&"upgrade":
@@ -461,6 +542,11 @@ func perform_interaction(player: Node, action: StringName) -> void:
 				Events.toast(Loc.t("MSG_RAIN_DRANK"), &"good")
 		&"dismantle":
 			_world().remove_piece(self, 0.5, player)
+
+
+func _announce_built() -> void:
+	Events.toast(Loc.t("MSG_BUILT", {"name": display_name()}), &"good")
+	Events.building_completed.emit(self)
 
 
 func set_door_open(open: bool) -> void:
@@ -654,7 +740,7 @@ func _refresh(reveal: bool = true) -> void:
 		for i in range(_stages_shown, n):
 			for s: Node3D in nodes.get(i, []):
 				s.scale = Vector3(1, 0.001, 1)
-			get_tree().create_timer(0.25 * (i - _stages_shown) + 0.02).timeout.connect(_reveal_stage.bind(i))
+			get_tree().create_timer(0.25 * (i - _stages_shown) + 0.02).timeout.connect(_reveal_stage.bind(i, i == n - 1))
 	_stages_shown = n
 	if _dry_root:
 		for c in _dry_root.get_children():
@@ -667,14 +753,16 @@ func _refresh(reveal: bool = true) -> void:
 		_hinge.rotation.y = deg_to_rad(-100.0) if door_open else 0.0
 
 
-## A construction stage rises into place: grows up from its base, a puff of dust, a knock of the maul.
-func _reveal_stage(i: int) -> void:
+## A construction stage rises into place: grows up from its base, a knock of the maul. The last stage of a
+## delivery also raises a little dust.
+func _reveal_stage(i: int, puff: bool = true) -> void:
 	if not is_instance_valid(_visual) or not is_inside_tree():
 		return
 	for s: Node3D in BuildingVisuals.stage_nodes(_visual).get(i, []):
 		s.scale = Vector3(1, 0.001, 1)
 		create_tween().tween_property(s, "scale", Vector3.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_dust_puff()
+	if puff:
+		_dust_puff()
 	Sfx.play(&"build", global_position + Vector3.UP, -4.0, 0.15)
 
 
@@ -1079,6 +1167,11 @@ func save_state() -> Dictionary:
 		dr.append({"id": String(d.id), "t": d.t})
 	var out := {"piece": String(piece_id), "built": built, "delivered": dl, "health": health,
 		"on": supported_by.duplicate(), "door_open": door_open, "drying": dr, "tier": tier}
+	if not upgrade_delivered.is_empty():
+		var ud := {}
+		for id: StringName in upgrade_delivered.keys():
+			ud[String(id)] = upgrade_delivered[id]
+		out["upgrade_delivered"] = ud
 	if piece_id == &"rain_catcher":
 		out["water"] = water
 	if storage:
@@ -1101,6 +1194,13 @@ func load_state(d: Dictionary) -> void:
 	var dl: Dictionary = d.get("delivered", {})
 	for k: String in dl.keys():
 		delivered[StringName(k)] = int(dl[k])
+	if delivered.has(&"wood") and cost().has(LOG):  # older saves delivered logs as wood
+		delivered[LOG] = int(delivered.get(LOG, 0)) + int(delivered[&"wood"])
+		delivered.erase(&"wood")
+	upgrade_delivered.clear()
+	var ud: Dictionary = d.get("upgrade_delivered", {})
+	for k: String in ud.keys():
+		upgrade_delivered[StringName(k)] = int(ud[k])
 	health = float(d.get("health", max_health))
 	supported_by.clear()
 	for id: Variant in d.get("on", []):

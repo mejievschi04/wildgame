@@ -1727,11 +1727,39 @@ func add_journal(key: String) -> void:
 
 
 func spawn_pickup(stack: ItemStack, pos: Vector3) -> WorldPickup:
+	if stack.id == &"log":  # a log is never a pack item: it lies as a real log
+		var first: LogPiece = null
+		for i in stack.count:
+			var l := spawn_log(_scatter_log(pos, i, stack.count))
+			if first == null:
+				first = l
+		return first
 	var p := WorldPickup.new()
 	p.setup(stack)
 	pickups_root.add_child(p)
 	p.global_position = pos
 	return p
+
+
+## A whole log on the ground at xform (axis along its basis Y), kept above the ground it lies on.
+func spawn_log(xform: Transform3D, species: StringName = &"") -> LogPiece:
+	var l := LogPiece.new()
+	l.species = species
+	l.setup_log(ItemStack.new(&"log", 1), LogPiece.generic_mesh(species), TreeNode.LOG_R, TreeNode.LOG_LEN)
+	pickups_root.add_child(l)
+	var o := xform.origin
+	o.y = maxf(o.y, ground_y(o) + TreeNode.LOG_R + 0.05)
+	l.global_transform = Transform3D(xform.basis.orthonormalized(), o)
+	return l
+
+
+## The i-th of n logs dropped around `centre`: lying flat, side by side across the pile.
+func _scatter_log(centre: Vector3, i: int, n: int) -> Transform3D:
+	var yaw := float(i) * 0.37
+	var flat := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, PI * 0.5)
+	var side := (float(i) - float(n - 1) * 0.5) * (TreeNode.LOG_R * 2.3)
+	var at := centre + Basis(Vector3.UP, yaw) * Vector3(side, 0.0, 0.0) + Vector3.UP * (0.1 + 0.25 * (i % 2))
+	return Transform3D(flat, at)
 
 
 ## Player placement allocates s_<counter>; authored camp and settlement structures use named IDs.
@@ -1790,7 +1818,8 @@ func dependents_of(piece: BuildingPiece) -> Array[BuildingPiece]:
 	return out
 
 
-## Removes a piece. Refund goes to `player` (dismantle) or is dropped as pickups (collapse).
+## Removes a piece. Refund goes to `player` (dismantle) or is dropped as pickups (collapse); logs always fall
+## beside the piece as real logs.
 ## Dependents that lose all support collapse recursively (25 % refund dropped on the ground).
 func remove_piece(piece: BuildingPiece, ratio: float, player: Node) -> void:
 	if piece.is_queued_for_deletion() or (player != null and not is_player_structure(piece.structure_id)):
@@ -1802,7 +1831,10 @@ func remove_piece(piece: BuildingPiece, ratio: float, player: Node) -> void:
 			if st:
 				spawn_pickup(st.copy(), piece.global_position + Vector3(randf() * 0.6 - 0.3, 0.8 + 0.2 * i, randf() * 0.6 - 0.3))
 	for id: StringName in refund.keys():
-		if player:
+		if id == &"log":
+			for i in int(refund[id]):
+				spawn_log(_scatter_log(piece.global_position + Vector3(0, 0.6, 0), i, int(refund[id])))
+		elif player:
 			player.give_item(id, int(refund[id]))
 		else:
 			spawn_pickup(ItemStack.new(id, int(refund[id])), piece.global_position + Vector3(0, 1.0, 0))
@@ -2168,6 +2200,13 @@ func apply_save(d: Dictionary) -> void:
 		var old_bake := FileAccess.get_file_as_bytes("res://assets/terrain/terrain_height.bin")
 		old_heights = old_bake.decompress(BAKE_N * BAKE_N * 4, FileAccess.COMPRESSION_DEFLATE).to_float32_array()
 	for p: Dictionary in d.get("pickups", []):
+		if bool(p.get("log", false)):
+			var lp := _vec(p.pos)
+			lp = restored_position(lp, d) if current else _relocate_legacy_point(lp, old_heights)
+			var r: Array = p.get("rot", [0, 0, 0, 1])
+			var q := Quaternion(float(r[0]), float(r[1]), float(r[2]), float(r[3])).normalized() if r.size() == 4 else Quaternion.IDENTITY
+			spawn_log(Transform3D(Basis(q), lp), StringName(str(p.get("species", ""))))
+			continue
 		var st := ItemStack.from_dict(p.item)
 		if ItemDB.get_item(st.id):
 			var pos := _vec(p.pos)

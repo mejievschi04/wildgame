@@ -311,8 +311,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		open_craft()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("weapon_wheel") and not player.build.active and not player.placement.active:
-		player.input_enabled = false
-		weapon_wheel.open()
+		if player.is_carrying_logs():
+			Events.toast(Loc.t("ACT_HANDS_FULL"), &"info")
+		else:
+			player.input_enabled = false
+			weapon_wheel.open()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("map"):
 		open_map()

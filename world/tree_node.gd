@@ -1247,7 +1247,12 @@ func _log_top(n: int) -> float:
 
 ## n logs end to end (axis +Y, centred on the origin): bark of this species, fresh-cut wood on both ends.
 func _log_mesh(n: int) -> ArrayMesh:
-	var key := "%s|%d" % [species, n]
+	return TreeNode.log_mesh(species, n)
+
+
+## Same, for any species (an unknown one gets a neutral bark). Shared and cached: safe without a tree.
+static func log_mesh(p_species: StringName, n: int) -> ArrayMesh:
+	var key := "%s|%d" % [p_species, n]
 	if _log_meshes.has(key):
 		return _log_meshes[key]
 	var length := LOG_LEN * float(n)
@@ -1267,7 +1272,7 @@ func _log_mesh(n: int) -> ArrayMesh:
 	ends.rings = 0
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, bark.get_mesh_arrays())
-	m.surface_set_material(0, Graybox.tex("Log", LOG_TINT.get(species, Color(0.75, 0.68, 0.6)), 1.6))
+	m.surface_set_material(0, Graybox.tex("Log", LOG_TINT.get(p_species, Color(0.75, 0.68, 0.6)), 1.6))
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ends.get_mesh_arrays())
 	m.surface_set_material(1, Graybox.tex("CutWood", Color(1.22, 1.1, 0.94), 4.0))
 	_log_meshes[key] = m
@@ -1304,7 +1309,7 @@ func _make_bare_trunk() -> void:
 	_cut_end.position = Vector3(0, -cut_h, 0) + _bare_centre(cut_h + _trunk_len_left() * 0.5)
 
 
-## Cuts the top log off the felled trunk: an identical log rolls away as a pickup.
+## Cuts the top log off the felled trunk: an identical log rolls away, to be shouldered or split.
 func _buck_log() -> void:
 	var world := _world()
 	if world == null:
@@ -1312,7 +1317,8 @@ func _buck_log() -> void:
 	var c := _bare_centre(_log_top(remaining) - LOG_LEN * 0.5)
 	var log := LogPiece.new()
 	log.name = "Log_%s_%d" % [node_id, remaining]
-	log.setup_log(ItemStack.new(&"wood", 1), _log_mesh(1), LOG_R, LOG_LEN)
+	log.species = species
+	log.setup_log(ItemStack.new(&"log", 1), _log_mesh(1), LOG_R, LOG_LEN)
 	# The new log overlaps the trunk it was cut from until the trunk's collider is shortened: without an
 	# exception the physics pushes them apart violently (the log used to shoot metres into the air).
 	log.add_collision_exception_with(self)

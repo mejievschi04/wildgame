@@ -192,25 +192,28 @@ static func _wall_wattle(m: Acc, h: float, hole: Rect2, rng: RandomNumberGenerat
 
 
 static func _wall_logs(m: Acc, h: float, hole: Rect2, rng: RandomNumberGenerator) -> int:
-	# Stage 0: corner posts.  Stage 1: stacked logs.  Stage 2: clay/moss chinking and the lintel.
+	# Stage 0: corner posts.  Stages 1..k: the logs stacked two rows at a time.  Last: chinking and the lintel.
 	for sx in [-0.98, 0.98]:
 		m.pole(0, m_post(), Vector3(sx, -0.05, 0), Vector3(sx, h + 0.05, 0), 0.11, 0.1, 8)
 	var n := int(h / 0.205)
 	var step := h / n
+	var rows_per := 2
+	var log_stages := ceili(float(n) / rows_per)
+	var last := log_stages + 1
 	for i in n:
 		var y := step * (i + 0.5)
 		var r := step * 0.5 + rng.randf_range(0.0, 0.012)
 		for seg: Vector2 in _span_x(y, hole, -1.04, 1.04):
-			m.pole(1, m_log(), Vector3(seg.x, y + rng.randf_range(-0.01, 0.01), rng.randf_range(-0.01, 0.01)),
+			m.pole(1 + floori(float(i) / rows_per), m_log(), Vector3(seg.x, y + rng.randf_range(-0.01, 0.01), rng.randf_range(-0.01, 0.01)),
 				Vector3(seg.y, y + rng.randf_range(-0.01, 0.01), rng.randf_range(-0.01, 0.01)), r, r * rng.randf_range(0.9, 1.0), 9)
 		if i < n - 1:
 			for seg: Vector2 in _span_x(step * (i + 1), hole, -0.9, 0.9):
-				m.pole(2, m_chink(), Vector3(seg.x, step * (i + 1), 0), Vector3(seg.y, step * (i + 1), 0), 0.035, 0.035, 6)
+				m.pole(last, m_chink(), Vector3(seg.x, step * (i + 1), 0), Vector3(seg.y, step * (i + 1), 0), 0.035, 0.035, 6)
 	if hole.size != Vector2.ZERO:
-		m.box(2, m_plank(), Transform3D(Basis(), Vector3(hole.get_center().x, hole.end.y + 0.06, 0)), Vector3(hole.size.x + 0.4, 0.14, 0.22))
+		m.box(last, m_plank(), Transform3D(Basis(), Vector3(hole.get_center().x, hole.end.y + 0.06, 0)), Vector3(hole.size.x + 0.4, 0.14, 0.22))
 		for x in [hole.position.x - 0.03, hole.end.x + 0.03]:
-			m.box(2, m_plank(), Transform3D(Basis(), Vector3(x, hole.get_center().y, 0)), Vector3(0.07, hole.size.y, 0.22))
-	return 3
+			m.box(last, m_plank(), Transform3D(Basis(), Vector3(x, hole.get_center().y, 0)), Vector3(0.07, hole.size.y, 0.22))
+	return last + 1
 
 
 static func _wall_stone(m: Acc, h: float, hole: Rect2, rng: RandomNumberGenerator) -> int:
@@ -330,18 +333,18 @@ static func _lumpy_panel(m: Acc, stage: int, mat: Material, r: Rect2, thick: flo
 
 static func _foundation(m: Acc, tier: int, rng: RandomNumberGenerator) -> int:
 	if tier == 0:
-		# Stage 0: corner posts dug in + two sill beams.  Stage 1: cross joists.  Stage 2: split-log deck.
+		# Stage 0: corner posts dug in.  1: two sill beams.  2: cross joists.  3..6: the deck logs, two at a time.
 		for sx in [-0.86, 0.86]:
 			for sz in [-0.86, 0.86]:
 				m.pole(0, m_post(), Vector3(sx, -1.0, sz), Vector3(sx, 0.18, sz), 0.12, 0.1, 7)
-			m.pole(0, m_log(), Vector3(sx, 0.12, -1.0), Vector3(sx, 0.12, 1.0), 0.09, 0.085, 8)
+			m.pole(1, m_log(), Vector3(sx, 0.12, -1.0), Vector3(sx, 0.12, 1.0), 0.09, 0.085, 8)
 		for sz in [-0.5, 0.5]:
-			m.pole(1, m_log(), Vector3(-1.0, 0.1, sz), Vector3(1.0, 0.1, sz), 0.07, 0.065, 7)
+			m.pole(2, m_log(), Vector3(-1.0, 0.1, sz), Vector3(1.0, 0.1, sz), 0.07, 0.065, 7)
 		for i in 7:
 			var x := -0.86 + i * 0.287
-			m.pole(2, m_log(), Vector3(x, 0.165, -1.0), Vector3(x + rng.randf_range(-0.01, 0.01), 0.165, 1.0),
+			m.pole(3 + floori(i / 2.0), m_log(), Vector3(x, 0.165, -1.0), Vector3(x + rng.randf_range(-0.01, 0.01), 0.165, 1.0),
 				0.135 + rng.randf_range(0.0, 0.012), 0.13, 9)
-		return 3
+		return 7
 	# Tier 1: Stage 0: stone footing.  Stage 1: beams.  Stage 2: plank floor.
 	for side in 4:
 		var horiz := side < 2
@@ -411,23 +414,27 @@ static func _leaf_roof(m: Acc, rng: RandomNumberGenerator) -> int:
 
 ## A deck of split logs. Heavier than thatch, and it holds the heat.
 static func _log_roof(m: Acc, rng: RandomNumberGenerator) -> int:
+	# Stage 0: the three bearers.  Stages 1..5: the deck logs, two at a time from one eave.
 	for z in [-1.2, 0.0, 1.2]:
 		m.pole(0, m_log(), Vector3(-ROOF_HALF + 0.05, 0.06, z), Vector3(ROOF_HALF - 0.05, 0.06, z), 0.07, 0.06, 7)
 	for i in 9:
 		var x := lerpf(-ROOF_HALF + 0.12, ROOF_HALF - 0.12, i / 8.0)
-		m.pole(1, m_log(), Vector3(x, 0.2, -ROOF_HALF), Vector3(x + rng.randf_range(-0.02, 0.02), 0.2, ROOF_HALF), 0.11, 0.09, 8)
-	return 2
+		m.pole(1 + floori(i / 2.0), m_log(), Vector3(x, 0.2, -ROOF_HALF), Vector3(x + rng.randf_range(-0.02, 0.02), 0.2, ROOF_HALF), 0.11, 0.09, 8)
+	return 6
 
 
 ## Upper floor: joists then planks. Origin is the wall-top socket; the deck top is STORY_DECK.
 static func _platform(m: Acc, rng: RandomNumberGenerator) -> int:
+	# Stages 0..2: one joist each.  Stages 3..4: the planks, half the deck at a time.
+	var j := 0
 	for sz in [-0.55, 0.0, 0.55]:
-		m.pole(0, m_log(), Vector3(-0.95, 0.06, sz), Vector3(0.95, 0.06, sz), 0.07, 0.06, 7)
+		m.pole(j, m_log(), Vector3(-0.95, 0.06, sz), Vector3(0.95, 0.06, sz), 0.07, 0.06, 7)
+		j += 1
 	for i in 7:
 		var x := -0.86 + i * 0.287
-		m.box(1, m_plank(), Transform3D(Basis.from_euler(Vector3(0, rng.randf_range(-0.01, 0.01), 0)),
+		m.box(3 if i < 4 else 4, m_plank(), Transform3D(Basis.from_euler(Vector3(0, rng.randf_range(-0.01, 0.01), 0)),
 			Vector3(x, 0.14, rng.randf_range(-0.02, 0.02))), Vector3(0.26, 0.05, 1.96))
-	return 2
+	return 5
 
 
 ## One flight across the bay. Local +Z climbs from the lower floor (y = -WALL_H) to the storey deck.
@@ -486,7 +493,7 @@ static func _fence(m: Acc, rng: RandomNumberGenerator) -> int:
 
 
 static func _palisade(m: Acc, rng: RandomNumberGenerator) -> int:
-	# Two rails on short posts (stage 0), then a row of sharpened logs dug in (stage 1).
+	# Two rails on short posts (stage 0), then the sharpened logs dug in, two at a time (stages 1..4).
 	for sx in [-0.8, 0.8]:
 		m.pole(0, m_post(), Vector3(sx, -0.3, -0.2), Vector3(sx, 1.9, -0.2), 0.07, 0.06, 6)
 	for y in [0.55, 1.7]:
@@ -496,9 +503,9 @@ static func _palisade(m: Acc, rng: RandomNumberGenerator) -> int:
 		var r := rng.randf_range(0.11, 0.125)
 		var top := rng.randf_range(2.35, 2.7)
 		var lean := Vector3(rng.randf_range(-0.03, 0.03), 0, rng.randf_range(-0.02, 0.02))
-		m.pole(1, m_log(), Vector3(x, -0.35, 0), Vector3(x, top, 0) + lean, r, r * 0.92, 9)
-		m.pole(1, m_plank(), Vector3(x, top, 0) + lean, Vector3(x, top + 0.32, 0) + lean * 1.15, r * 0.92, 0.0, 9)
-	return 2
+		m.pole(1 + floori(i / 2.0), m_log(), Vector3(x, -0.35, 0), Vector3(x, top, 0) + lean, r, r * 0.92, 9)
+		m.pole(1 + floori(i / 2.0), m_plank(), Vector3(x, top, 0) + lean, Vector3(x, top + 0.32, 0) + lean * 1.15, r * 0.92, 0.0, 9)
+	return 5
 
 
 static func _dwelling_model(root: Node3D, id: StringName) -> void:

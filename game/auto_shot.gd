@@ -4,7 +4,7 @@ extends Node
 ## Usage: godot --path . -- --autoshot=/abs/out.png [--shot-frames=120] [--shot-hour=21.5] [--shot-scenario=inventory]
 ## Scenarios: none, inventory, journal, pause, camp (lit fire + bed in view), kit (starter items), prompt (aim at sticks),
 ## tribe (Skyrang with two Frosttusk), tribelife (a clan city at work or asleep; SHOT_CAMP=kharum|north|varkai),
-## flow (menu → new game through the loading screen; run on main_menu.tscn), keyart (menu art, SHOT_HERD / SHOT_FIRE), build (hut + lean-to + blueprint + active ghost), buildmenu (radial menu), fauna (all species, live), spear / club / bow / axe / knife (weapon in hand; bow mid-draw unless SHOT_REST, SHOT_AIM, SHOT_HOLD), arrows (arrows shot into a deer from the side), river (main river valley from the bank), house (3/4 view of the build demo), farm (garden beds + wild plants), tree (a standing tree at eye level, SHOT_TREE, SHOT_DIST), blood (a pool, a trail and a spray on the ground in front of the camera).
+## flow (menu → new game through the loading screen; run on main_menu.tscn), keyart (menu art, SHOT_HERD / SHOT_FIRE), build (hut + lean-to + blueprint + active ghost), buildmenu (radial menu), fauna (all species, live), spear / club / bow / axe / knife (weapon in hand; bow mid-draw unless SHOT_REST, SHOT_AIM, SHOT_HOLD), arrows (arrows shot into a deer from the side), river (main river valley from the bank), house (3/4 view of the build demo), farm (garden beds + wild plants), tree (a standing tree at eye level, SHOT_TREE, SHOT_DIST), blood (a pool, a trail and a spray on the ground in front of the camera), logs (logs on the shoulder, SHOT_LOGS / SHOT_LOGPOSE / SHOT_LOGHAND / SHOT_LOGDROP).
 
 var out_path := ""
 var frames := 120
@@ -779,6 +779,34 @@ func _ready() -> void:
 		p._refresh_hand()
 		if _env("fist") != "":
 			get_tree().create_timer(0.5).timeout.connect(func() -> void: p._set_blocking(true); p._clench(true))
+	if scenario == "logs":  # SHOT_LOGS=1|2 on the shoulder (default 2); SHOT_LOGPOSE=x,y,z,pitch,yaw,roll,scale tries the
+		# load's place (LogCarry.LOG_AT, LOG_TURN, LOG_SCALE); SHOT_LOGHAND=x,y,z,hx,hy,hz,fx,fy,fz,curl the hand in the
+		# log's frame; SHOT_LOG2=x,y,z the second log; SHOT_LOGDROP=frame lets one go then
+		session.world.wildlife.enabled = false
+		var carry := preload("res://player/log_carry.gd")
+		if _env("logpose") != "":
+			var v := _env("logpose").split_floats(",")
+			carry.LOG_AT = Vector3(v[0], v[1], v[2])
+			carry.LOG_TURN = Vector3(v[3], v[4], v[5])
+			carry.LOG_SCALE = v[6]
+		if _env("loghand") != "":
+			var h := _env("loghand").split_floats(",")
+			carry.HAND_AT = Vector3(h[0], h[1], h[2])
+			carry.HAND_HANDLE = Vector3(h[3], h[4], h[5])
+			carry.HAND_FOREARM = Vector3(h[6], h[7], h[8])
+			carry.HAND_CURL = h[9]
+		if _env("log2") != "":
+			var s2 := _env("log2").split_floats(",")
+			carry.SECOND = Vector3(s2[0], s2[1], s2[2])
+		if _env("handpose") != "":
+			carry.HAND_POSE = StringName(_env("handpose"))
+		if _env("turn") != "":  # SHOT_TURN=deg, SHOT_PITCH=rad: where he looks
+			p.rotation.y += deg_to_rad(float(_env("turn")))
+		if _env("pitch") != "":
+			p.head.rotation.x = float(_env("pitch"))
+		p.inventory.unequip()
+		p.carried_logs = clampi(int(_env("logs")) if _env("logs") != "" else 2, 1, Player.MAX_LOGS)
+		p._show_logs(false)
 	if scenario in ["spear", "club", "bow", "axe", "knife", "torch"]:
 		session.world.wildlife.enabled = false
 		var weapon := StringName({"axe": "stone_axe", "knife": "flint_knife"}.get(scenario, scenario))
@@ -1297,6 +1325,11 @@ func _process(delta: float) -> void:
 	if _n > frames - 120:
 		_fps_samples.append(1.0 / maxf(delta, 0.0001))
 	var session := get_parent() as GameSession
+	if scenario == "logs" and session and _env("logdrop") != "" and _n == int(_env("logdrop")):
+		var dropped := session.player.drop_log()
+		get_tree().create_timer(1.0).timeout.connect(func() -> void:
+			if is_instance_valid(dropped):
+				print("LOG DROPPED at ", dropped.global_position, " from player ", session.player.global_position))
 	if session and _n == 20:
 		match scenario:
 			"inventory": session.open_inventory(0)
@@ -1636,7 +1669,7 @@ func _build_demo(session: GameSession) -> void:
 		w.spawn_structure(&"piece", gs.xform, {"piece": "gable", "on": gs.supports, "built": true})
 	# A second cell under construction: deck half delivered (posts + beams standing, planks still a plan).
 	var f2 := f.global_position + Vector3(0, 0, 2)
-	w.spawn_structure(&"piece", Transform3D(Basis(), f2), {"piece": "foundation", "delivered": {"wood": 3, "stick": 1}})
+	w.spawn_structure(&"piece", Transform3D(Basis(), f2), {"piece": "foundation", "delivered": {"log": 3, "stick": 1}})
 	for i in 3:
 		var pz := p.global_position + Vector3(9.5, 0, 3.0 + i * 2.0)
 		w.spawn_structure(&"piece", Transform3D(Basis(Vector3.UP, PI * 0.5), w.ground_point(pz.x, pz.z)), {"piece": "palisade", "built": true})

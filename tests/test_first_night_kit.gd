@@ -91,4 +91,4 @@ func test_campfire_is_the_station_and_canopy_is_the_shelter() -> void:
 	var canopy := ItemDB.get_piece(&"canopy")
 	eq(str(canopy.get("class", "")), "shelter", "canopy class")
 	near(float(canopy.get("shelter", 0.0)), 4.0, 0.001, "canopy shelter value")
-	check(int((canopy.get("cost", {}) as Dictionary).get("wood", 0)) > 0, "canopy costs wood")
+	check(int((canopy.get("cost", {}) as Dictionary).get("log", 0)) > 0, "canopy costs carried logs")
