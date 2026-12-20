@@ -120,15 +120,33 @@ func test_wolf_pack_stalks_bites_and_feeds() -> void:
 		if a != wolf and a.state == Animal.State.STALK and a.threat == deer:
 			joined += 1
 	eq(joined, 2, "the pack joins the hunt")
-	wolf.global_position = deer.global_position + Vector3(1.5, 0, 0)
+	# Physics is paused in this fixture. Face the flank and advance a real
+	# bite through preparation, contact and recovery on the same clock.
+	wolf.def = wolf.def.duplicate(true)
+	wolf.def.attacks = [wolf.def.attacks[0]]
+	deer.rotation.y = PI / 2.0
+	wolf.rotation.y = 0.0
+	var body := AnimalAnatomy.body_of(deer)
+	var center := (Vector3(body[0]) + Vector3(body[1])) * 0.5
+	var strike: Vector3 = AnimalAnatomy.STRIKES[&"wolf"]["attack"].at
+	wolf.global_position = center + Vector3.BACK * float(body[2]) - strike
 	wolf.brain.think_predator(0.1, s.player, 0.0)
 	eq(wolf.state, Animal.State.HUNT_PREY, "close: the sprint")
 	var hp := deer.health
-	wolf._attack_cd = 0.0
-	wolf.brain.think_predator(0.1, s.player, 0.0)
-	check(deer.health < hp and not deer.is_dead(), "a bite wounds, it doesn't kill outright (%.0f → %.0f)" % [hp, deer.health])
-	for i in 10:
+	var dt := 1.0 / 60.0
+	for bite in 11:
 		wolf._attack_cd = 0.0
+		wolf.brain.think_predator(0.1, s.player, 0.0)
+		eq(wolf.state, Animal.State.ATTACK, "the hunt starts a bite")
+		var before := deer.health
+		for tick in 65:
+			wolf.state_time += dt
+			wolf.combat.update(dt)
+			wolf._anim.advance(dt)
+			if tick == 15:
+				eq(deer.health, before, "windup causes no damage")
+		if bite == 0:
+			check(deer.health < hp and not deer.is_dead(), "a bite wounds, it doesn't kill outright (%.0f → %.0f)" % [hp, deer.health])
 		wolf.brain.think_predator(0.1, s.player, 0.0)
 		if deer.is_dead():
 			break

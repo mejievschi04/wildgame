@@ -24,6 +24,12 @@ func ragdoll_fall(v: Vector3, down: float, spin: float) -> bool:
 		return false
 	if a._rag_spec.is_empty():
 		a._rag_spec = Ragdoll.beast_spec(sk, HitPhysics.species_mass(a.species), float(a.def.get("radius", 0.4)))
+		if a.species == &"wolf" and not a._rag_spec.is_empty():
+			# The generic leg ends at the wrist/hock. Support the paw pads
+			# against terrain, including the long hind metatarsals.
+			for side: String in [".L", ".R"]:
+				for limb: String in ["hoof_f", "hoof_h"]:
+					a._rag_spec.append([limb + side, limb + "_toe" + side, 0.043, 0.45, 42.0, 10.0])
 		if a._rag_spec.is_empty():
 			a._rag_spec = [null]   # remembered: this rig has no joints
 	if a._rag_spec[0] == null:

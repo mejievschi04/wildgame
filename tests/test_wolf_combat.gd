@@ -317,3 +317,120 @@ func test_heavy_fall_keeps_the_hide_in_shape() -> void:
 	bison.queue_free()
 	await tree.process_frame
 	world.free()
+
+
+func test_wolf_stride_and_ground_contact() -> void:
+	var wolf := Animal.new()
+	wolf.setup(&"wolf", null, Vector3.ZERO, 80)
+	tree.root.add_child(wolf)
+	wolf.set_physics_process(false)
+	var sk := wolf._skeleton()
+	var paws := ["hoof_h_toe.L", "hoof_h_toe.R", "hoof_f_toe.L", "hoof_f_toe.R"]
+	for gait in [["walk", 1.7, 0.61, [0.0, 0.5, 0.25, 0.75]],
+			["trot", 3.6, 0.39, [0.0, 0.5, 0.5, 0.0]],
+			["run", 8.2, 0.205, [0.0, 0.085, 0.53, 0.435]]]:
+		wolf._speed = gait[1]
+		wolf._animate()
+		eq(wolf._cur_anim, gait[0], "gait matches travel speed")
+		var anim := wolf._anim
+		anim.play(gait[0], 0.0)
+		var duration := anim.current_animation_length
+		for i in paws.size():
+			var bone := sk.find_bone(paws[i])
+			var start := Vector3.ZERO
+			var drift := 0.0
+			for sample in 9:
+				var elapsed := duration * float(gait[2]) * (0.1 + sample * 0.1)
+				anim.seek(fposmod(duration * float(gait[3][i]) + elapsed, duration), true)
+				var p := sk.get_bone_global_pose(bone).origin + Vector3.FORWARD * wolf._speed * elapsed
+				if sample == 0:
+					start = p
+				drift = maxf(drift, start.distance_to(p))
+			check(drift < 0.018, "%s %s stance drift %.3f m" % [gait[0], paws[i], drift])
+			near(start.y, 0.045, 0.01, "paw pad rests on the ground")
+	wolf.queue_free()
+	await tree.process_frame
+
+
+func test_wolf_clamps_jaw_and_collapses() -> void:
+	var wolf := Animal.new()
+	wolf.setup(&"wolf", null, Vector3.ZERO, 81)
+	tree.root.add_child(wolf)
+	wolf.set_physics_process(false)
+	var sk := wolf._skeleton()
+	var anim := wolf._anim
+	for attack: Dictionary in wolf.def.attacks:
+		anim.play(attack.clip, 0.0)
+		anim.seek(attack.windup, true)
+		var head := sk.find_bone("head")
+		var open := sk.get_bone_global_pose(head).affine_inverse() * wolf.combat.wolf_jaw_point()
+		anim.seek(attack.windup + 0.058, true)
+		var shut := sk.get_bone_global_pose(head).affine_inverse() * wolf.combat.wolf_jaw_point()
+		check(open.distance_to(shut) > 0.06, "%s closes on contact" % attack.clip)
+	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	wolf.die(&"test")
+	eq(anim.callback_mode_process, AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE, "off-camera death still advances")
+	anim.advance(0.1)
+	for i in 51:
+		anim.seek(anim.current_animation_length * i / 50.0, true)
+		for paw in ["hoof_h_toe.L", "hoof_h_toe.R", "hoof_f_toe.L", "hoof_f_toe.R"]:
+			check(sk.get_bone_global_pose(sk.find_bone(paw)).origin.y > 0.025, "paw above ground during collapse")
+	check(sk.get_bone_global_pose(sk.find_bone("head")).origin.y < 0.25, "head settles with torso")
+	wolf.queue_free()
+	await tree.process_frame
+
+
+func test_wolf_dies_while_falling() -> void:
+	var world := FlatTestWorld.new()
+	var wolf := Animal.new()
+	wolf.setup(&"wolf", world, Vector3(0, 0.4, 0), 82)
+	tree.root.add_child(wolf)
+	wolf.set_physics_process(false)
+	var floor_body := StaticBody3D.new()
+	var surface := CollisionShape3D.new()
+	surface.shape = WorldBoundaryShape3D.new()
+	floor_body.add_child(surface)
+	tree.root.add_child(floor_body)
+	await tree.physics_frame
+	wolf.knock_down(2.0)
+	var rag := wolf._ragdoll
+	var paws := 0
+	for bone in rag.bones:
+		if String(bone.bone_name).begins_with("hoof_"):
+			paws += 1
+	eq(paws, 4, "all four paws have physical support")
+	wolf.die(&"test")
+	check(wolf._ragdoll == rag and not rag.sim.get_node("Tone").alive, "death releases existing muscle tone")
+	for i in 150:
+		await tree.physics_frame
+	var pelvis := rag.pelvis_position()
+	check(pelvis.y > 0.05 and pelvis.y < 0.45, "body rests on floor at %.3f m" % pelvis.y)
+	wolf.falls.lay_corpse()
+	check(not wolf._anim.active and wolf._ragdoll == null, "corpse never starts getting up")
+	wolf.queue_free()
+	floor_body.queue_free()
+	await tree.process_frame
+	world.free()
+
+
+func test_wolf_running_death_carries_momentum() -> void:
+	var world := FlatTestWorld.new()
+	var wolf := Animal.new()
+	wolf.setup(&"wolf", world, Vector3(0, 2, 0), 83)
+	tree.root.add_child(wolf)
+	wolf.set_physics_process(false)
+	await tree.physics_frame
+	wolf._speed = 6.0
+	wolf._animate()
+	wolf._anim.advance(0.15)
+	var forward := -wolf.global_basis.z
+	wolf.die(&"test")
+	var rag := wolf._ragdoll
+	var start := rag.pelvis_position()
+	for i in 10:
+		await tree.physics_frame
+	var travel := forward.dot(rag.pelvis_position() - start)
+	check(travel > 0.45 and travel < 1.4, "the falling wolf continues along its run (%.2f m)" % travel)
+	wolf.queue_free()
+	await tree.process_frame
+	world.free()

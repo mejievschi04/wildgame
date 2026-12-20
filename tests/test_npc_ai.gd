@@ -170,14 +170,21 @@ func test_wolf_bites_people_and_spears_hurt_beasts() -> void:
 	var flat := s.world.ground_point(ForestWorld.SPAWN.x, ForestWorld.SPAWN.y)
 	n.rotation = Vector3.ZERO
 	n.global_position = flat
-	# The bite is judged on the jaw at the start of the clip. On level ground, 1.1 m puts those teeth on the body.
+	# Hold both actors on level ground and advance one ordinary bite at 60 Hz.
 	var wolf := _beast(s, &"wolf", flat + Vector3(0.0, 0.0, 1.11))
+	wolf.global_position = flat + Vector3.BACK * 1.11
 	wolf.look_at(n.global_position, Vector3.UP)
 	wolf.threat = n
+	wolf._queued = wolf.combat.moves()[0]
 	wolf._set_state(Animal.State.ATTACK)
 	var hp := n.health
+	var dt := 1.0 / 60.0
 	for i in 60:
-		wolf.combat.update(1.0 / 30.0)
+		wolf.state_time += dt
+		wolf.combat.update(dt)
+		wolf._anim.advance(dt)
+		if i == 15:
+			eq(n.health, hp, "the hunter is unharmed during windup")
 	check(n.health < hp, "the wolf's bite hurts the hunter (%.0f → %.0f)" % [hp, n.health])
 	var deer := _beast(s, &"deer", n.global_position + n.global_transform.basis.z * 1.6)
 	n._face(deer.global_position)

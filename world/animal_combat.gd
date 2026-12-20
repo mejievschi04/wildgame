@@ -32,9 +32,17 @@ func wolf_jaw_point() -> Vector3:
 		var j := sk.get_bone_global_rest(jaw)
 		var s := sk.get_bone_global_rest(snout).origin
 		var h := sk.get_bone_global_rest(head).origin
-		var forward := (s - h).normalized()
-		_wolf_jaw_local = j.affine_inverse() * (s + forward * 0.12)
+		# The lower incisors are just inside the jaw-weighted mesh (tip z=-0.747,
+		# upper lip y=0.670). The snout axis alone runs above the lower teeth.
+		var forward := (s - h).slide(Vector3.UP).normalized()
+		_wolf_jaw_local = j.basis.inverse() * (forward * 0.23 - Vector3.UP * 0.045)
 	return sk.global_transform * sk.get_bone_global_pose(jaw) * _wolf_jaw_local
+
+
+## Leave a small margin inside the bite's 4 cm surface tolerance. Stopping
+## 5 cm short (the generic lunge) can leave the teeth outside the target.
+func approach_gap() -> float:
+	return 0.015 if a.species == &"wolf" else 0.05
 
 
 ## Where the blow of `clip` lands if it struck now facing `f`, the move carrying it on up to `lunge` m to close the
@@ -45,7 +53,7 @@ func strike_landing(clip: String, f: Vector3, lunge: float, target: Node3D) -> V
 	var right := f.cross(Vector3.UP)
 	var p := a.global_position + right * at.x + Vector3.UP * at.y + f * (-at.z)
 	if lunge > 0.0 and target:
-		p += f * clampf(AnimalAnatomy.contact_gap(p, target) - 0.05, 0.0, lunge)
+		p += f * clampf(AnimalAnatomy.contact_gap(p, target) - approach_gap(), 0.0, lunge)
 	return p
 
 
@@ -334,7 +342,7 @@ func update(delta: float) -> void:
 				# head on: it goes past the face for the neck and shoulder (two cats meeting skull to skull read as one)
 				side = a.rng.randf_range(18.0, 28.0) * (1.0 if a.rng.randf() < 0.5 else -1.0)
 				aim = aim.rotated(Vector3.UP, deg_to_rad(side))
-			var gap := AnimalAnatomy.contact_gap(strike_landing(String(a._attack.clip), aim, 0.0, null), a.threat) - 0.05
+			var gap := AnimalAnatomy.contact_gap(strike_landing(String(a._attack.clip), aim, 0.0, null), a.threat) - approach_gap()
 			var dist := clampf(gap, 0.0, float(spec[2]))
 			if dist > 0.05:
 				a._lunge = {"start": float(spec[0]), "end": float(spec[1]), "side": side,

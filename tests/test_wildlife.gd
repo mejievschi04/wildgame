@@ -536,14 +536,16 @@ func test_club_blow_knocks_a_wolf_back_but_not_a_mammoth() -> void:
 	await tree.physics_frame
 	var club := ItemDB.get_item(&"club")
 	var j := HitPhysics.melee_impulse(club, true)
-	var w0 := wolf.global_position
 	wolf.hit_impulse(j, Vector3(0, 0, -1))
+	var w0 := wolf._ragdoll.pelvis_position() if wolf._ragdoll else wolf.global_position
 	check(wolf._stagger_t > 0.0, "a heavy club blow staggers the wolf")
 	var m0 := mammoth.global_position
 	mammoth.hit_impulse(j, Vector3(0, 0, -1))
 	check(mammoth._stagger_t <= 0.0, "the mammoth does not even stagger")
 	await _run(0.6)
-	var wolf_back := (wolf.global_position - w0).dot(Vector3(0, 0, -1))
+	# While limp the collision controller stays behind until the body settles.
+	var at := wolf._ragdoll.pelvis_position() if wolf._ragdoll else wolf.global_position
+	var wolf_back := (at - w0).dot(Vector3(0, 0, -1))
 	check(wolf_back > 0.5, "the wolf is shoved back along the blow (%.2f m)" % wolf_back)
 	check(Vector2(mammoth.global_position.x - m0.x, mammoth.global_position.z - m0.z).length() < 0.5 \
 		or mammoth._speed > 0.5, "the mammoth is not shoved (it may walk on its own)")

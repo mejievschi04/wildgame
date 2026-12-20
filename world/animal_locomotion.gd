@@ -177,7 +177,7 @@ func desired() -> Dictionary:
 				speed = float(a._lunge.speed)   # the lunge or leap carries it in (it lands where it jumped)
 				var pace := maxf(_fleeing_velocity(a.threat).dot(dir.normalized()), 0.0)   # (it keeps pace with a runner…)
 				speed = minf(speed + pace, maxf(speed, run * 1.4))   # (…but no leap is faster than its body can go)
-				if a.threat and is_instance_valid(a.threat) and a.contact_gap(a.combat.strike_point(), a.threat) <= 0.05:
+				if a.threat and is_instance_valid(a.threat) and a.contact_gap(a.combat.strike_point(), a.threat) <= a.combat.approach_gap():
 					speed = 0.0   # landed on it: no further, whatever the run-in left of the planned distance
 					if not a._halt and a._speed > 4.0:
 						DustFx.puff(a.world, a.global_position, 0.35)   # the feet planted hard at the end of the leap

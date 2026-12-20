@@ -237,6 +237,18 @@ func _ready() -> void:
 	_fix_materials(_model)
 	var players := _model.find_children("*", "AnimationPlayer", true, false)
 	_anim = players[0] if not players.is_empty() else null
+	if species == &"wolf" and _anim:
+		# Keep the imported library intact for other instances and authoring tools.
+		var original := _anim.get_animation_library(&"")
+		var motion := preload("res://assets/models/animals/AN_Wolf_motion.res") as AnimationLibrary
+		var library := AnimationLibrary.new()
+		for clip in original.get_animation_list():
+			if not motion.has_animation(clip):
+				library.add_animation(clip, original.get_animation(clip))
+		for clip in motion.get_animation_list():
+			library.add_animation(clip, motion.get_animation(clip))
+		_anim.remove_animation_library(&"")
+		_anim.add_animation_library(&"", library)
 	if _anim:
 		# "alert" is a one-off gesture (a roar, a trunk raised to smell, a bull rearing its head): never looped,
 		# see stance()
@@ -804,6 +816,16 @@ func _flinch() -> void:
 func die(cause: StringName) -> void:
 	if is_dead():
 		return
+	var momentum := Vector3.ZERO
+	if species == &"wolf":
+		# _push_v is applied separately. Carry the stride through the fall.
+		momentum = -global_basis.z * _speed
+		if _ragdoll:
+			var tone := _ragdoll.sim.get_node("Tone") as RagdollTone
+			tone.alive = false
+		if _anim:
+			_anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+			_anim_acc = 0.0
 	killed_by = cause
 	if grip.on != null:
 		grip.release(false)
@@ -822,7 +844,7 @@ func die(cause: StringName) -> void:
 	if _ragdoll == null:
 		# The death clip used to play over a locked standing pose, so the body tipped over at hip height and hung there.
 		# A jointed rig goes limp and falls; a rig without joints still plays its clip.
-		var carry := Vector3(_push_v.x, _air_v, _push_v.z)
+		var carry := Vector3(_push_v.x, _air_v, _push_v.z) + momentum
 		_air = 0.0
 		_air_v = 0.0
 		if _model:
@@ -1405,7 +1427,18 @@ func _animate() -> void:
 				_play("idle")
 				_anim.speed_scale = 0.35  # slow, sleepy breathing
 				return
-	if _speed > float(def.walk) * 1.6:
+	if species == &"wolf" and _speed > 0.3:
+		# Hysteresis keeps a wolf pacing near a threshold from restarting a stride.
+		if _speed > (4.8 if _cur_anim == "run" else 5.4):
+			_play("run")
+			_anim.speed_scale = _speed / float(def.run)
+		elif _speed > (2.15 if _cur_anim == "trot" else 2.45):
+			_play("trot")
+			_anim.speed_scale = _speed / 3.6
+		else:
+			_play("walk")
+			_anim.speed_scale = _speed / float(def.walk)
+	elif _speed > float(def.walk) * 1.6:
 		_play("run")
 		_anim.speed_scale = clampf(_speed / float(def.run), 0.6, 1.4)
 	elif _speed > 0.3:
@@ -1441,7 +1474,10 @@ func _play(name: String, blend: bool = true) -> void:
 		return
 	_cur_anim = name
 	_anim.speed_scale = 1.0
-	_anim.play(name, 0.25 if blend else 0.1)
+	var fade := 0.25 if blend else 0.1
+	if species == &"wolf":
+		fade = 0.12 if blend else 0.06
+	_anim.play(name, fade)
 
 
 func _blood_trail(delta: float) -> void:
