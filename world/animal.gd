@@ -1088,6 +1088,8 @@ func _physics_work(delta: float) -> void:
 	if not grip.apart.is_empty():
 		grip.update_apart(delta)
 	combat.update(delta)
+	if has_meta("wolf_test_pair"):
+		return # the two bodies move together until the bite releases
 	if not grip.hold(delta):
 		locomotion.move(delta)
 	behavior.physics(self, delta)

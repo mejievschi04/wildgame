@@ -40,3 +40,11 @@ Lupul păstrează cele 33 de oase și ponderile modelului importat. La încărca
 - În joc, căderea fizică pornește din postura curentă, cu viteza de deplasare și impulsul loviturii. Fiecare labă are un segment fizic până la degete. Ultimul cadru din `death` ghidează relaxarea articulațiilor. Clipul integral este folosit și când simularea fizică nu este disponibilă.
 
 Pentru verificare, rulează `TEST_ONLY=wolf godot --headless --fixed-fps 60 res://tests/test_runner.tscn`. Pentru duelul cu mișcări experimentale, deschide `scenes/wolf_combat_test.tscn`. Arena folosește saltul din profil și adaugă atacuri laterale, prinderea și mușcătura din alergare. Tasta H comută între camera automată și camera de diagnostic cu statistici. În modul de diagnostic, Q/E rotesc camera și rotița schimbă distanța. Space încetinește lupta, iar R reia duelul. Blana mai închisă a celui de-al doilea lup, intervalele diferite de intimidare și limita de apropiere pentru alegerea atacurilor se aplică doar aici.
+
+## Duel în poiană
+
+În [Beast Walkthrough](https://www.gamereactor.eu/video/243773/Far%2BCry%2BPrimal%2B-%2BBeast%2BWalkthrough/), la 2:41–2:51, un lup atacă un animal din altă specie. După apropiere, cele două corpuri schimbă direcția fără să se despartă la fiecare contact. În prima noastră captură, la 6–7,5 s, ambii lupi făceau aproape simultan pasul înapoi și camera se îndepărta. Această observație a motivat testul de presiune și contraatac.
+
+În scena de test, o mușcătură confirmată anulează retragerea automată a perechii. Atacatorul poate pivota în jurul locului în care dinții ating victima, iar aceasta rezistă și are timp de contraatac. Prinderea se rupe la depășirea limitei de separare sau după 0,7 s. Lupul care intră în fugă după lovitură cade, apoi se poate ridica. Camera urmărește bazinul în timpul căderii.
+
+Poiana este decor pentru test. Copacii și pietrele nu au coliziuni. Verificarea vizuală trebuie continuată la bot și la labele care pivotează. Aceste comportamente rămân limitate la arenă până la validarea pe teren accidentat.

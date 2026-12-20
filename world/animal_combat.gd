@@ -463,10 +463,10 @@ func _live_blow(delta: float) -> void:
 	if not main in a._live_hit and strike_body(main, a._live_dmg, 0.0, 0.0, last):
 		a._live_hit.append(main)
 		on_landed(main)
-		if a.species == &"wolf" and String(a._attack.get("clip", "")) == "x/grab_bite" and a.has_meta("wolf_test_session"):
+		if a.species == &"wolf" and a.has_meta("wolf_test_session"):
 			var session := a.get_meta("wolf_test_session") as Node
-			if is_instance_valid(session) and session.has_method("try_paired_hold"):
-				session.call("try_paired_hold", a, main)
+			if is_instance_valid(session) and session.has_method("duel_contact"):
+				session.call("duel_contact", a, main)
 		if a.species != &"wolf":
 			a.grip.take(main)
 		if not a._attack.get("sweep", false):

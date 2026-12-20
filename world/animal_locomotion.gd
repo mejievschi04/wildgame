@@ -218,6 +218,10 @@ func move(delta: float) -> void:
 	if a.lion and a.lion.move(delta):
 		return   # the lion's fighting movement (LionFighter): leap, circling, dodges, warp
 	var want := desired()
+	if a.state == Animal.State.CHASE and a.has_meta("wolf_test_session"):
+		var duel := a.get_meta("wolf_test_session") as Node
+		if is_instance_valid(duel) and duel.has_method("pressure_step"):
+			want = duel.call("pressure_step", a, want)
 	var dir: Vector3 = want.dir
 	var speed: float = want.speed
 	if dir != Vector3.ZERO and speed > 0.0:

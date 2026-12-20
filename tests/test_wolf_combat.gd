@@ -175,6 +175,8 @@ func test_paired_hold_runs_with_bounded_correction() -> void:
 	guards.update(victim)
 	var pair := preload("res://game/wolf_test_hold.gd").new()
 	tree.root.add_child(pair)
+	var initial_yaw := attacker.rotation.y
+	var initial_victim_yaw := victim.rotation.y
 	check(pair.begin(attacker, victim), "surface contact can start the paired hold")
 	for i in 20:
 		await tree.physics_frame
@@ -183,12 +185,18 @@ func test_paired_hold_runs_with_bounded_correction() -> void:
 		guards.update(attacker)
 		guards.update(victim)
 	if is_instance_valid(pair) and pair.active:
+		var turn := absf(angle_difference(initial_yaw, attacker.rotation.y))
+		var brace := absf(angle_difference(initial_victim_yaw, victim.rotation.y))
+		check(turn > 0.15 and brace < turn, "defender resists the turn around the bite")
 		check(pair.correction_used <= pair.MAX_CORRECTION + 0.001, "position correction stays within its limit")
 		var first_head: CollisionShape3D = attacker.get_node("WolfHeadGuard")
 		var second_head: CollisionShape3D = victim.get_node("WolfHeadGuard")
 		check(first_head.global_position.distance_to(second_head.global_position) >= guards.HEAD_RADIUS * 2.0 - 0.02,
 			"head guard volumes do not interpenetrate during the hold")
 		pair.finish()
+		check(attacker._anim.callback_mode_process == AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE,
+			"normal animation resumes after the hold")
+		check(victim._attack_cd < attacker._attack_cd, "defender can counter during attacker recovery")
 	else:
 		check(false, "hold stays attached during the first third of a second")
 	attacker.queue_free()
