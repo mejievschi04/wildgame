@@ -103,8 +103,10 @@ func _sleep_body(n: Node3D, at: Vector3, radius: float) -> bool:
 	var on := _close(n, at, radius)
 	if n is CollisionObject3D:
 		var body := n as CollisionObject3D
-		if not body.has_meta(&"sim_layer"):
+		if body.collision_layer != 0:
 			body.set_meta(&"sim_layer", body.collision_layer)
+		elif not body.has_meta(&"sim_layer"):
+			body.set_meta(&"sim_layer", 0)
 		var want := int(body.get_meta(&"sim_layer")) if on else 0
 		if body.collision_layer != want:
 			body.collision_layer = want

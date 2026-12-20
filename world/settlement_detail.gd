@@ -110,6 +110,7 @@ static func place(world: ForestWorld, parent: Node3D, label: String, style: Stri
 	var half := Vector2(fp.x * s.x, fp.y * s.z) * 0.5
 	var body := StaticBody3D.new()
 	body.name = label
+	body.collision_layer = 1
 	body.collision_mask = 0
 	var y := seat(world, at, yaw, half)
 	body.position = Vector3(at.x, y, at.y)

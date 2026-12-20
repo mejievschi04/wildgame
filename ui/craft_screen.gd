@@ -1,7 +1,7 @@
 class_name CraftScreen
 extends Control
 ## The craft page of the inventory screen. Same hide and the same vitals ring, with the recipe on a stone card.
-## Hold the make button for the recipe's craft time. Keep holding to make as many as the badge shows.
+## A click starts the selected recipe. The bar runs for craft_time, then one batch is made.
 
 const MARKS := {
 	&"tools": "tools", &"weapons": "arms", &"food": "food",
@@ -12,11 +12,9 @@ var player: Player
 var _group: StringName = &"tools"
 var _selected: RecipeData
 var _dirty := true
-var _holding := false
-var _hold_t := 0.0
-var _hold_latch := false
-var _row_down := false
-var _hold_bar: VitalGauge
+var _crafting := false
+var _craft_t := 0.0
+var _craft_bar: VitalGauge
 var _kit := FirstNightKit.new()
 var _group_buttons: Array[Button] = []
 var _list: VBoxContainer
@@ -179,22 +177,23 @@ func _detail() -> Control:
 	_make.add_theme_color_override("font_disabled_color", Color(UITheme.INK, 0.55))
 	_make.add_theme_font_override("font", UITheme.display_font(600, 2))
 	_make.add_theme_font_size_override("font_size", 24)
-	_hold_bar = VitalGauge.new()
-	_hold_bar.show_icon = false
-	_hold_bar.fill = UITheme.GOLD
-	_hold_bar.custom_minimum_size = Vector2(0, 10)
-	_hold_bar.visible = false
-	detail.add_child(_hold_bar)
+	_make.button_down.connect(_start_craft)
+	_craft_bar = VitalGauge.new()
+	_craft_bar.show_icon = false
+	_craft_bar.fill = UITheme.GOLD
+	_craft_bar.custom_minimum_size = Vector2(0, 10)
+	_craft_bar.visible = false
+	detail.add_child(_craft_bar)
 	detail.add_child(_make)
 	return card
 
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree() or player == null:
-		_reset_hold()
+		_reset_craft()
 		return
 	_paint_state()
-	_advance_hold(delta)
+	_advance_craft(delta)
 	if not _dirty:
 		return
 	_dirty = false
@@ -228,6 +227,7 @@ func _paint_state() -> void:
 func _pick_group(g: StringName) -> void:
 	_group = g
 	_selected = null
+	_cancel_craft()
 	_dirty = true
 
 
@@ -245,6 +245,7 @@ func _refresh() -> void:
 	for b in _group_buttons:
 		_paint_group(b, b.get_meta("group") == _group)
 	if _selected == null or _cat_of(_selected) != _group or not _listed(_selected):
+		_cancel_craft()
 		_selected = null
 		for r in shown:
 			if _can_make(r) > 0:
@@ -322,9 +323,11 @@ func _row(r: RecipeData) -> Button:
 
 func _on_row_click(ev: InputEvent, r: RecipeData) -> void:
 	if ev is InputEventMouseButton and ev.pressed and ev.double_click and ev.button_index == MOUSE_BUTTON_LEFT:
+		if _selected != r:
+			_cancel_craft()
 		_selected = r
-		_row_down = true
 		_dirty = true
+		_start_craft()
 
 
 func _need_line(r: RecipeData) -> String:
@@ -453,50 +456,41 @@ func _need_row(id: StringName, need: int) -> Control:
 	return row
 
 
-func _advance_hold(delta: float) -> void:
-	var down := _wants_hold()
-	if not down:
-		_hold_latch = false
-		if _holding:
-			_holding = false
-			_hold_t = 0.0
-		_paint_make()
+func _start_craft() -> void:
+	if _crafting or _selected == null or player == null:
 		return
-	if _hold_latch or _selected == null or _can_make(_selected) <= 0:
-		_holding = false
-		_hold_t = 0.0
-		_paint_make()
+	if _can_make(_selected) <= 0:
 		return
-	_holding = true
-	_hold_t += delta
-	var need := maxf(_selected.craft_time, 0.05)
-	while _holding and _hold_t >= need:
-		_hold_t -= need
-		_complete_one()
-		if _selected == null:
-			break
-		need = maxf(_selected.craft_time, 0.05)
+	_crafting = true
+	_craft_t = 0.0
 	_paint_make()
 
 
-func _wants_hold() -> bool:
-	if _row_down and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		_row_down = false
-	if _make != null and _make.button_pressed:
-		return true
-	if Input.is_action_pressed("ui_accept"):
-		return true
-	return _row_down
+func _advance_craft(delta: float) -> void:
+	if not _crafting:
+		_paint_make()
+		return
+	if _selected == null or _can_make(_selected) <= 0:
+		_cancel_craft()
+		_paint_make()
+		return
+	_craft_t += delta
+	var need := maxf(_selected.craft_time, 0.05)
+	if _craft_t >= need:
+		_complete_one()
+		_crafting = false
+		_craft_t = 0.0
+	_paint_make()
 
 
 func _complete_one() -> void:
 	var r := _selected
 	if r == null or _can_make(r) <= 0 or player == null:
-		_stop_hold()
+		_cancel_craft()
 		return
 	var res := Crafting.craft(r, player.inventory, _stations())
 	if not res.ok:
-		_stop_hold()
+		_cancel_craft()
 		return
 	Sfx.play(&"craft", null, -3.0)
 	Events.crafted.emit(r.id)
@@ -511,47 +505,41 @@ func _complete_one() -> void:
 		player.world.spawn_pickup(ItemStack.new(r.result, int(res.leftover)), player.global_position + Vector3(0, 0.5, 0))
 		Events.toast(Loc.t("MSG_INVENTORY_FULL"), &"warn")
 	_dirty = true
-	if int(res.leftover) > 0 or _can_make(r) <= 0:
-		_stop_hold()
 
 
-func _stop_hold() -> void:
-	_holding = false
-	_hold_t = 0.0
-	_hold_latch = true
+func _cancel_craft() -> void:
+	_crafting = false
+	_craft_t = 0.0
 
 
-func _reset_hold() -> void:
-	_holding = false
-	_hold_t = 0.0
-	_hold_latch = false
-	_row_down = false
-	if _hold_bar:
-		_hold_bar.visible = false
-		_hold_bar.ratio = 0.0
+func _reset_craft() -> void:
+	_cancel_craft()
+	if _craft_bar:
+		_craft_bar.visible = false
+		_craft_bar.ratio = 0.0
 
 
 func _paint_make() -> void:
 	if _make == null:
 		return
 	var n := _can_make(_selected) if _selected != null else 0
-	_make.disabled = n <= 0 and not _holding
+	_make.disabled = n <= 0 and not _crafting
 	var label := Loc.t("CRAFT_DO").to_upper()
-	if _holding and _selected != null:
-		var p := clampf(_hold_t / maxf(_selected.craft_time, 0.05), 0.0, 1.0)
+	if _crafting and _selected != null:
+		var p := clampf(_craft_t / maxf(_selected.craft_time, 0.05), 0.0, 1.0)
 		label = "%s  %d%%" % [label, roundi(p * 100.0)]
-		if _hold_bar:
-			_hold_bar.visible = true
-			_hold_bar.ratio = p
-	elif _hold_bar:
-		_hold_bar.visible = false
-		_hold_bar.ratio = 0.0
+		if _craft_bar:
+			_craft_bar.visible = true
+			_craft_bar.ratio = p
+	elif _craft_bar:
+		_craft_bar.visible = false
+		_craft_bar.ratio = 0.0
 	_make.text = label
 
 
 func _pick(r: RecipeData) -> void:
 	if _selected != r:
-		_hold_t = 0.0
+		_cancel_craft()
 	_selected = r
 	_dirty = true
 
@@ -636,5 +624,8 @@ func _first_up(t: String) -> String:
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
 		return
-	if event.is_action_pressed("ui_accept") or event.is_action_released("ui_accept"):
+	if event.is_action_pressed("ui_accept"):
+		_start_craft()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_released("ui_accept"):
 		get_viewport().set_input_as_handled()

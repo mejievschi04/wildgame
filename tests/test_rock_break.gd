@@ -56,6 +56,16 @@ func test_a_boulder_cracks() -> void:
 	var again := _rock(s, "test_rock_copy", 1.0)
 	check(rock.capacity >= 3 and rock.capacity <= 8, "three to eight blows (%d)" % rock.capacity)
 	check(rock.is_in_group("interactable"), "it can be aimed at")
+	eq(rock.collision_layer, 1, "a whole boulder is solid")
+	check(rock._shape != null and not rock._shape.disabled, "its shape is active")
+	check(rock._shape.shape is BoxShape3D and (rock._shape.shape as BoxShape3D).size.length() > 0.3, "its hull has size")
+	var flint := ResourceNode.new()
+	flint.setup("test_flint_solid", &"flint")
+	s.world.nodes_root.add_child(flint)
+	flint.global_position = s.player.global_position + Vector3(-6, 0, 6)
+	eq(flint.collision_layer, 1, "flint is solid")
+	check(flint._shape != null and not flint._shape.disabled, "flint shape is active")
+	check(flint._shape.shape is BoxShape3D and (flint._shape.shape as BoxShape3D).size.length() > 0.3, "flint hull has size")
 	var told: Array[String] = []
 	var hear := func(text: String, _kind: StringName) -> void: told.append(text)
 	Events.notify.connect(hear)
@@ -118,6 +128,11 @@ func test_one_outcrop_rock_breaks_and_stays_broken() -> void:
 		await _teardown(s)
 		return
 	eq(body.rock_count(), body.get_child_count(), "every solid shape is one rock and nothing else was added")
+	eq(body.collision_layer, 1, "the outcrop body is solid")
+	for i in body.rock_count():
+		var hull := body.get_child(i) as CollisionShape3D
+		check(hull != null and not hull.disabled and hull.shape is ConvexPolygonShape3D \
+			and (hull.shape as ConvexPolygonShape3D).points.size() >= 4, "rock %d has an active hull" % i)
 	var id := body.save_id
 	var taken := {}
 	for i in body.rock_count():

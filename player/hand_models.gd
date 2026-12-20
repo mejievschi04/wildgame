@@ -380,6 +380,20 @@ static func build(id: StringName) -> Node3D:
 		Graybox.part(root, Graybox.box(Vector3(0.1, 0.1, 0.1)), Color.GRAY)
 	_no_shadows(root)
 	_viewmodel_materials(root)
+	if id in [&"stone_axe", &"copper_axe"]:
+		# Only this axe should lose its depth bias when its edge enters wood.
+		var materials: Array[BaseMaterial3D] = []
+		var hand := root.get_node_or_null("Model/Hand")
+		for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+			if hand and hand.is_ancestor_of(mi):
+				continue
+			for s in mi.mesh.get_surface_count():
+				var source := mi.get_active_material(s) as BaseMaterial3D
+				if source:
+					var local := source.duplicate() as BaseMaterial3D
+					mi.set_surface_override_material(s, local)
+					materials.append(local)
+		root.set_meta(&"axe_materials", materials)
 	if id == &"bow":
 		var limbs := {}
 		for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):

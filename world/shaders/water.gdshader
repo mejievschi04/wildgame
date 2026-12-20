@@ -100,6 +100,17 @@ void fragment() {
 	vec2 uv2 = wpos.xz * 0.23 - vec2(-dir.y, dir.x) * TIME * (0.03 + spd * 0.05);
 	vec3 n1 = texture(wave_a, uv1).rgb * 2.0 - 1.0;
 	vec3 n2 = texture(wave_b, uv2).rgb * 2.0 - 1.0;
+	// Two overlapping drift cycles keep neighbouring velocities from stretching the ripples.
+	float drift = UV2.x * mid;
+	vec2 phase = fract(vec2(TIME * 0.33) + vec2(0.0, 0.5));
+	vec2 travel = dir * spd * 6.0;
+	float crossfade = abs(phase.x * 2.0 - 1.0);
+	if (drift > 0.001) {
+		vec2 a = (wpos.xz - travel * phase.x) * 0.14;
+		vec2 b = (wpos.xz - travel * phase.y) * 0.14;
+		vec3 current = mix(texture(wave_a, a).rgb, texture(wave_a, b).rgb, crossfade);
+		n1 = mix(n1, current * 2.0 - 1.0, drift);
+	}
 	vec3 n = normalize(n1 + n2);
 	if (rain_amount > 0.02 && dist < 80.0) {
 		float drop = texture(wave_b, wpos.xz * 1.7 + vec2(TIME * 0.4, rain_amount)).r;
@@ -177,6 +188,13 @@ void fragment() {
 	float patches = smoothstep(0.42, 0.72, texture(wave_a, wpos.xz * 0.035).g);
 	float foam = (1.0 - smoothstep(0.015, 0.16, depth)) * smoothstep(0.22, 0.42, fn) * patches * 0.55 * mid;
 	foam += spd * smoothstep(0.55, 0.8, fn) * 0.25 * mid;
+	if (UV2.y > 0.001 && drift > 0.001) {
+		vec2 a = (wpos.xz - travel * phase.x) * 0.20;
+		vec2 b = (wpos.xz - travel * phase.y) * 0.20;
+		float lace = mix(texture(wave_b, a).r, texture(wave_b, b).r, crossfade);
+		float froth = smoothstep(0.43, 0.68, lace + (fn - 0.25) * 0.34);
+		foam = max(foam, drift * UV2.y * (0.085 + 0.76 * froth));
+	}
 	if (rapids.w > 0.0) {
 		vec4 plunge = rapids;
 		vec2 rel = wpos.xz - plunge.xy;

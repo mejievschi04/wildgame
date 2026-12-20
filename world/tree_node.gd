@@ -138,7 +138,7 @@ func _apply_cut_height() -> void:
 	_stump_post.position = Vector3(_trunk_c.x, cut_h * 0.5, _trunk_c.y)
 	_stump_top.scale = Vector3(r * 0.97, 0.012, r * 0.97)
 	_stump_top.position = Vector3(_trunk_c.x, cut_h, _trunk_c.y)
-	if _log_shape:
+	if _log_shape and _log_shape.shape is CylinderShape3D:
 		(_log_shape.shape as CylinderShape3D).height = height - cut_h
 
 
@@ -203,6 +203,55 @@ func _bark_v(y: float) -> float:
 	return float(l[4]) - 0.9 * (uy - float(l[0]))
 
 
+## Scans lack horizontal rings. Sample the bark at regular heights, following
+## the nearest stem through a fork instead of assuming it stays on the Y axis.
+func _scan_profile(arrays: Array, xf: Transform3D) -> Array:
+	var verts: PackedVector3Array = xf * (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var slices := {}
+	const STEP := 0.4
+	for f in range(0, idx.size(), 3):
+		for k in 3:
+			var a := verts[idx[f + k]]
+			var b := verts[idx[f + (k + 1) % 3]]
+			for j in range(maxi(1, ceili(a.y / STEP)), ceili(b.y / STEP)):
+				var p := a.lerp(b, (j * STEP - a.y) / (b.y - a.y))
+				if not slices.has(j):
+					slices[j] = []
+				slices[j].append(Vector2(p.x, p.z))
+	var levels := slices.keys()
+	levels.sort()
+	var result := []
+	var centre := Vector2.ZERO
+	var radius := 0.35
+	for j: int in levels:
+		var pts: Array = slices[j]
+		if pts.size() < 3:
+			continue
+		if result.is_empty():
+			for p: Vector2 in pts:
+				centre += p
+			centre /= pts.size()
+		var nearest := INF
+		for p: Vector2 in pts:
+			nearest = minf(nearest, p.distance_to(centre))
+		var limit := nearest + maxf(radius * 1.6, 0.28)
+		var ring := PackedVector2Array()
+		for p: Vector2 in pts:
+			if p.distance_to(centre) <= limit:
+				ring.append(p)
+		centre = Vector2.ZERO
+		for p in ring:
+			centre += p
+		centre /= ring.size()
+		radius = 0.0
+		for p in ring:
+			radius += centre.distance_to(p)
+		radius = clampf(radius / ring.size(), 0.09, 0.65)
+		result.append([j * STEP, centre.x, centre.y, radius, 1.0 - 0.9 * j * STEP, 12, 0.0])
+	return result
+
+
 func _trunk_profile() -> Array:
 	if _tree_path == AssetLib.JUNGLE_TREE:
 		return JUNGLE_TRUNK_PROFILE
@@ -219,6 +268,11 @@ func _trunk_profile() -> Array:
 			xf = (n as Node3D).transform * xf
 			n = n.get_parent()
 		var arrays := mi.mesh.surface_get_arrays(0)  # surface 0 = bark
+		if species in [&"jungle", &"pine", &"palm"] and arrays[Mesh.ARRAY_INDEX] != null:
+			var scanned := _scan_profile(arrays, xf)
+			if scanned.size() >= 2:
+				_trunk_profiles[_tree_path] = scanned
+				return scanned
 		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var tex: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV] if arrays[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
 		for i in verts.size():
@@ -291,7 +345,8 @@ func _refresh() -> void:
 	_notch.visible = false  # superseded by the real cut geometry below
 	if chop > 0 or stage != Stage.STANDING:
 		_enter_cut_mode()
-		_rebuild_cut()
+		if _stem.is_empty() or stage != Stage.FALLEN:
+			_rebuild_cut()
 	elif _cut_mode:
 		_exit_cut_mode()
 	match stage:
@@ -375,8 +430,8 @@ var _bark_mi: MeshInstance3D
 var _bark_src: Material
 var _bark_orig: Mesh
 var _surf_mats: Array[Material] = []
-var _cut_end: MeshInstance3D  # fresh-cut top of the felled trunk where the last log came off
-var _bare_for := -1  # remaining-logs count the bare trunk mesh was built for
+var _cut_end: MeshInstance3D  # remaining original bark and the newly exposed end grain
+var _stem: Array = []  # original bark triangles, without the crown, in mesh space
 var _mesh_xf := Transform3D()  # bark mesh space -> node space, tree standing
 var _upper_arrays: Array = []  # bark above the lower cut, notch removed (the part that falls)
 
@@ -385,6 +440,13 @@ var _upper_arrays: Array = []  # bark above the lower cut, notch removed (the pa
 func notch_depth() -> float:
 	var k := 1.0 if stage != Stage.STANDING else clampf(float(chop) / float(fell_hits), 0.0, 1.0)
 	return k * NOTCH_MAX * _trunk_r
+
+
+## Seat the edge just inside the sloping cut as the notch grows.
+func notch_seat() -> Vector3:
+	var depth := notch_depth()
+	var centre := Vector3(_trunk_c.x, cut_h + depth * NOTCH_SLOPE * 0.24, _trunk_c.y)
+	return to_global(centre + _toward() * (_notch_off(depth) + depth * 0.18))
 
 
 ## Far LOD: the detailed model up to LOD_DIST, the same tree with far fewer, bigger leaf cards beyond (crossfaded).
@@ -568,7 +630,7 @@ func _enter_cut_mode() -> void:
 	_cut_end = MeshInstance3D.new()
 	_cut_end.name = "CutEnd"
 	_pivot.add_child(_cut_end)
-	_bare_for = -1
+	_stem = []
 	_stump_post.visible = false
 	_stump_top.visible = false
 
@@ -586,6 +648,7 @@ func _exit_cut_mode() -> void:
 	_cut_upper = null
 	_cut_end = null
 	_upper_arrays = []
+	_stem = []
 	_stump_post.visible = true
 	_stump_top.visible = true
 
@@ -743,7 +806,6 @@ func _rebuild_cut() -> void:
 	var wood := Graybox.tex("CutWood", Color(1.22, 1.1, 0.94), 4.0)
 	var faces := _CutMesh.new(_section_bark(), wood)
 	var planes := _cut_planes(depth)
-	_bare_for = -1
 	if stage == Stage.STANDING:
 		var carved := _concat(below, _upper_arrays)
 		_bark_mi.mesh = _with_crown(carved)
@@ -824,6 +886,14 @@ func _seal(arrays: Array, planes: Array, outward: Array, faces: _CutMesh) -> voi
 		var ek: Vector2i = key
 		var pa: Vector3 = uniq[ek.x]
 		var pb: Vector3 = uniq[ek.y]
+		# A notch plane can also cross a branch well beyond the trunk.
+		if planes.size() > 1 and (planes[1] as Plane).normal != Vector3.UP:
+			var limit := cut_h + notch_depth() * NOTCH_SLOPE + 0.1
+			var centre := Vector2(_trunk_c.x, _trunk_c.y)
+			if maxf(pa.y, pb.y) > limit:
+				continue
+			if stage != Stage.STANDING and Vector2(pa.x, pa.z).distance_to(centre) > maxf(_trunk_r * 1.6, _size * 0.55):
+				continue
 		var on_plane := false
 		for p in planes.size():
 			var pl: Plane = planes[p]
@@ -972,22 +1042,50 @@ func _off_stem(arrays: Array) -> Array:
 	return _take_tris(arrays, keep)
 
 
-## Branch geometry (triangles well away from the trunk axis) dropped, so the felled trunk is a clean log; with
-## `invert`, only those branch triangles (what is lopped off). Unindexed arrays in, unindexed arrays out.
-static func _strip_branches(arrays: Array, prof: Array, invert := false) -> Array:
-	var pos: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var keep := PackedInt32Array()
-	for f in range(0, pos.size() - 2, 3):
-		var c := (pos[f] + pos[f + 1] + pos[f + 2]) / 3.0
-		var ring: Array = prof[0]
-		for e: Array in prof:
-			if float(e[0]) <= c.y:
-				ring = e
-		# Above the measured rings (they stop at 4 m) keep a generous core so the upper trunk is not dropped.
-		var lim := maxf(float(ring[3]), 0.08) * 1.45
-		if (Vector2(c.x - float(ring[1]), c.z - float(ring[2])).length() <= lim) != invert:
-			keep.append(f)
-	return _take_tris(arrays, keep)
+## The generated trees have separate tubes for the trunk and each bough. Follow
+## shared positions across UV seams so even a bent, narrow tip stays intact.
+func _split_stem() -> Array:
+	var top := _mesh_plane(Vector3.UP, Vector3.UP * _log_top(capacity))
+	var lower := _clip_arrays(_upper_arrays, top, false)
+	var pos: PackedVector3Array = lower[Mesh.ARRAY_VERTEX]
+	var connected := {}
+	if species in [&"alder", &"spruce"] and not pos.is_empty():
+		var adjacent := {}
+		var start := 0
+		for i in pos.size():
+			var key := pos[i].snapped(Vector3.ONE * 0.0001)
+			if not adjacent.has(key):
+				adjacent[key] = []
+			adjacent[key].append(i - i % 3)
+			if pos[i].y < pos[start].y:
+				start = i
+		var pending := [start - start % 3]
+		while not pending.is_empty():
+			var f: int = pending.pop_back()
+			if connected.has(f):
+				continue
+			connected[f] = true
+			for i in range(f, f + 3):
+				var key := pos[i].snapped(Vector3.ONE * 0.0001)
+				if adjacent.has(key):
+					pending.append_array(adjacent[key])
+					adjacent.erase(key)
+	var trunk := PackedInt32Array()
+	var limbs := PackedInt32Array()
+	for f in range(0, pos.size(), 3):
+		var keep := connected.has(f) or species == &"palm"
+		if species in [&"pine", &"jungle"]:
+			# Scanned bark has disconnected patches and fused forks.
+			var c := _mesh_xf * ((pos[f] + pos[f + 1] + pos[f + 2]) / 3.0)
+			var ring := _trunk_at(c.y)
+			var margin := 0.48 if species == &"jungle" else 0.14
+			keep = Vector2(c.x - ring.x, c.z - ring.y).length() <= ring.z + margin * _size
+		if keep:
+			trunk.append(f)
+		else:
+			limbs.append(f)
+	_stem = _take_tris(lower, trunk)
+	return _concat(_clip_arrays(_upper_arrays, top, true), _take_tris(lower, limbs))
 
 
 static func _take_tris(arrays: Array, keep: PackedInt32Array) -> Array:
@@ -1213,11 +1311,10 @@ class _CutMesh:
 
 # ---------------------------------------------------------------- bucking (felled trunk -> logs)
 
-## One rule for every tree: a limbed trunk is a row of identical logs. Every log in the game has the same length
-## and girth; only the bark colour tells the species apart. A taller tree simply gives more of them.
+## A fixed bucking interval along the original, tapered stem.
 const LOG_LEN := 1.5
 const LOG_R := 0.2
-const LOG_TRUNK_FRAC := 0.7  # share of the tree above the cut that is straight enough to buck
+const LOG_TRUNK_FRAC := 0.7
 const LOG_MIN := 2
 const LOG_MAX := 12
 const LOG_TINT := {
@@ -1233,11 +1330,6 @@ static var _log_meshes: Dictionary = {}
 ## How many logs a tree of this height gives (fixed per tree, independent of where it was cut).
 static func logs_for_height(h: float) -> int:
 	return clampi(int((h - CUT_MAX) * LOG_TRUNK_FRAC / LOG_LEN), LOG_MIN, LOG_MAX)
-
-
-## Length of the logs still on the limbed trunk.
-func _trunk_len_left() -> float:
-	return LOG_LEN * float(maxi(remaining, 0))
 
 
 ## Height (along the trunk, node space as if standing) of the trunk's end with n logs left on it.
@@ -1279,53 +1371,83 @@ static func log_mesh(p_species: StringName, n: int) -> ArrayMesh:
 	return m
 
 
-## Sideways shift (node space, tree standing) that lays the thinner log row on the ground the real trunk lay on.
-func _bare_drop() -> Vector3:
-	var d := Basis(_axis(), final_angle).inverse() * Vector3.DOWN
-	d.y = 0.0
-	if d.length() < 0.01:
-		return Vector3.ZERO
-	return d.normalized() * maxf(_trunk_r - LOG_R, 0.0)
+## Clip the actual bark between two saw cuts. Keep the UVs, normals and tangents.
+## The butt already has its angled face on _cut_upper.
+func _section(lo: float, hi: float, pickup: bool) -> ArrayMesh:
+	var bark := _clip_arrays(_stem, _mesh_plane(Vector3.UP, Vector3.UP * hi), false)
+	var planes := [Plane(Vector3.UP, hi)]
+	var normals := [Vector3.UP]
+	if lo > cut_h:
+		bark = _clip_arrays(bark, _mesh_plane(Vector3.UP, Vector3.UP * lo), true)
+		planes.append(Plane(Vector3.UP, lo))
+		normals.append(Vector3.DOWN)
+	var mesh := ArrayMesh.new()
+	var verts: PackedVector3Array = bark[Mesh.ARRAY_VERTEX]
+	if verts.is_empty():
+		return mesh
+	var faces := _CutMesh.new(_bark_src, Graybox.tex("CutWood", Color(1.22, 1.1, 0.94), 4.0))
+	_seal(bark, planes, normals, faces)
+	var basis := _mesh_xf.basis.orthonormalized()
+	var ns: PackedVector3Array = bark[Mesh.ARRAY_NORMAL]
+	var ts: PackedFloat32Array = bark[Mesh.ARRAY_TANGENT] if bark[Mesh.ARRAY_TANGENT] != null else PackedFloat32Array()
+	for i in verts.size():
+		verts[i] = _mesh_xf * verts[i]
+		ns[i] = basis * ns[i]
+		if not ts.is_empty():
+			var j := i * 4
+			var tangent := basis * Vector3(ts[j], ts[j + 1], ts[j + 2])
+			ts[j] = tangent.x
+			ts[j + 1] = tangent.y
+			ts[j + 2] = tangent.z
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, bark)
+	mesh.surface_set_material(0, _bark_src)
+	var caps := faces.commit()
+	if pickup and lo == cut_h:
+		_append_faces(caps, _cut_upper.mesh)
+	_append_faces(mesh, caps)
+	return mesh
 
 
-## Centre of the bare trunk's axis at standing height y (node space).
-func _bare_centre(y: float) -> Vector3:
-	return Vector3(_trunk_c.x, y, _trunk_c.y) + _bare_drop()
+static func _append_faces(mesh: ArrayMesh, src: Mesh) -> void:
+	for i in src.get_surface_count():
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, src.surface_get_arrays(i))
+		mesh.surface_set_material(mesh.get_surface_count() - 1, src.surface_get_material(i))
 
 
-## Limbed: the model trunk is replaced by the row of logs still on it, the same for every tree.
 func _make_bare_trunk() -> void:
-	if not _cut_mode or _bare_for == remaining or _cut_end == null:
+	if not _cut_mode or _cut_end == null or remaining <= 0:
 		return
-	_bare_for = remaining
-	if _bark_mi:
-		_bark_mi.visible = false
-	if _cut_upper:
-		_cut_upper.visible = false
-	if remaining <= 0:
-		_cut_end.mesh = null
+	if _stem.is_empty():
+		_split_stem()
+	var section := _section(cut_h, _log_top(remaining), false)
+	if section.get_surface_count() == 0:
 		return
-	_cut_end.mesh = _log_mesh(remaining)
-	_cut_end.position = Vector3(0, -cut_h, 0) + _bare_centre(cut_h + _trunk_len_left() * 0.5)
+	_bark_mi.visible = false
+	_cut_upper.visible = true
+	_cut_end.mesh = section
+	_cut_end.position = Vector3.DOWN * cut_h
 
 
-## Cuts the top log off the felled trunk: an identical log rolls away, to be shouldered or split.
+## Cuts the top log off the felled trunk: the same bark slice rolls away, to be shouldered or split.
 func _buck_log() -> void:
 	var world := _world()
 	if world == null:
 		return
-	var c := _bare_centre(_log_top(remaining) - LOG_LEN * 0.5)
+	var section := _section(_log_top(remaining - 1), _log_top(remaining), true)
+	var box := section.get_aabb()
+	var c := box.get_center()
+	var radius := clampf((box.size.x + box.size.z) * 0.25, 0.06, 0.8)
 	var log := LogPiece.new()
 	log.name = "Log_%s_%d" % [node_id, remaining]
 	log.species = species
-	log.setup_log(ItemStack.new(&"log", 1), _log_mesh(1), LOG_R, LOG_LEN)
+	log.setup_log(ItemStack.new(&"log", 1), section, radius, LOG_LEN)
 	# The new log overlaps the trunk it was cut from until the trunk's collider is shortened: without an
 	# exception the physics pushes them apart violently (the log used to shoot metres into the air).
 	log.add_collision_exception_with(self)
 	world.pickups_root.add_child(log)
 	var xf := _pivot.global_transform * Transform3D(Basis(), Vector3(0, -cut_h, 0)) * Transform3D(Basis(), c)
 	var o := xf.origin
-	o.y = maxf(o.y, world.height_at(o.x, o.z) + LOG_R + 0.05)  # never inside the ground (it would fall through)
+	o.y = maxf(o.y, world.height_at(o.x, o.z) + radius + 0.05)
 	log.global_transform = Transform3D(xf.basis.orthonormalized(), o)
 	# Rolls off sideways a little, as a freshly cut log does, then settles.
 	var side := _axis() * (1.0 if randf() < 0.5 else -1.0)
@@ -1353,12 +1475,9 @@ func _axis() -> Vector3:
 func _place_log_shape() -> void:
 	var b := Basis(_axis(), final_angle)
 	var length := height - cut_h
-	if stage == Stage.FALLEN and limbed():
-		var row := CylinderShape3D.new()
-		row.height = maxf(_trunk_len_left(), 0.3)
-		row.radius = LOG_R
-		_log_shape.shape = row
-		_log_shape.transform = Transform3D(b, _log_base() + b * (_bare_drop() + Vector3(0, row.height * 0.5, 0)))
+	if stage == Stage.FALLEN and limbed() and _cut_end.mesh:
+		_log_shape.shape = _cut_end.mesh.create_trimesh_shape()
+		_log_shape.transform = _pivot.transform * _cut_end.transform
 		return
 	if stage == Stage.FALLEN and _bark_mi != null and _bark_mi.mesh != null:
 		# The measured "single stem" stops at the first branch whorl, a metre or two up. The trunk you see
@@ -1481,10 +1600,11 @@ func on_hit(player: Node, item: ItemData) -> bool:
 			_refresh()
 		return true
 	# FALLEN: buck into logs -- chips come off the log's surface where the axe bit.
-	var bite := _log_surface_point(point)
-	_chips(bite[0], bite[1], true)
-	_sawdust(bite[0], bite[1])
-	Sfx.play(&"axe_chop", bite[0], -2.0)
+	var ray := player.get("ray") as RayCast3D
+	var normal := ray.get_collision_normal() if _ray_hits_me(player) else Vector3.UP
+	_chips(point, normal, true)
+	_sawdust(point, normal)
+	Sfx.play(&"axe_chop", point, -2.0)
 	_buck_log()
 	remaining -= 1
 	if remaining <= 0:
@@ -1502,9 +1622,7 @@ const CROWN_FADE := 1.6
 func _crown_collapse() -> void:
 	if _bark_mi == null or not is_inside_tree() or _upper_arrays.is_empty():
 		return
-	var top := _mesh_plane(Vector3.UP, Vector3(0, _log_top(remaining), 0))
-	var twigs := _concat(_clip_arrays(_upper_arrays, top, true),
-		_strip_branches(_clip_arrays(_upper_arrays, top, false), _trunk_profile(), true))
+	var twigs := _split_stem()
 	var m := ArrayMesh.new()
 	var mats: Array[Material] = []
 	if (twigs[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() >= 3:
@@ -1645,26 +1763,6 @@ static func _scar_mesh() -> Mesh:
 		m.size = Vector3(0.11, 0.025, 0.012)
 		_scar_m = m
 	return _scar_m
-
-
-## Where an axe aimed at `aim` (world) bites into the lying trunk: [point on the bark, outward normal].
-func _log_surface_point(aim: Vector3) -> Array:
-	var b := Basis(_axis(), final_angle)
-	var base := to_global(_log_base())
-	var dir := global_basis * (b * Vector3.UP)
-	var bare := limbed()
-	if bare:
-		base = to_global(_log_base() + b * _bare_drop())
-	var reach := maxf(_trunk_len_left() - 0.2, 0.3) if bare else (height - cut_h) * 0.8
-	var along := clampf((aim - base).dot(dir), 0.3, reach)
-	var q := base + dir * along
-	var normal := aim - q
-	normal -= dir * normal.dot(dir)
-	if normal.length() < 0.01:
-		normal = Vector3.UP
-	normal = normal.normalized()
-	var r := LOG_R if bare else _trunk_at(cut_h + along).z
-	return [q + normal * r, normal]
 
 
 # ---------------------------------------------------------------- felling
@@ -2188,5 +2286,6 @@ func load_state(d: Dictionary) -> void:
 	# older saves had no crown on felled trunks
 	limb = int(d.get("limb", LIMB_HITS if st == Stage.FALLEN else 0))
 	regrow_left = float(d.get("g", 0.0))
+	_stem = []
 	stage = Stage.FALLEN if st == Stage.FALLING else st as Stage
 	_refresh()

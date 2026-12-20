@@ -39,7 +39,59 @@ func build(c: UndergroundCave) -> void:
 	add_child(fx)
 	fx.build(self)
 	_out_of_the_sun(self)
+	_dress_rim()
 	_spawn_residents()
+
+
+## Pockets of broken stone and low vegetation on the actual bank, in daylight.
+## Keep the walking line clear and give these small pieces no collision.
+func _dress_rim() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(String(cave.def.id) + "_rim")
+	var plants: Array = AssetLib.PLANTS[&"broadleaf" if cave.def.id == &"varkai_grotto" else &"fern"]
+	var stones: Array = AssetLib.ROCKS[&"small"]
+	var patches := {}
+	for opening in cave.openings:
+		for i in 42:
+			var centre := Vector2(opening.x, opening.z) + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(1.0, opening.y + 4.0)
+			var col := cave._col(centre.x, centre.y)
+			if col < 0 or cave.rim_distance[col] < 5 or cave.rim_distance[col] > 11:
+				continue
+			var leafy := rng.randf() < 0.42 and world.normal_at(centre.x, centre.y).y > 0.8
+			var paths := plants if leafy else stones
+			var path: String = paths[rng.randi_range(0, 1)]
+			var mesh := AssetLib.coarse_mesh(path, 1100)
+			var bounds := mesh.get_aabb()
+			for j in rng.randi_range(3, 7):
+				var p := centre + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.0, 1.35)
+				col = cave._col(p.x, p.y)
+				if col < 0 or cave.rim_distance[col] < 5 or cave.rim_distance[col] >= UndergroundCave.RIM_CELLS:
+					continue
+				var at := world.ground_point(p.x, p.y)
+				var n := world.normal_at(p.x, p.y)
+				if n.y < 0.58 or cave.floor_at(at + Vector3.UP) > at.y + 0.22:
+					continue
+				var width := rng.randf_range(0.42, 1.15) if leafy else rng.randf_range(0.09, 0.64)
+				var scale_factor := width / maxf(maxf(bounds.size.x, bounds.size.z), 0.01)
+				var basis := Basis(Quaternion(Vector3.UP, n)) * Basis(Vector3.UP, rng.randf() * TAU)
+				var anchor := bounds.get_center()
+				anchor.y = bounds.position.y + bounds.size.y * (0.08 if leafy else 0.42)
+				var xf := Transform3D(basis.scaled(Vector3.ONE * scale_factor), at)
+				xf.origin -= xf.basis * anchor
+				if not patches.has(mesh):
+					patches[mesh] = []
+				patches[mesh].append(xf)
+	for mesh: Mesh in patches:
+		var batch := MultiMesh.new()
+		batch.transform_format = MultiMesh.TRANSFORM_3D
+		batch.mesh = mesh
+		batch.instance_count = patches[mesh].size()
+		for i in batch.instance_count:
+			batch.set_instance_transform(i, patches[mesh][i])
+		var patch := MultiMeshInstance3D.new()
+		patch.multimesh = batch
+		patch.visibility_range_end = 75.0
+		add_child(patch)
 
 
 ## The animals that live here (CaveDefinition.residents): each in its den, back there a while after it is gone
@@ -164,7 +216,9 @@ func _formations() -> void:
 		var xf := Transform3D((tilt * Basis(Vector3.UP, float(s[4]))).scaled(Vector3.ONE * sc), at - Vector3.UP * sc * 0.25)
 		add.call("rubble", int(s[5]) % CaveFormations.VARIANTS, xf, at + Vector3.UP * 0.4, 0.35, 0.0)
 		if sc > 0.45:
-			Graybox.add_shape(bodies, SphereShape3D.new(), at + Vector3.UP * sc * 0.15).scale = Vector3.ONE * sc * 0.7
+			var hull := Graybox.add_shape(bodies, SphereShape3D.new(), at + Vector3.UP * sc * 0.15)
+			hull.scale = Vector3.ONE * sc * 0.7
+			hull.disabled = false
 	for key: String in buckets:
 		var parts := key.split("|")
 		var list: Array = buckets[key]

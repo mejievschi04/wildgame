@@ -31,8 +31,9 @@ uniform vec4 hole = vec4(0.0);
 // hillside, cut open, is). cave_cover = 1 on that copy, which uses this material too. One mask and its rect (x0, z0,
 // x1, z1) per cave; an unused slot has an empty rect.
 const int CAVE_HOLES = 4;
-uniform sampler2D cave_hole_tex[CAVE_HOLES] : filter_nearest;  // (an empty slot has a zero rect: never sampled)
+uniform sampler2D cave_hole_tex[CAVE_HOLES] : filter_linear, repeat_disable;
 uniform vec4 cave_hole_rect[CAVE_HOLES];
+uniform vec4 cave_loaded = vec4(0.0);
 instance uniform float cave_cover = 0.0;
 
 varying vec3 wpos;
@@ -48,13 +49,15 @@ void fragment() {
 	if (far_mesh && wpos.x > hole.x && wpos.z > hole.y && wpos.x < hole.z && wpos.z < hole.w) {
 		discard;
 	}
-	if (cave_cover < 0.5) {
-		for (int i = 0; i < CAVE_HOLES; i++) {
-			vec4 r = cave_hole_rect[i];
-			if (wpos.x > r.x && wpos.z > r.y && wpos.x < r.z && wpos.z < r.w) {
-				if (texture(cave_hole_tex[i], (wpos.xz - r.xy) / (r.zw - r.xy)).r > 0.5) {
-					discard;
-				}
+	float cave_rim = 0.0;
+	for (int i = 0; i < CAVE_HOLES; i++) {
+		vec4 r = cave_hole_rect[i];
+		if (wpos.x > r.x && wpos.z > r.y && wpos.x < r.z && wpos.z < r.w) {
+			vec2 uv_cut = (wpos.xz - r.xy) / (r.zw - r.xy);
+			cave_rim = texture(cave_hole_tex[i], uv_cut).g;
+			if (cave_cover < 0.5 && cave_loaded[i] > 0.5) {
+				ivec2 cell = ivec2(uv_cut * vec2(textureSize(cave_hole_tex[i], 0)));
+				if (texelFetch(cave_hole_tex[i], cell, 0).r > 0.5) { discard; }
 			}
 		}
 	}
@@ -117,6 +120,12 @@ void fragment() {
 	// the open tundra keeps a mosaic: snow fills the hollows, the wind strips the crests, lichen shows between
 	float tundra_snow = tn * (0.2 + 0.8 * hollow) * (1.0 - 0.85 * scour) * (1.0 - smoothstep(0.42, 0.68, slope));
 	snow = clamp(max(snow, max(cover, tundra_snow)) * (1.0 + 0.2 * snow_loading), 0.0, 1.0);
+	// On the north massif, expose the new ribs using the actual surface normal.
+	// The pre-baked ridge mask predates these folds.
+	float massif = 1.0 - smoothstep(0.62, 1.0, length((wpos.xz - vec2(200.0, -3704.0)) / vec2(680.0, 450.0)));
+	float ledge = massif * smoothstep(0.095, 0.36, slope + 0.14 * (n1 - 0.5) + 0.07 * (n2 - 0.5));
+	rock = max(rock, ledge);
+	snow *= 1.0 - ledge * 0.94;
 	if (cam_d < 28.0 && snow>0.01) {
 		for (int i=0;i<4;i++) {
 			float melt = (1.0-smoothstep(3.8,8.5,distance(wpos,local_heat[i].xyz)))*local_heat[i].w;
@@ -126,6 +135,15 @@ void fragment() {
 	// scree: loose stones on the mountains' middling slopes and in their gullies, below the bare rock
 	float scree = max(smoothstep(0.1, 0.22, slope + (n2 - 0.5) * 0.1) * smoothstep(25.0, 70.0, h), gully * 0.8)
 		* (1.0 - smoothstep(0.55, 0.9, forest)) * (1.0 - 0.8 * rr);
+	float fan = massif * smoothstep(0.035, 0.15, slope) * (1.0 - smoothstep(0.16, 0.31, slope)) * scour;
+	scree = max(scree, fan);
+	// Water sorts loose gravel onto the approach. Exposed ribs break through
+	// the soil on the flanks, with patches of the local ground left between.
+	float wash = smoothstep(0.12, 0.97, cave_rim + (n2 - 0.5) * 0.48) * cave_rim;
+	pebbles = max(pebbles, wash * (0.68 - 0.4 * slope));
+	scree = max(scree, wash * (0.24 + 0.58 * n1));
+	rock = max(rock, wash * smoothstep(0.04, 0.35, slope + (n2 - 0.5) * 0.21));
+	snow *= 1.0 - fan * 0.68;
 	// Apply in priority order (each layer covers the ones below it).
 	w[0] *= (1.0 - mud); w[1] *= (1.0 - mud); w[7] *= (1.0 - mud); w[9] *= (1.0 - mud);
 	w[2] = mud * (1.0 - pebbles);
@@ -138,7 +156,11 @@ void fragment() {
 	for (int i = 0; i < 10; i++) { w[i] *= (1.0 - snow); }
 	w[5] = snow;
 
-	vec2 uv = wpos.xz * tile;
+	// Offset the soil scans gradually across each meadow. Keep close-range texel density.
+	vec2 field_noise = vec2(texture(macro_noise, wpos.xz * 0.0013 + vec2(0.41, 0.07)).r,
+		texture(macro_noise, wpos.xz * 0.0041 + vec2(0.13, 0.77)).r);
+	vec2 drift = (field_noise - 0.5) * vec2(16.0, 6.0);
+	vec2 uv = (wpos.xz + drift * 0.65) * tile;
 	// The ground is seen almost edge-on, so the hardware picks a blurry mip by about 8 m. Hold a sharp
 	// mip through the first few dozen metres, then ease back so the horizon does not shimmer.
 	float lod_bias = mix(-1.35, -0.35, smoothstep(12.0, 95.0, cam_d));
@@ -347,14 +369,19 @@ void fragment() {
 	alb = mix(alb, alb * vec3(0.88, 0.92, 0.74), far * w[1] * (1.0 - wet));
 	// Past the 3D grass the field keeps its tussocks: dark gaps and pale heads at two scales. Without them the meadow
 	// turned into a mown lawn where the cards stopped.
-	float tus = texture(macro_noise, wpos.xz * 0.43 + vec2(0.19, 0.47), -0.7).r * 0.6 + texture(macro_noise, wpos.xz * 0.15 + vec2(0.83, 0.21), -0.7).r * 0.4;
+	vec2 meadow_uv = wpos.xz + drift + vec2(n1, field_noise.y) * 1.4;
+	vec2 clump_uv = mat2(vec2(0.92, 0.392), vec2(-0.392, 0.92)) * meadow_uv;
+	float tus = texture(macro_noise, clump_uv * 0.31 + vec2(0.19, 0.47), -0.4).r * 0.55
+		+ texture(macro_noise, meadow_uv * 0.092 + vec2(0.83, 0.21), -0.4).r * 0.45;
 	float tussock = smoothstep(grass_radius * 0.45, grass_radius * 0.95, cam_d) * grassy * (1.0 - wet);
-	alb *= mix(vec3(1.0), mix(vec3(0.5, 0.56, 0.52), vec3(1.34, 1.24, 1.02), smoothstep(0.3, 0.7, tus)), tussock * 0.85);
+	alb *= mix(vec3(1.0), mix(vec3(0.5, 0.56, 0.52), vec3(1.34, 1.24, 1.02), smoothstep(0.3, 0.7, tus)), tussock * 0.55);
+	float verge = smoothstep(0.12, 0.7, h) * (1.0 - smoothstep(1.0, 4.0 + 3.0 * n1, h));
+	alb *= mix(vec3(1.0), vec3(0.57, 0.86, 0.59), verge * grassy * smoothstep(0.23, 0.66, field_noise.y + 0.22 * n1));
 	// Macro variation: seen from a ridge the valley was one flat green. Broad fields of fresher and drier grass,
 	// lighter crests and darker hollows give the far land the patchwork a real landscape has.
 	float fk = smoothstep(60.0, 450.0, cam_d);
-	float fm1 = texture(macro_noise, wpos.xz * 0.0013 + vec2(0.41, 0.07)).r;
-	float fm2 = texture(macro_noise, wpos.xz * 0.0041 + vec2(0.13, 0.77)).r;
+	float fm1 = field_noise.x;
+	float fm2 = field_noise.y;
 	vec3 field = mix(vec3(0.82, 0.9, 0.7), vec3(1.14, 1.05, 0.82), smoothstep(0.3, 0.7, fm1)) * (0.86 + 0.28 * fm2);
 	alb = mix(alb, alb * field, fk * (1.0 - w[5]) * (1.0 - wet) * 0.75);
 	alb *= 1.0 + (crest * 0.14 - hollow * 0.16) * fk * (1.0 - w[5]);

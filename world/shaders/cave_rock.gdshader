@@ -13,6 +13,7 @@ uniform sampler2DArray albedo_tex : source_color, filter_linear_mipmap_anisotrop
 uniform sampler2DArray normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray arm_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D noise_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform sampler2DArray hillside_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float scale = 0.36;          // repeats per metre
 uniform bool instanced = false;      // MultiMesh formations: sky / wet / flowstone come from INSTANCE_CUSTOM
 uniform vec3 tint = vec3(1.0);
@@ -143,6 +144,13 @@ void fragment() {
 	alb = mix(alb, alb * vec3(1.08, 1.06, 1.03) + 0.04, vcus.g * 0.6);  // pale, smoothed rock (the painted halls)
 	// moss and lichen only where daylight reaches (the mouths, under the chimney)
 	float sky = vcol.g;
+	// Continue the hill's loose stone over sunlit shelves, fading into the
+	// cave's own sediment in shelter. Leave vertical faces and deep rooms alone.
+	float bank = smoothstep(0.34, 0.95, sky) * smoothstep(0.48, 0.9, n.y) * (1.0 - flow);
+	if (bank > 0.01 && !instanced) {
+		vec3 grit = texture(hillside_tex, vec3(wpos.xz * 0.3, 8.0)).rgb;
+		alb = mix(alb, grit, bank * smoothstep(0.23, 0.7, macro2) * 0.78);
+	}
 	float moss = smoothstep(0.06, 0.3, sky) * smoothstep(0.35, 0.65, macro2 + vcol.r * 0.25) * (0.4 + 0.6 * smoothstep(-0.3, 0.6, n.y));
 	alb = mix(alb, alb * vec3(0.55, 0.72, 0.38) + vec3(0.01, 0.03, 0.0), moss * 0.8);
 	// soot over old hearths

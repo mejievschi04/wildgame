@@ -14,6 +14,9 @@ var history := {}
 var _planes: Array[PlaneMesh] = []
 var _empty: ImageTexture
 var _clock := 0.0
+var _pending: Array[Vector2i] = []
+var _samples := {}
+var _center := Vector2i.ZERO
 var _effects: Node3D
 
 func _ready() -> void:
@@ -51,10 +54,17 @@ func _process(dt: float) -> void:
 	snowfall += dt * rain * (0.0009 + 0.0006*world.weather.wind)
 	loading = clampf(loading + dt*(rain*0.0012 - (1.0-rain)*0.00012),0,1)
 	_clock -= dt
-	if _clock <= 0:
+	var focus := key(Vector2(world.player.global_position.x, world.player.global_position.z))
+	if (_clock <= 0 and _pending.is_empty()) or focus != _center:
 		_clock = 0.22
 		RenderingServer.global_shader_parameter_set(&"snow_loading",loading)
-		stream(world.player.global_position)
+		stream(world.player.global_position, true)
+	elif not _pending.is_empty():
+		var k: Vector2i = _pending.pop_front()
+		_load(k)
+		_update_tile(k, world.player.global_position, {})
+		if _pending.is_empty():
+			_samples.clear()
 	for k: Vector2i in active:
 		var t: Dictionary = active[k]
 		if t.dirty:
@@ -65,8 +75,11 @@ func _process(dt: float) -> void:
 			else:
 				t.tex.update(t.img)
 
-func stream(at: Vector3) -> void:
+func stream(at: Vector3, incremental := false) -> void:
 	var center := key(Vector2(at.x,at.z))
+	_center = center
+	_pending.clear()
+	_samples.clear()
 	var sources := PackedVector4Array()
 	for fire: Campfire in get_tree().get_nodes_in_group("campfire"):
 		if fire.global_position.distance_squared_to(at) < 900 and fire.heat() > 0:
@@ -76,28 +89,47 @@ func stream(at: Vector3) -> void:
 				break
 	sources.resize(4)
 	world._terrain_mat.set_shader_parameter("local_heat",sources)
+	var snowy := climate(at) >= 0.015
 	for k: Vector2i in active.keys():
-		if (k-center).abs().length_squared() > 2 or climate(at) < 0.015:
+		if (k-center).abs().length_squared() > 2 or not snowy:
 			_unload(k)
-	if climate(at) < 0.015:
+	if not snowy:
 		return
+	var warmth := {}
+	if not active.has(center):
+		_load(center)
 	for z in range(-1,2):
 		for x in range(-1,2):
 			var k := center + Vector2i(x,z)
 			if not active.has(k):
+				if incremental:
+					_pending.append(k)
+					continue
 				_load(k)
-			var t: Dictionary = active[k]
-			var uv := (Vector2(at.x,at.z)-origin(k))/TILE
-			var near := uv.distance_to(uv.clamp(Vector2.ZERO,Vector2.ONE)) < 0.99
-			t.mesh.mesh = _planes[0 if near else 1]
-			t.mat.set_shader_parameter("recovery",snowfall-float(t.epoch))
-			t.mat.set_shader_parameter("loading",loading)
-			var heat := Vector4.ZERO
-			for i in 4:
-				var p := origin(k)+Vector2(i%2,i/2)*TILE
-				heat[i] = world.get_warmth_at(world.ground_point(p.x,p.y))*0.017
-			t.mat.set_shader_parameter("heat",heat)
-			t.heat = heat
+			_update_tile(k, at, warmth)
+	if _pending.is_empty():
+		_samples.clear()
+	else:
+		var focus := Vector2(at.x, at.z) - Vector2.ONE * TILE * 0.5
+		_pending.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+			return origin(a).distance_squared_to(focus) < origin(b).distance_squared_to(focus))
+
+func _update_tile(k: Vector2i, at: Vector3, warmth: Dictionary) -> void:
+	var t: Dictionary = active[k]
+	var uv := (Vector2(at.x,at.z)-origin(k))/TILE
+	var near := uv.distance_to(uv.clamp(Vector2.ZERO,Vector2.ONE)) < 0.99
+	t.mesh.mesh = _planes[0 if near else 1]
+	t.mat.set_shader_parameter("recovery",snowfall-float(t.epoch))
+	t.mat.set_shader_parameter("loading",loading)
+	var heat := Vector4.ZERO
+	for i in 4:
+		var corner := k + Vector2i(i%2,i/2)
+		if not warmth.has(corner):
+			var p := origin(corner)
+			warmth[corner] = world.get_warmth_at(world.ground_point(p.x,p.y))*0.017
+		heat[i] = warmth[corner]
+	t.mat.set_shader_parameter("heat",heat)
+	t.heat = heat
 
 func _load(k: Vector2i) -> void:
 	var o := origin(k)
@@ -106,14 +138,18 @@ func _load(k: Vector2i) -> void:
 	var hi := -INF
 	for z in 7:
 		for x in 7:
-			var p := o + Vector2(x-1,z-1)*ForestWorld.BAKE_CELL
-			var at := world.ground_point(p.x,p.y)
-			var depth := base_depth(at)
-			if depth > 0 and not world.weather.is_exposed(at+Vector3.UP*0.05):
-				depth = 0
-			ground.set_pixel(x,z,Color(at.y,depth,0,1))
-			lo = minf(lo,at.y)
-			hi = maxf(hi,at.y)
+			var sample_key := k*4 + Vector2i(x-1,z-1)
+			if not _samples.has(sample_key):
+				var p := o + Vector2(x-1,z-1)*ForestWorld.BAKE_CELL
+				var at := world.ground_point(p.x,p.y)
+				var depth := base_depth(at)
+				if depth > 0 and not world.weather.is_exposed(at+Vector3.UP*0.05):
+					depth = 0
+				_samples[sample_key] = Color(at.y,depth,0,1)
+			var sample: Color = _samples[sample_key]
+			ground.set_pixel(x,z,sample)
+			lo = minf(lo,sample.r)
+			hi = maxf(hi,sample.r)
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://world/shaders/snow_pack.gdshader")
 	mat.set_shader_parameter("tile",TILE)
@@ -253,6 +289,9 @@ func save_state() -> Dictionary:
 	return {"tiles":tiles,"resolution":RES,"loading":loading,"snowfall":snowfall}
 
 func restore(state: Dictionary) -> void:
+	_pending.clear()
+	_samples.clear()
+	_clock = 0.0
 	for k: Vector2i in active.keys():
 		_unload(k)
 	history.clear()

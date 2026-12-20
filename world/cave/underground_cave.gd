@@ -11,6 +11,7 @@ extends Node3D
 
 signal entered(cave: UndergroundCave)
 signal fully_loaded(cave: UndergroundCave)
+signal unloaded
 
 const CAVE_GROUP := &"cave_rock"
 const MAX_TASKS := 3
@@ -39,6 +40,11 @@ var vox := 0.5
 var floors := PackedFloat32Array()
 var ceils := PackedFloat32Array()
 var hole := PackedByteArray()
+# The baked hillside extends six four-neighbour steps past the aperture.
+# Reserve its outer three steps for capsule clearance and the blend into the hill.
+const CUT_CELLS := 3
+const RIM_CELLS := 14
+var rim_distance := PackedByteArray()
 var water_level := PackedFloat32Array()
 var water_flow := PackedFloat32Array()
 # coarse grid (2 m): sky light reaching the air, and the room of each air cell
@@ -108,6 +114,7 @@ func _load_grids() -> void:
 	ceils = raw.slice(o, o + n * levels * 4).to_float32_array()
 	o += n * levels * 4
 	hole = raw.slice(o, o + n)
+	_measure_rim()
 	o += n
 	water_level = raw.slice(o, o + n * 4).to_float32_array()
 	o += n * 4
@@ -121,6 +128,31 @@ func _load_grids() -> void:
 	cam_vis = raw.slice(o, o + m)
 	o += m
 	cam_room = raw.slice(o, o + m)
+
+
+## Match the four-neighbour expansion in gen_cave.py. The same field drives
+## the terrain cut, the player's collision handover and the exposed soil.
+func _measure_rim() -> void:
+	rim_distance.resize(hole.size())
+	rim_distance.fill(RIM_CELLS)
+	var queue := PackedInt32Array()
+	for i in hole.size():
+		if hole[i]:
+			rim_distance[i] = 0
+			queue.append(i)
+	var head := 0
+	while head < queue.size():
+		var i := queue[head]
+		head += 1
+		var next := rim_distance[i] + 1
+		if next >= RIM_CELLS:
+			continue
+		for j: int in [i - 1, i + 1, i - nx, i + nx]:
+			if j < 0 or j >= hole.size() or absi(j % nx - i % nx) > 1:
+				continue
+			if rim_distance[j] > next:
+				rim_distance[j] = next
+				queue.append(j)
 
 
 static func _read_packed(path: String) -> PackedByteArray:
@@ -229,9 +261,9 @@ func terrain_ghost(p: Vector3) -> bool:
 		return false
 	if not is_ready_near(p):
 		return false
-	for off: Vector2 in [Vector2.ZERO, Vector2(0.4, 0), Vector2(-0.4, 0), Vector2(0, 0.4), Vector2(0, -0.4)]:
-		if hole_at(p.x + off.x, p.z + off.y):
-			return true
+	var col := _col(p.x, p.z)
+	if col >= 0 and rim_distance[col] <= CUT_CELLS + 1:
+		return true
 	return in_cave_air(p + Vector3.UP * 0.3)
 
 
@@ -351,6 +383,8 @@ func distance_to(p: Vector3) -> float:
 
 ## The chunks under p are in (meshes and collision), or the cave is not streaming at all there.
 func is_ready_near(p: Vector3) -> bool:
+	if _state == 0:
+		return false
 	if _state == 2:
 		return true
 	for i in _chunks.size():
@@ -371,6 +405,7 @@ func is_loaded() -> bool:
 func load_now() -> void:
 	if _state == 2:
 		return
+	_cancel_tasks()
 	for i in _chunks.size():
 		if not _nodes.has(i):
 			_integrate(i, _decode(i))
@@ -402,6 +437,7 @@ func _unload() -> void:
 		dressing.queue_free()
 		dressing = null
 	_state = 0
+	unloaded.emit()
 
 
 func _process(_delta: float) -> void:
@@ -508,6 +544,19 @@ func _decode(i: int) -> Dictionary:
 			var uvs := PackedVector2Array()
 			uvs.resize(nv)
 			for k in nv:
+				# Keep the carved lip. Ease only the outer, upward-facing skirt onto
+				# the live terrain before building either the render or physics mesh.
+				var v := verts[k]
+				var col := _col(v.x, v.z)
+				if col >= 0 and normals[k].y > 0.45:
+					var d := float(rim_distance[col])
+					var blend := smoothstep(1.0, 4.0, d)
+					var h := ForestWorld.bake_height(v.x, v.z)
+					if absf(h - v.y) < 0.55:
+						verts[k].y = lerpf(v.y, h - 0.035 * smoothstep(4.0, 6.0, d), blend)
+						var normal := Vector3(ForestWorld.bake_height(v.x - 0.5, v.z) - ForestWorld.bake_height(v.x + 0.5, v.z),
+							1.0, ForestWorld.bake_height(v.x, v.z - 0.5) - ForestWorld.bake_height(v.x, v.z + 0.5)).normalized()
+						normals[k] = normals[k].lerp(normal, blend).normalized()
 				var t := TerrainLod._tangent(normals[k])
 				tangents[k * 4] = t.x
 				tangents[k * 4 + 1] = t.y
@@ -564,10 +613,13 @@ func _integrate(i: int, data: Dictionary) -> void:
 	body.add_to_group(CAVE_GROUP)
 	body.add_to_group("terrain")
 	var shape := ConcavePolygonShape3D.new()
-	shape.backface_collision = true
+	# Each wall already faces its own air. A reverse face underneath the
+	# hillside can pin a capsule between the cover and the heightmap.
+	shape.backface_collision = false
 	shape.set_faces(data.faces)
 	var cs := CollisionShape3D.new()
 	cs.shape = shape
+	cs.disabled = false
 	body.add_child(cs)
 	add_child(body)
 	_nodes[i] = [mi, body]

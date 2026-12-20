@@ -1370,8 +1370,7 @@ func give_item(id: StringName, count: int, durability: int = -1) -> void:
 ## miss), "cam" ([wind-up, through] view offset, degrees pitch/yaw/roll: the body coils and uncoils with the arm; it
 ## is zero at the contact so the hit ray is where the player aimed), "kick" (the view's jolt when the blade stops in
 ## something), "hold" (seconds held at the top of the wind-up), "roll" (degrees the item turns round its handle from
-## its combat hold for this blow, the fist kept: the combat hold has the axe's edge facing left for the sideways
-## swing; the overhead chop turns it 90° to face forward, so it comes down edge first instead of cutting sideways).
+## its combat hold for this blow, the fist kept). The axe's local -X edge leads both blows.
 const MOVES := {
 	# cocked up and to the right with the fist still in the corner, swept edge-first onto the crosshair, and on a
 	# miss on to the left. The arc stays short enough that the hand never leaves the view.
@@ -1382,7 +1381,7 @@ const MOVES := {
 		"hold": 0.05, "t": [0.17, 0.1, 0.36]},
 	# raised over the right shoulder with the head still in view, then brought down edge-first (roll) onto the
 	# crosshair, and on a miss a short way past it. The hand stays in the frame the whole way.
-	&"overhead": {"windup": [Vector3(24, -18, -4), Vector3(0.04, 0.09, 0.02), 0.0], "roll": -20.0,
+	&"overhead": {"windup": [Vector3(24, -18, -4), Vector3(0.04, 0.09, 0.02), 0.0], "roll": 15.0,
 		"strike": [Vector3(-5, -2, 2), Vector3(0.02, 0.02, -0.04), 0.0],
 		"through": [Vector3(-40, 14, -4), Vector3(-0.02, 0.14, -0.04), 0.0],
 		"cam": [Vector3(3.0, -1.0, -1.0), Vector3(-3.5, 0.5, 1.0)], "kick": Vector3(1.8, -0.3, -0.4),
@@ -1518,7 +1517,13 @@ func _apply_swing_pose() -> void:
 		lowered = BARE_LOWERED * (1.0 - e)
 	_hand_visual.transform = Transform3D(b, pivot - b * pivot + swing_pos + lowered)
 
-	if _chop_weight <= 0.0 or _hand_item_id not in [&"stone_axe", &"copper_axe"]:
+	if _hand_item_id not in [&"stone_axe", &"copper_axe"]:
+		return
+	for mat: BaseMaterial3D in _hand_visual.get_meta(&"axe_materials", []):
+		var bias := lerpf(HandModels.VIEW_Z_CLIP, 1.0, _chop_weight)
+		if not is_equal_approx(mat.z_clip_scale, bias):
+			mat.z_clip_scale = bias
+	if _chop_weight <= 0.0:
 		return
 	var model := _hand_visual.get_node_or_null("Model") as Node3D
 	if not model:
@@ -1530,18 +1535,38 @@ func _apply_swing_pose() -> void:
 	var goal := -camera.to_local(_chop_point).z
 	if depth < camera.near or goal < camera.near:
 		return
-	var ratio := lerpf(1.0, clampf(goal / depth, 0.55, 2.4), _chop_weight)
+	var ratio := lerpf(1.0, clampf(goal / depth, 0.75, 1.4), _chop_weight)
 	var pose := _hand_visual.global_transform
 	pose.basis = pose.basis.scaled(Vector3.ONE * ratio)
 	pose.origin = edge.lerp(_chop_point, _chop_weight) + (pose.origin - edge) * ratio
 	_hand_visual.global_transform = pose
 
 
+## A bush can overlap a trunk or stream in mid-swing. Prefer the reachable
+## tree on the same sight line, but keep the brush target everywhere else.
+func _refresh_blow_ray() -> void:
+	ray.force_raycast_update()
+	if _hand_item_id not in [&"stone_axe", &"copper_axe"]:
+		return
+	var brush: Array[CollisionObject3D] = []
+	while brush.size() < 4 and ray.is_colliding() and _material_of(ray.get_collider()) == &"soft":
+		var body := ray.get_collider() as CollisionObject3D
+		if not body:
+			break
+		brush.append(body)
+		ray.add_exception(body)
+		ray.force_raycast_update()
+	for body in brush:
+		ray.remove_exception(body)
+	if not brush.is_empty() and (not ray.get_collider() is TreeNode or ray.global_position.distance_to(ray.get_collision_point()) > CHOP_REACH):
+		ray.force_raycast_update()
+
+
 func _track_chop(weight: float) -> void:
 	_chop_weight = 0.0
 	if _hand_item_id not in [&"stone_axe", &"copper_axe"]:
 		return
-	ray.force_raycast_update()
+	_refresh_blow_ray()
 	if not ray.is_colliding() or not ray.get_collider() is StaticBody3D:
 		return
 	_chop_point = ray.get_collision_point()
@@ -1654,6 +1679,13 @@ func _after_impact(hit: bool, mv: Dictionary, recover: float) -> void:
 	elif hit:
 		var bite := _pose_lerp(strike, wind, -0.1 if _fatal else -0.04)
 		_tween_pose(tw, bite, 0.035, Tween.TRANS_SINE, Tween.EASE_OUT)
+		if _chop_weight > 0.0 and _hit_on == &"wood":
+			var into := (blow_point - camera.global_position).normalized()
+			var seat := blow_point + into * (0.065 if _heavy else 0.04)
+			var trunk := ray.get_collider() as TreeNode
+			if trunk and trunk.stage == TreeNode.Stage.STANDING and trunk._in_notch(blow_point):
+				seat = trunk.notch_seat()
+			tw.parallel().tween_property(self, "_chop_point", seat, 0.035).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		var stuck := 0.34 if _fatal else (0.14 if _heavy else 0.09)
 		_fatal = false
 		tw.tween_interval(stuck)  # the blade stuck in the wood, longer when the blow killed
@@ -1759,7 +1791,7 @@ func _resolve_swing() -> bool:
 	if dead or ray == null:
 		return false
 	# The camera can turn between physics ticks; resolve the blow against its aim at the contact instant.
-	ray.force_raycast_update()
+	_refresh_blow_ray()
 	var item := inventory.hand.get_data() if inventory.hand else null
 	if item and item.has_tag(&"fish_strike"):
 		var query := PhysicsRayQueryParameters3D.create(ray.global_position, ray.to_global(ray.target_position),

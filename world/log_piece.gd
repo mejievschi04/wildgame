@@ -17,7 +17,7 @@ static func generic_mesh(p_species: StringName = &"") -> Mesh:
 	return TreeNode.log_mesh(p_species, 1)
 
 
-## mesh: the log built in its own local space (axis along +Y, centred at the origin).
+## The cut slice is in standing tree space. Centre it on the rigid body's axis.
 func setup_log(p_stack: ItemStack, mesh: Mesh, radius: float, length: float) -> void:
 	stack = p_stack
 	add_to_group("interactable")
@@ -35,6 +35,7 @@ func setup_log(p_stack: ItemStack, mesh: Mesh, radius: float, length: float) -> 
 	physics_material_override = pm
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
+	mi.position = -mesh.get_aabb().get_center()
 	add_child(mi)
 	var shape := CylinderShape3D.new()
 	shape.radius = radius

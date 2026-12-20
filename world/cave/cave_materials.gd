@@ -52,6 +52,7 @@ static func rock() -> ShaderMaterial:
 		_rock.set_shader_parameter("normal_tex", load("res://assets/textures/cave/T_Cave_normal.jpg"))
 		_rock.set_shader_parameter("arm_tex", load("res://assets/textures/cave/T_Cave_arm.jpg"))
 		_rock.set_shader_parameter("noise_tex", noise_texture())
+		_rock.set_shader_parameter("hillside_tex", load("res://assets/textures/terrain/T_Terrain_albedo.jpg"))
 	return _rock
 
 

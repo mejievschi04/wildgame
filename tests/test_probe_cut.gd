@@ -31,6 +31,18 @@ func _one(sp: StringName) -> void:
 	check(not t._log_shape.disabled, "%s: fallen trunk keeps its collider" % sp)
 	check(cyl.height > extent * 0.85, "%s: collider covers the lying trunk (%.1f m of %.1f)" % [sp, cyl.height, extent])
 	check(hits >= 4, "%s: an axe aimed along the fallen trunk hits it (%d/5)" % [sp, hits])
+	var before := {}
+	for v: Vector3 in t._upper_arrays[Mesh.ARRAY_VERTEX]:
+		before[t._bark_mi.to_global(v).snapped(Vector3.ONE * 0.001)] = true
+	for i in TreeNode.LIMB_HITS:
+		t.on_hit(fake, axe)
+	var unchanged := 0
+	for v: Vector3 in t._cut_end.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		if before.has(t._cut_end.to_global(v).snapped(Vector3.ONE * 0.001)):
+			unchanged += 1
+	check(unchanged > 12, "%s: original bark vertices stay in place after limbing" % sp)
+	check(t._cut_end.mesh.surface_get_material(0) == t._bark_src, "%s: original bark material" % sp)
+	check(t._log_shape.shape is ConcavePolygonShape3D, "%s: collider follows the stripped bark" % sp)
 	t.queue_free()
 	fake.queue_free()
 

@@ -38,6 +38,22 @@ func test_pack_contacts_borders_and_recovery() -> void:
 	var dry := s.world.spawn_position()
 	snow.stream(dry)
 	check(not snow.stamp(dry,0,p,3,false),"no deformation on dry ground")
+	snow.stream(s.player.global_position, true)
+	eq(snow.active.size(), 1, "first frame loads the tile under the player")
+	check(snow.active.has(k), "player stands on the first tile")
+	for i in 8:
+		snow._process(0.03)
+		eq(snow.active.size(), i + 2, "one neighbouring tile per frame")
+	check(snow._samples.is_empty() and snow._pending.is_empty(), "snow batch releases sample data")
+	var adjacent: Image = snow.active[k+Vector2i.LEFT].ground
+	var current: Image = snow.active[k].ground
+	for row in 7:
+		for col in 3:
+			eq(adjacent.get_pixel(col+4, row), current.get_pixel(col, row), "snow sampling overlaps exactly")
+	snow.stream(dry)
+	snow.stream(s.player.global_position, true)
+	snow.restore(saved)
+	check(snow._pending.is_empty() and snow._samples.is_empty(), "restore cancels unfinished snow loading")
 	s.queue_free()
 	await tree.process_frame
 

@@ -443,6 +443,7 @@ func _formations_are_rooted(s: GameSession, cave: UndergroundCave) -> void:
 func test_streams_in_and_out_repeatedly() -> void:
 	var s := await _boot()
 	var cave := _cave(s)
+	var slot := s.world.cave_system.caves.find(cave)
 	var p := s.player
 	var mouth := _v(cave.meta.route[0])
 	for round_ in 3:
@@ -451,12 +452,14 @@ func test_streams_in_and_out_repeatedly() -> void:
 		for i in 10:
 			await tree.process_frame
 		check(not cave.is_loaded() and cave._nodes.is_empty(), "round %d: unloaded when far" % round_)
+		check(s.world._terrain_mat.get_shader_parameter("cave_loaded")[slot] == 0.0, "distant hillside has no empty hole")
 		p.global_position = mouth + Vector3(cave.def.preload_distance - 20.0, 20.0, 0.0)
 		var frames := 0
 		while not cave.is_loaded() and frames < 600:
 			await tree.process_frame
 			frames += 1
 		check(cave.is_loaded(), "round %d: loaded before the mouth (%d frames)" % [round_, frames])
+		check(s.world._terrain_mat.get_shader_parameter("cave_loaded")[slot] == 1.0, "loaded cave opens the terrain")
 	p.set_physics_process(true)
 	await _teardown(s)
 
@@ -741,6 +744,65 @@ func test_mouths_cut_the_heightmap() -> void:
 	var s := await _boot()
 	for cave: UndergroundCave in s.world.cave_system.caves:  # every cave of world/cave/defs
 		await _mouths_cut_the_heightmap(s, cave)
+	await _teardown(s)
+
+
+## Walk a standing player capsule across each outdoor seam in both directions,
+## including the approach where the terrain collision is still active.
+func test_walk_in_and_out_of_every_mouth() -> void:
+	var s := await _boot()
+	var body := CharacterBody3D.new()
+	body.collision_layer = 2
+	body.collision_mask = 1
+	body.floor_max_angle = deg_to_rad(50.0)
+	body.floor_snap_length = 0.1
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.35
+	shape.height = 1.8
+	Graybox.add_shape(body, shape, Vector3.UP * 0.9)
+	tree.root.add_child(body)
+	var terrain := s.world.get_node("TerrainBody") as StaticBody3D
+	for cave in s.world.cave_system.caves:
+		await _go_to(s, cave)
+		await tree.physics_frame
+		var gaps := 0
+		for i in cave.rim_distance.size():
+			if cave.rim_distance[i] != UndergroundCave.CUT_CELLS + 1:
+				continue
+			var edge := s.world.ground_point(cave.g_lo.x + (i % cave.nx) * cave.vox, cave.g_lo.y + (i / cave.nx) * cave.vox)
+			if not cave.terrain_ghost(edge) or _rock_ray(s, edge + Vector3.UP * 12.0, edge - Vector3.UP * 2.0).is_empty():
+				gaps += 1
+		eq(gaps, 0, "%s: solid ground all around the outer seam" % cave.def.id)
+		var route: Array = cave.meta.route
+		for end in [0, -1]:
+			var mouth := _v(route[end])
+			if absf(s.world.height_at(mouth.x, mouth.z) - mouth.y) > 1.0:
+				continue  # a dead end underground
+			var inner := _v(route[1 if end == 0 else -2])
+			var tunnel := _v(route[2 if end == 0 else -3])
+			var direction := (inner - mouth).slide(Vector3.UP).normalized()
+			var outside := mouth - direction * 5.0
+			outside.y = s.world.height_at(outside.x, outside.z)
+			body.global_position = outside + Vector3.UP * 0.15
+			var ghost := false
+			for target: Vector3 in [mouth, inner, tunnel, inner, mouth, outside]:
+				for step in 360:
+					var p := body.global_position
+					var delta := (target - p).slide(Vector3.UP)
+					if delta.length() < 0.24:
+						break
+					var cut := cave.terrain_ghost(p)
+					if cut != ghost:
+						if cut:
+							body.add_collision_exception_with(terrain)
+						else:
+							body.remove_collision_exception_with(terrain)
+						ghost = cut
+					body.velocity = delta.normalized() * 3.6 + Vector3.UP * (body.velocity.y - 0.35)
+					body.move_and_slide()
+				check(body.global_position.distance_to(target) < 0.85, "%s: walking to %s stopped at %s" % [cave.def.id, target, body.global_position])
+			body.remove_collision_exception_with(terrain)
+	body.queue_free()
 	await _teardown(s)
 
 

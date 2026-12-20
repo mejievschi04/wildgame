@@ -733,6 +733,8 @@ func _refresh(reveal: bool = true) -> void:
 	# Traps stay soft so a body walks into them. Ladders stay soft so the climb is not a bump.
 	# Defensive spikes are a real wall: they block, and the points in front of them still wound.
 	collision_layer = 4 if piece_id in [&"snare", &"noose", &"spike_trap", &"deadfall", &"ladder"] else (1 if built else 4)
+	if has_meta(&"sim_layer"):
+		set_meta(&"sim_layer", collision_layer)
 	var n := stages_done()
 	BuildingPiece.apply_stages(_visual, n)
 	if reveal and _stages_shown >= 0 and n > _stages_shown and is_inside_tree():

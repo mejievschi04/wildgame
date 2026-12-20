@@ -13,7 +13,22 @@ const PLAYABLE_X := 4000.0
 ## North–south half-extent: −4000…4000, the same as east–west.
 const PLAYABLE_Z := 4000.0
 const Layout := preload("res://world/world_layout.gd")
+const RiverBend := preload("res://world/river_bend.gd")
+# Centre Z, half-length, horizontal scale. Stones are (Z, lateral offset, radius).
+static var bends := {
+	"WestRiver": RiverBend.new(-648, 200, 1.0, [
+		Vector3(-725, -13.1, 1.45), Vector3(-719, -12.2, 1.15),
+		Vector3(-663, -12.5, 1.65), Vector3(-645, -12.0, 1.8),
+		Vector3(-641, -13.2, 1.05), Vector3(-579, -12.4, 1.55)], true),
+	"MainRiver": RiverBend.new(715, 214, 1.28, [
+		Vector3(682, -13.2, 1.35), Vector3(689, -12.5, 1.8),
+		Vector3(696, -13.0, 1.1), Vector3(763, -12.6, 1.65)]),
+	"EastRiver": RiverBend.new(567, 171, 1.09, [
+		Vector3(526, -12.8, 1.6), Vector3(581, -12.2, 1.75),
+		Vector3(586, -13.0, 1.15), Vector3(613, -12.8, 1.55)]),
+}
 const Divide := preload("res://world/valley_ridge.gd")
+const NorthernRange := preload("res://world/northern_range.gd")
 const RiverHead := preload("res://world/river_head.gd")
 static var _heads: Dictionary = {}
 var crossing_falls: Waterfall
@@ -361,14 +376,42 @@ func river_x(z: float) -> float:
 
 
 func river_distance(x: float, z: float) -> float:
+	return distance_to_rivers(x, z, Layout.data.rivers)
+
+
+func distance_to_rivers(x: float, z: float, rivers: Array) -> float:
 	var d := INF
-	for river: Dictionary in Layout.data.rivers:
+	for river: Dictionary in rivers:
 		var points: Array = river.points
 		var at := clampf(z, float(points[0][0]), float(points[-1][0]))
 		var center := Layout.river_x(river, at)
 		var slope := (Layout.river_x(river, at + 2.0) - Layout.river_x(river, at - 2.0)) * 0.25
 		d = minf(d, Vector2((x - center) / sqrt(1.0 + slope * slope), z - at).length())
 	return d
+
+
+## Conservative bounds for a square of plant candidates. The derivative of
+## a cubic Hermite segment is a quadratic Bezier bounded by its three controls.
+func rivers_near_square(center: Vector2, half_side: float, clearance: float) -> Array:
+	var result := []
+	for river: Dictionary in Layout.data.rivers:
+		var pts: Array = river.points
+		if center.y < pts[0][0] - half_side - clearance or center.y > pts[-1][0] + half_side + clearance:
+			continue
+		var slope := 0.0
+		for i in range(1, pts.size()):
+			var a: Array = pts[i-1]
+			var b: Array = pts[i]
+			var prev: Array = pts[maxi(i-2, 0)]
+			var next: Array = pts[mini(i+1, pts.size()-1)]
+			var left: float = float(b[1]-prev[1]) / (b[0]-prev[0])
+			var right: float = float(next[1]-a[1]) / (next[0]-a[0])
+			var mid: float = 3.0 * (b[1]-a[1]) / (b[0]-a[0]) - left - right
+			slope = maxf(slope, maxf(absf(mid), maxf(absf(left), absf(right))))
+		var limit := half_side * (1.0 + slope) + clearance * sqrt(1.0 + slope*slope)
+		if absf(center.x - Layout.river_x(river, center.y)) <= limit + 0.01:
+			result.append(river)
+	return result
 
 
 ## Distance to running water of any size: the river and its channels, or a creek. A creek's waterline is ~2–3.5 m
@@ -435,13 +478,22 @@ func _add_camp_site(c: Vector2, flat_radius: float) -> void:
 	_camp_clearings.append(Vector2(flat_radius, flat_radius + 12.0))
 
 
-func in_settlement(x: float, z: float) -> bool:
-	var at := Vector2(x, z)
+var _settlement_clearings: Array[Vector3] = []
+
+
+func _init() -> void:
+	# Immutable layout anchors, also read by the cliff worker.
 	var towns := Camps.settlements()
 	for id: String in towns:
 		var center := Camps.site(towns[id]) + Camps.Layout.clearing_offset(id)
 		var radius := Camps.Layout.clearing_radius(id)
-		if center.distance_squared_to(at) < radius * radius:
+		_settlement_clearings.append(Vector3(center.x, center.y, radius * radius))
+
+
+func in_settlement(x: float, z: float) -> bool:
+	var at := Vector2(x, z)
+	for c in _settlement_clearings:
+		if Vector2(c.x, c.y).distance_squared_to(at) < c.z:
 			return true
 	return false
 
@@ -488,7 +540,14 @@ static func _load_bake() -> void:
 		_bake.fill(30.0)
 	_cut_river_heads()
 	Divide.raise_divide(_bake)
+	NorthernRange.shape(_bake, BAKE_N, BAKE_CELL, HALF)
+	bake_hash ^= hash("northern_range_%d" % NorthernRange.REVISION)
+	for river: Dictionary in Layout.data.rivers:
+		if bends.has(river.name):
+			bends[river.name].shape(river, _bake, BAKE_N, BAKE_CELL, HALF)
+	# CrossingFalls enters this bend. Carve its outlet through the new gravel bar.
 	_shape_headwaters()
+	bake_hash ^= hash("river_bends_%d" % RiverBend.REVISION)
 	bake_hash ^= hash("western_divide_%d" % Divide.REVISION)
 	bake_hash ^= RIVER_HEAD_REV  # caches built from the ground (far forest, map) see the cut heads
 	CampaignScript.forget_pad_wakes()
@@ -650,6 +709,9 @@ func water_current(x: float, z: float, y: float = NAN) -> Vector2:
 		spd *= lerpf(1.15, 0.65, d / half)
 		best_d = d
 		flow = tangent * spd
+		var bend: RiverBend = bends.get(river.name)
+		if bend and absf(z - bend.middle) < bend.span:
+			flow = bend.current(flow, x - cx, z)
 	var list: PackedInt32Array = _creek_hash.get(Vector2i(floori(x / CREEK_HASH), floori(z / CREEK_HASH)), PackedInt32Array())
 	var p := Vector2(x, z)
 	for code in list:
@@ -830,6 +892,8 @@ func _build_water() -> void:
 		waterfalls.append(falls)
 		_build_water_channel(river.name, float(points[0][0]), float(points[-1][0]), 15.0,
 			float(river.width) + 8.0, line, m, true, falls.rapids())
+		if bends.has(river.name):
+			bends[river.name].dress(self, line)
 	crossing_falls = Waterfall.new()
 	crossing_falls.name = "CrossingFalls"
 	add_child(crossing_falls)
@@ -1029,9 +1093,21 @@ func _build_water_channel(channel_name: String, start_z: float, end_z: float, st
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var section_length := (end_z - start_z) / sections
 	var ice_start := start_z + ceilf(rapids.z * 2.0 / section_length) * section_length
+	var bend: RiverBend = bends.get(channel_name)
+	var last_row := 0
+	var last_count := 0
+	var next_row := 0
 	# Extend the first cross-section under the banks around the rounded head of the baked river.
-	for i in range(-1, sections + 1):
-		var z := lerpf(start_z, end_z, float(maxi(i, 0)) / sections)
+	var rows := PackedFloat32Array([-1.0])
+	for section in sections + 1:
+		var at := start_z + section * section_length
+		var steps := 1
+		if bend and absf(at - bend.middle) < bend.span + section_length:
+			steps = 12 if bend.near_rocks(at + section_length * 0.5, 20.0) else 3
+		for sub in steps:
+			rows.append(section + float(sub) / steps)
+	for i in rows:
+		var z := lerpf(start_z, end_z, maxf(i, 0.0) / sections)
 		var prev_z := maxf(start_z, z - 1.0)
 		var next_z := minf(end_z, z + 1.0)
 		var center := float(center_x.call(z))
@@ -1039,23 +1115,42 @@ func _build_water_channel(channel_name: String, start_z: float, end_z: float, st
 		var side := Vector2(tangent.y, -tangent.x)
 		var upstream := -tangent * half_width if i < 0 else Vector2.ZERO
 		var spd := clampf(0.32 + (24.0 - half_width) * 0.018, 0.28, 0.85)
-		for edge: float in [-1.0, 1.0]:
+		var detailed := bend != null and absf(z - bend.middle) < bend.span
+		var count := 2
+		if detailed:
+			count = 41 if bend.near_rocks(z, 13.0) else 9
+		for j in count:
+			var edge := 2.0 * j / (count - 1) - 1.0
 			var p: Vector2 = Vector2(center, z) + side * half_width * edge + upstream
 			st.set_normal(Vector3.UP)
-			st.set_color(_water_color(0.0, tangent, spd))
+			var color := _water_color(0.0, tangent, spd)
+			var detail := Vector2.ZERO
+			if detailed:
+				var velocity := water_current(p.x, p.y)
+				detail.x = bend.weight(p.y)
+				detail.y = bend.foam(p.x - float(center_x.call(p.y)), p.y)
+				color = _water_color(0.0, velocity, lerpf(spd, velocity.length() / 2.0, detail.x))
+			st.set_uv2(detail)
+			st.set_color(color)
 			st.set_uv(Vector2(z / 18.0, edge * 0.5 + 0.5))
 			st.add_vertex(Vector3(p.x, WATER_LEVEL + 0.025, p.y))
-	for i in sections + 1:
-		var a := i * 2
-		var b := a + 1
-		var c := a + 2
-		var d := a + 3
-		st.add_index(a)
-		st.add_index(b)
-		st.add_index(c)
-		st.add_index(b)
-		st.add_index(d)
-		st.add_index(c)
+		# Join unequal row lengths at the two ends without cracks.
+		if last_count:
+			var a := 0
+			var b := 0
+			while a < last_count - 1 or b < count - 1:
+				st.add_index(last_row + a)
+				if (a + 1) * (count - 1) <= (b + 1) * (last_count - 1):
+					a += 1
+					st.add_index(last_row + a)
+					st.add_index(next_row + b)
+				else:
+					st.add_index(next_row + b + 1)
+					st.add_index(next_row + b)
+					b += 1
+		last_count = count
+		last_row = next_row
+		next_row += count
 	var surface := MeshInstance3D.new()
 	surface.add_to_group("far_scenery")
 	surface.name = "%s_Surface" % channel_name
@@ -1408,6 +1503,40 @@ func _scatter() -> void:
 	_scatter_kind(&"gold_nugget", 3, 1.3, walked, 40)
 	_scatter_kind(&"silver_flake", 1, 1.3, walked, 48)
 	_scatter_kind(&"diamond_crystal", 1, 1.2, walked, 60)
+	# The random bank scatter almost never lands on the narrow river strip, so the valley kept only the two
+	# starter veins. Walk the camp bank and set the rest. Appended last so older save ids stay put.
+	_lay_valley_flint()
+
+
+## Extra flint on the dry camp bank of the river nearest spawn. The two starter veins stay where they were.
+func _lay_valley_flint() -> void:
+	var near_river: Dictionary = Layout.data.rivers[0]
+	for river: Dictionary in Layout.data.rivers:
+		if absf(Layout.river_x(river, SPAWN.y) - SPAWN.x) < absf(Layout.river_x(near_river, SPAWN.y) - SPAWN.x):
+			near_river = river
+	var placed := 0
+	for zi in range(-180, 181, 28):
+		if placed >= 10:
+			break
+		if absi(zi + 6) < 10 or absi(zi - 14) < 10:
+			continue
+		var z := SPAWN.y + float(zi)
+		var rx := Layout.river_x(near_river, z)
+		var side := signf(SPAWN.x - rx)
+		if side == 0.0:
+			side = -1.0
+		for dist: float in [14.0, 16.0, 18.0, 20.0, 22.0, 26.0, 30.0]:
+			var x := rx + side * dist
+			if not in_playable(x, z) or height_at(x, z) < 0.6 or normal_at(x, z).y < 0.84:
+				continue
+			if river_distance(x, z) < 8.0 or creek_distance(x, z) < 5.0 or in_cave_cut(x, z, 2.0):
+				continue
+			if not is_scatter_site_free(x, z, 2.0):
+				continue
+			_occupy(x, z, 2.0)
+			_spawn_node(&"flint", x, z)
+			placed += 1
+			break
 
 
 var _wetness := -1.0
@@ -1557,6 +1686,7 @@ func _build_pois() -> void:
 	rng.seed = SEED + 19
 	var acc := BuildingVisuals.Acc.new()
 	marks._old_camp(acc, rng, camp, false)
+	marks.free()
 	acc.commit(camp)
 	var stash := Stash.new()
 	stash.name = "Stash"
@@ -1853,6 +1983,18 @@ func remove_piece(piece: BuildingPiece, ratio: float, player: Node) -> void:
 var _flora_frame := -1
 var _flora_roofs: Array = []
 var _flora_dwellings: Array[BuildingPiece] = []
+var _flora_cells: Dictionary = {}
+const FLORA_CELL := 64.0
+
+
+func _index_flora(body: Node3D, radius: float, slot: int) -> void:
+	var p := body.global_position
+	for iz in range(floori((p.z - radius) / FLORA_CELL), floori((p.z + radius) / FLORA_CELL) + 1):
+		for ix in range(floori((p.x - radius) / FLORA_CELL), floori((p.x + radius) / FLORA_CELL) + 1):
+			var key := Vector2i(ix, iz)
+			if not _flora_cells.has(key):
+				_flora_cells[key] = [[], []]
+			_flora_cells[key][slot].append(body)
 
 
 func _flora_lists() -> void:
@@ -1861,14 +2003,17 @@ func _flora_lists() -> void:
 	if frame == _flora_frame and not (_flora_roofs.is_empty() and _flora_dwellings.is_empty()):
 		return
 	_flora_frame = frame
+	_flora_cells.clear()
 	_flora_roofs.clear()
 	for n in get_tree().get_nodes_in_group("roofed"):
 		if is_instance_valid(n) and n is Node3D and (n as Node).is_inside_tree():
 			_flora_roofs.append(n)
+			_index_flora(n, 30.0, 0)
 	_flora_dwellings.clear()
 	for p: BuildingPiece in get_tree().get_nodes_in_group("building"):
 		if p.built and p.is_inside_tree() and (p.piece_class() == "roof" or p.piece_id in [&"hut", &"house", &"longhouse", &"canopy", &"lookout", &"foundation", &"platform"]):
 			_flora_dwellings.append(p)
+			_index_flora(p, 16.0, 1)
 
 
 ## True when a roofed building covers this ground point. `margin` > 0 shrinks the test (strictly inside);
@@ -1892,11 +2037,15 @@ func _floor_over(x: float, z: float, built: bool) -> bool:
 	if not is_inside_tree():
 		return false
 	_flora_lists()
+	var key := Vector2i(floori(x / FLORA_CELL), floori(z / FLORA_CELL))
+	if not _flora_cells.has(key):
+		return false
+	var nearby: Array = _flora_cells[key]
 	var pos := Vector3(x, 2.0, z)
-	for n in _flora_roofs:
+	for n in nearby[0]:
 		if is_instance_valid(n) and n is Node3D and (n as Node).is_inside_tree() and _roof_local(n, pos, -1.6):
 			return true
-	for p in _flora_dwellings:
+	for p: BuildingPiece in nearby[1]:
 		if not is_instance_valid(p) or not p.is_inside_tree() or (not built and is_player_structure(p.structure_id)):
 			continue
 		if Vector2(p.global_position.x, p.global_position.z).distance_squared_to(Vector2(x, z)) > 256.0:
@@ -2016,12 +2165,16 @@ func is_indoors(pos: Vector3) -> bool:
 	if not is_inside_tree():
 		return false
 	_flora_lists()
-	for n in _flora_roofs:
+	var cell := Vector2i(floori(pos.x / FLORA_CELL), floori(pos.z / FLORA_CELL))
+	if not _flora_cells.has(cell):
+		return false
+	var nearby: Array = _flora_cells[cell]
+	for n in nearby[0]:
 		if not is_instance_valid(n) or not (n as Node).is_inside_tree():
 			continue
 		if bool(n.get_meta("enclosed", false)) and _roof_local(n, pos, 0.2):
 			return true
-	for p in _flora_dwellings:
+	for p: BuildingPiece in nearby[1]:
 		if not is_instance_valid(p) or not p.is_inside_tree():
 			continue
 		if p.built and p.piece_id in [&"hut", &"house", &"longhouse"]:
@@ -2130,6 +2283,8 @@ func collect_save() -> Dictionary:
 	return {
 		"layout_version": Layout.VERSION,
 		"divide_revision": Divide.REVISION,
+		"northern_range_revision": NorthernRange.REVISION,
+		"river_bend_revision": RiverBend.REVISION,
 		"snow": snow.save_state() if snow else {},
 		"time_hours": day_night.time_hours, "day": day_night.day, "journal": journal.duplicate(),
 		"days_done": days_done.duplicate(), "camp_left": camp_left,
@@ -2152,6 +2307,18 @@ func collect_save() -> Dictionary:
 func restored_position(pos: Vector3, data: Dictionary) -> Vector3:
 	if int(data.get("divide_revision", 0)) < Divide.REVISION:
 		pos = Divide.adjusted(pos)
+	if int(data.get("northern_range_revision", 0)) < NorthernRange.REVISION and NorthernRange.inside(pos.x, pos.z):
+		pos.y = maxf(pos.y, height_at(pos.x, pos.z))
+	if int(data.get("river_bend_revision", 0)) < RiverBend.REVISION and pos.y > -4.0:
+		for river: Dictionary in Layout.data.rivers:
+			var bend: RiverBend = bends.get(river.name)
+			if not bend or pos.z < bend.start_z(river):
+				continue
+			var width := 24.0 * absf(bend.scale_x)
+			if not bend.western and bend.weight(pos.z) > 0.0:
+				width = RiverBend.VALLEY_RADIUS
+			if absf(pos.x - Layout.river_x(river, pos.z)) < width:
+				pos.y = maxf(pos.y, height_at(pos.x, pos.z))
 	return pos
 
 

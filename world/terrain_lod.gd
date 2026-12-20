@@ -23,6 +23,10 @@ var _window := Rect2i()             # chunk window being loaded / shown
 var _shown := Rect2i()              # window whose chunks are all built (the far mesh's hole)
 var _center := Vector2i(-1, -1)
 var _chunk_indices := PackedInt32Array()
+var _skirt_vertices := PackedInt32Array()
+# Retain two recently crossed rows for backtracking, without keeping their nodes alive.
+const CACHE_LIMIT := 2 * (2 * RADIUS + 1)
+var _recent: Dictionary = {}
 var _queue: Array[Vector2i] = []
 
 
@@ -72,11 +76,11 @@ func _process_work(_delta: float) -> void:
 	var c := _chunk_of(cam.global_position)
 	if c != _center:
 		_recenter(c)
+		_evict_far()
 	for i in BUILD_PER_FRAME:
 		if _queue.is_empty():
 			break
 		_build_next()
-	_evict_far()
 	if _queue.is_empty() and _shown != _window:
 		_finish_window()
 
@@ -87,6 +91,7 @@ func rebuild_around(at: Vector3) -> void:
 	for dz in range(-1, 2):
 		for dx in range(-1, 2):
 			var key := k + Vector2i(dx, dz)
+			_recent.erase(key)
 			if not _chunks.has(key):
 				continue
 			(_chunks[key] as MeshInstance3D).mesh = _chunk_mesh(key)
@@ -119,7 +124,11 @@ func _build_next() -> void:
 	var k: Vector2i = _queue.pop_front()
 	var mi := MeshInstance3D.new()
 	mi.name = "Chunk_%d_%d" % [k.x, k.y]
-	mi.mesh = _chunk_mesh(k)
+	if _recent.has(k):
+		mi.mesh = _recent[k]
+		_recent.erase(k)
+	else:
+		mi.mesh = _chunk_mesh(k)
 	mi.material_override = material
 	mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	add_child(mi)
@@ -131,7 +140,11 @@ func _build_next() -> void:
 func _finish_window() -> void:
 	for k: Vector2i in _chunks.keys():
 		if not _window.has_point(k):
-			(_chunks[k] as Node).queue_free()
+			var chunk := _chunks[k] as MeshInstance3D
+			if _recent.size() >= CACHE_LIMIT:
+				_recent.erase(_recent.keys()[0])
+			_recent[k] = chunk.mesh
+			chunk.queue_free()
 			_chunks.erase(k)
 	_shown = _window
 	var size := CHUNK * ForestWorld.BAKE_CELL
@@ -242,8 +255,8 @@ func _chunk_mesh(k: Vector2i) -> ArrayMesh:
 	var bake := ForestWorld._bake
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
-	verts.resize(n * n)
-	normals.resize(n * n)
+	verts.resize(n * n + 4 * n)
+	normals.resize(n * n + 4 * n)
 	for iz in n:
 		var bz := k.y * CHUNK + iz
 		for ix in n:
@@ -251,25 +264,21 @@ func _chunk_mesh(k: Vector2i) -> ArrayMesh:
 			verts[iz * n + ix] = Vector3(-ForestWorld.HALF + bx * ForestWorld.BAKE_CELL, bake[bz * ForestWorld.BAKE_N + bx],
 				-ForestWorld.HALF + bz * ForestWorld.BAKE_CELL)
 			normals[iz * n + ix] = ForestWorld.bake_normal(bx, bz)
-	var build_indices := _chunk_indices.is_empty()
-	if build_indices:
+	if _chunk_indices.is_empty():
 		_grid_indices(n, _chunk_indices)
-	# skirts: each edge row copied SKIRT m lower and stitched to it (the shader draws both faces)
-	var edges: Array[PackedInt32Array] = [PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array()]
-	for i in n:
-		edges[0].append(i)                    # north
-		edges[1].append((n - 1) * n + i)      # south
-		edges[2].append(i * n)                # west
-		edges[3].append(i * n + n - 1)        # east
-	for edge in edges:
-		var base := verts.size()
-		for i in edge:
-			verts.append(verts[i] - Vector3(0.0, SKIRT, 0.0))
-			normals.append(normals[i])
-		if not build_indices:
-			continue
-		for j in n - 1:
-			_chunk_indices.append_array([edge[j], edge[j + 1], base + j, edge[j + 1], base + j + 1, base + j])
+		for edge in 4:
+			var first: int = [0, (n - 1) * n, 0, n - 1][edge]
+			var stride := 1 if edge < 2 else n
+			for j in n:
+				var a := first + j * stride
+				var b := n * n + _skirt_vertices.size()
+				_skirt_vertices.append(a)
+				if j < n - 1:
+					_chunk_indices.append_array([a, a + stride, b, a + stride, b + 1, b])
+	for j in _skirt_vertices.size():
+		var i := _skirt_vertices[j]
+		verts[n * n + j] = verts[i] - Vector3.UP * SKIRT
+		normals[n * n + j] = normals[i]
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _arrays(verts, normals, _chunk_indices))
 	return mesh

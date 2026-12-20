@@ -62,6 +62,8 @@ func build(w: ForestWorld) -> void:
 		add_child(cave)
 		caves.append(cave)
 		_mark_openings(cave)
+		cave.fully_loaded.connect(_sync_cuts.unbind(1))
+		cave.unloaded.connect(_sync_cuts)
 	audio = CaveAudio.new()
 	audio.name = "CaveAudio"
 	audio.system = self
@@ -136,30 +138,29 @@ func _set_terrain_holes() -> void:
 			continue
 		m.set_shader_parameter("cave_hole_tex", texs)
 		m.set_shader_parameter("cave_hole_rect", rects)
+	_sync_cuts()
+
+
+## Keep distant hills intact while the mesh that replaces them is absent.
+func _sync_cuts() -> void:
+	var active := Vector4.ZERO
+	for i in mini(caves.size(), MAX_HOLES):
+		active[i] = 1.0 if caves[i].is_loaded() else 0.0
+	for m: ShaderMaterial in [world._terrain_mat, world.terrain_lod.far_material if world.terrain_lod else null]:
+		if m:
+			m.set_shader_parameter("cave_loaded", active)
 
 
 ## [mask texture, rect] of the heightmap cells a cave opens.
 func _hole_texture(cave: UndergroundCave) -> Array:
-	# the bake keeps 0 / 1 per cell; as an L8 texture that 1 would read 1/255 and the shader's test (> 0.5) would
-	# never cut the heightmap: the hillside would stand across both mouths and over the chimney
-	# Two cells wider than the bake's hole: where the hillside only grazes the air of a mouth the heightmap would
-	# show green slivers through the tunnel's walls. The cave's own hillside copy is kept six cells round the hole
-	# (tools/gen_cave.py), so the ground stays covered.
+	# Red is the exact cut. Green fades out over several metres of scree and soil.
 	var mask := PackedByteArray()
-	mask.resize(cave.hole.size())
-	const GROW := 2
-	for i in cave.hole.size():
-		if cave.hole[i] == 0:
-			continue
-		var ix := i % cave.nx
-		var iz := i / cave.nx
-		for dz in range(-GROW, GROW + 1):
-			for dx in range(-GROW, GROW + 1):
-				var jx := ix + dx
-				var jz := iz + dz
-				if jx >= 0 and jz >= 0 and jx < cave.nx and jz < cave.nz:
-					mask[jz * cave.nx + jx] = 255
-	var img := Image.create_from_data(cave.nx, cave.nz, false, Image.FORMAT_L8, mask)
+	mask.resize(cave.hole.size() * 2)
+	for i in cave.rim_distance.size():
+		var d := cave.rim_distance[i]
+		mask[i * 2] = 255 if d <= UndergroundCave.CUT_CELLS else 0
+		mask[i * 2 + 1] = roundi(255.0 * (1.0 - smoothstep(0.0, UndergroundCave.RIM_CELLS, d)))
+	var img := Image.create_from_data(cave.nx, cave.nz, false, Image.FORMAT_RG8, mask)
 	var tex := ImageTexture.create_from_image(img)
 	var x0 := cave.g_lo.x - cave.vox * 0.5
 	var z0 := cave.g_lo.y - cave.vox * 0.5

@@ -97,9 +97,11 @@ func _step(m, mass: float, hit_ratio: float) -> void:
 
 class ChopTarget extends StaticBody3D:
 	var contacts := PackedFloat32Array()
+	var directions := PackedVector3Array()
 
 	func on_hit(player: Player, _item: ItemData) -> bool:
 		var model := player._hand_visual.get_node("Model") as Node3D
+		directions.append(player.camera.global_basis.inverse() * (model.global_basis * Vector3.LEFT).normalized())
 		contacts.append(model.to_global(Player.AXE_EDGE).distance_to(player.ray.get_collision_point()))
 		return true
 
@@ -134,6 +136,7 @@ func test_chop_contacts_object_before_it_reacts() -> void:
 		target.position = Vector3.FORWARD * 2.5
 		await tree.physics_frame
 		target.contacts.clear()
+		target.directions.clear()
 		p.swing()
 		await tree.create_timer(0.85).timeout
 		check(target.contacts.is_empty(), "interaction range alone cannot chop")
@@ -151,6 +154,11 @@ func test_chop_contacts_object_before_it_reacts() -> void:
 			await tree.create_timer(0.85).timeout
 			check(p._chop_weight == 0.0, "the hand releases after chopping")
 		eq(target.contacts.size(), 2, "one contact per animation")
+		for direction in target.directions:
+			check(direction.z < -0.8, "%s blade leads into the target %s" % [id, direction])
+		if target.directions.size() == 2:
+			check(target.directions[0].x < 0.0, "side cut leads to the left")
+			check(target.directions[1].y < 0.0, "overhead cut leads down")
 		for gap in target.contacts:
 			check(gap < 0.001, "%s edge touches before object reacts (gap %.3f)" % [id, gap])
 		p.queue_free()

@@ -127,6 +127,9 @@ func test_buck_clear_regrow_and_save() -> void:
 	for i in TreeNode.LIMB_HITS:
 		t.on_hit(p, axe)
 	check(not t._bark_mi.visible, "limbed: the crown is gone, a bare trunk lies there")
+	check(t._cut_upper.visible, "limbing preserves the bevel at the stump")
+	check(t._cut_end.mesh.surface_get_material(0) == t._bark_src, "original bark survives limbing")
+	check(t._cut_end.mesh.get_surface_count() > 1, "fresh wood closes the new cut")
 	eq(t.capacity, TreeNode.logs_for_height(t.height), "log count follows the tree's height")
 	var full := t._cut_end.mesh.get_aabb().size.y
 	near(full, t.capacity * TreeNode.LOG_LEN, 0.05, "the bare trunk is exactly its logs laid end to end")
@@ -142,7 +145,9 @@ func test_buck_clear_regrow_and_save() -> void:
 	await _run_frames(90)
 	for l: LogPiece in logs:
 		near(l._log_length, TreeNode.LOG_LEN, 0.001, "every log is the same length")
-		near(l._log_radius, TreeNode.LOG_R, 0.001, "and the same girth")
+		var piece := l.get_child(0) as MeshInstance3D
+		check(piece.mesh.surface_get_material(0) == t._bark_src, "pickup keeps the original bark")
+		near(piece.mesh.get_aabb().size.y, TreeNode.LOG_LEN, 0.01, "pickup matches the removed section")
 	for l: LogPiece in logs:
 		var g := s.world.height_at(l.global_position.x, l.global_position.z)
 		check(l.global_position.y - g < 1.2, "the log rests on the ground, not thrown up (%.1f m)" % (l.global_position.y - g))
@@ -163,6 +168,7 @@ func test_buck_clear_regrow_and_save() -> void:
 	var t2: TreeNode = s2.world.get_node_by_save_id("tree_birch_005")
 	eq(t2.stage, TreeNode.Stage.FALLEN, "fallen state restored")
 	eq(t2.remaining, left, "remaining logs restored")
+	check(t2._cut_end.mesh.surface_get_material(0) == t2._bark_src, "original bark restored")
 	await _teardown(s2)
 
 

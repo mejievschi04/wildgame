@@ -226,6 +226,23 @@ func _mask_at(mask: Image, x: float, z: float) -> float:
 	return mask.get_pixel(u, v).r
 
 
+## Placement only compares water distances up to 24 m. Cache the candidate
+## rivers for the last square, including points generated over a tile edge.
+const WATER_SEARCH := 25.0
+var _water_key := Vector2i(2147483647, 2147483647)
+var _water_rivers: Array = []
+
+
+func _placement_water_distance(x: float, z: float, include_creeks := true) -> float:
+	var key := Vector2i(floori(x / CHUNK), floori(z / CHUNK))
+	if key != _water_key:
+		_water_key = key
+		var center := (Vector2(key) + Vector2.ONE * 0.5) * CHUNK
+		_water_rivers = world.rivers_near_square(center, CHUNK * 0.5, WATER_SEARCH)
+	var d := minf(WATER_SEARCH, world.distance_to_rivers(x, z, _water_rivers))
+	return minf(d, world.creek_distance(x, z) + 7.0) if include_creeks else d
+
+
 func _ok_ground(x: float, z: float) -> bool:
 	var h := world.height_at(x, z)
 	return h > 0.55 and h < 125.0 and world.normal_at(x, z).y > 0.86 \
@@ -290,10 +307,61 @@ func _chunk(key: Vector2i, origin: Vector2, ferns: Array[Mesh], mask: Image, roo
 	_build_steps.append(_place_minerals.bind(key, origin, region, root, occupied))
 	for strip in 4:
 		_build_steps.append(_reed_beds.bind(key, origin, root, strip))
+	if world.river_distance(cx, cz) < CHUNK * 1.65:
+		_build_steps.append(_river_margin.bind(key, origin, root))
 	var understory: Array[Vector2] = []
 	for row in 6:
 		_build_steps.append(_woodland_row.bind(key, origin, root, occupied, row, understory))
 	_build_steps.append(_woodland_ferns.bind(key, origin, root, understory))
+
+
+## Follow the actual shoreline. Use a separate seed so gathering and tree IDs stay stable.
+func _river_margin(key: Vector2i, origin: Vector2, root: Node3D) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector3i(key.x, key.y, 7141))
+	var reeds := []
+	var grasses := []
+	var shrubs := []
+	for river: Dictionary in ForestWorld.Layout.data.rivers:
+		var points: Array = river.points
+		if origin.y + CHUNK < points[0][0] or origin.y > points[-1][0]:
+			continue
+		var middle := ForestWorld.Layout.river_x(river, origin.y + CHUNK * 0.5)
+		if absf(middle - origin.x - CHUNK * 0.5) > CHUNK * 2.0:
+			continue
+		for side: float in [-1.0, 1.0]:
+			for patch in 6:
+				var z := origin.y + (patch + rng.randf_range(0.1, 0.9)) * CHUNK / 6.0
+				if z < points[0][0] or z > points[-1][0] or sin(z * 0.11 + side * 2.0) + rng.randf() < 0.12:
+					continue
+				var cx := ForestWorld.Layout.river_x(river, z)
+				var x := cx + side * 4.0
+				while absf(x - cx) < 38.0 and world.height_at(x, z) < 0.0:
+					x += side * 1.25
+				if x < origin.x or x >= origin.x + CHUNK or absf(x - cx) >= 38.0:
+					continue
+				if ForestWorld.cold_at(x, z) > 0.45 or world.in_settlement(x, z) or world.in_cave_cut(x, z, 12.0):
+					continue
+				var normal := world.normal_at(x, z)
+				var along := Vector2(-normal.z, normal.x).normalized()
+				for j in 17:
+					var q := Vector2(x, z) + along * rng.randfn(0, 2.3)
+					q.x += side * rng.randf_range(-1.8, 6.5)
+					var p := world.ground_point(q.x, q.y)
+					if p.y < -0.29 or p.y > 2.3 or world.normal_at(q.x, q.y).y < 0.82 or world.blocks_flora(q.x, q.y):
+						continue
+					var scale_factor := rng.randf_range(0.67, 1.35)
+					var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scale_factor), p - Vector3.UP * 0.055)
+					if p.y < 0.14:
+						reeds.append(xf)
+					elif p.y > 0.5 and j % 4 == 0:
+						shrubs.append(xf)
+					else:
+						grasses.append(xf)
+	var center := Vector3(origin.x + CHUNK * 0.5, 0, origin.y + CHUNK * 0.5)
+	_multimesh(_rushes(), reeds, center, FERN_RANGE, root)
+	_multimesh(_grass_meshes[rng.randi() % _grass_meshes.size()], grasses, center, FERN_RANGE, root)
+	_multimesh(_ground_prop_meshes[rng.randi() % _ground_prop_meshes.size()], shrubs, center, FERN_RANGE, root)
 
 
 static var _reed_mesh: Mesh
@@ -436,7 +504,7 @@ func _place_tree_batch(key: Vector2i, origin: Vector2, root: Node3D, occupied: A
 	for i in range(start, end):
 		var x := origin.x + _rng.randf() * CHUNK
 		var z := origin.y + _rng.randf() * CHUNK
-		if Vector2(x, z).distance_to(ForestWorld.SPAWN) < 135.0 or world.water_distance(x, z) < 20.0:
+		if Vector2(x, z).distance_to(ForestWorld.SPAWN) < 135.0 or _placement_water_distance(x, z) < 20.0:
 			continue
 		if not _ok_tree_ground(x, z):
 			continue
@@ -487,7 +555,7 @@ func _place_ground_cover(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 	for i in prop_count:
 		var x := origin.x + _rng.randf() * CHUNK
 		var z := origin.y + _rng.randf() * CHUNK
-		if world.water_distance(x, z) < 11.0 or not _ok_ground(x, z) or _within_clearance(x, z, pile_positions) \
+		if _placement_water_distance(x, z) < 11.0 or not _ok_ground(x, z) or _within_clearance(x, z, pile_positions) \
 				or ForestWorld.jungle_at(x, z) > 0.5 or world.blocks_flora(x, z):
 			continue
 		var index := _rng.randi_range(0, _ground_prop_meshes.size() - 1)
@@ -601,8 +669,12 @@ func _place_outcrops(key: Vector2i, origin: Vector2, root: Node3D, occupied: Arr
 		if solid:
 			if not _convex.has(mesh):
 				_convex[mesh] = _simple_hull(mesh)
+			var hull := _convex[mesh] as ConvexPolygonShape3D
+			if hull.points.size() < 4:
+				hull = mesh.create_convex_shape(true, false)
+				_convex[mesh] = hull
 			var cs := CollisionShape3D.new()
-			cs.shape = _convex[mesh]
+			cs.shape = hull
 			cs.transform = Transform3D(b.scaled(Vector3.ONE * sc), xf.origin - body.position)
 			body.add_child(cs)
 			body.add_rock(mesh, (xfs[mesh] as Array).size() - 1, xf)
@@ -627,7 +699,7 @@ func _place_outcrops(key: Vector2i, origin: Vector2, root: Node3D, occupied: Arr
 		var slope := 1.0 - n.y  # 0.05 ≈ 18°, 0.29 ≈ 45°
 		if slope < 0.05 or rng.randf() > smoothstep(0.05, 0.2, slope):
 			continue
-		if world.height_at(x, z) < 1.5 or world.water_distance(x, z) < 6.0 or world.creek_distance(x, z) < 5.0 \
+		if world.height_at(x, z) < 1.5 or _placement_water_distance(x, z) < 6.0 or world.creek_distance(x, z) < 5.0 \
 				or world.in_cave_cut(x, z, 6.0) or Vector2(x, z).distance_to(ForestWorld.SPAWN) < 30.0:
 			continue
 		if not world.is_scatter_site_free(x, z, 2.5, false) or _within_clearance(x, z, occupied):
@@ -878,7 +950,7 @@ func _place_understory(key: Vector2i, origin: Vector2, species: StringName, root
 	for i in UNDERSTORY_TRIES:
 		var x := origin.x + rng.randf() * CHUNK
 		var z := origin.y + rng.randf() * CHUNK
-		if not _ok_tree_ground(x, z) or world.water_distance(x, z) < 8.0 \
+		if not _ok_tree_ground(x, z) or _placement_water_distance(x, z) < 8.0 \
 				or Vector2(x, z).distance_to(ForestWorld.SPAWN) < 25.0:
 			continue
 		var tn := ForestWorld.tundra_at(x, z)
@@ -1070,7 +1142,7 @@ func _place_deadwood(key: Vector2i, origin: Vector2, region: StringName, root: N
 		var at := origin + Vector2(rng.randf_range(2.0, CHUNK - 2.0), rng.randf_range(2.0, CHUNK - 2.0))
 		if not ForestWorld.in_playable(at.x, at.y):
 			continue
-		if world.water_distance(at.x, at.y) < 8.0 or not _ok_ground(at.x, at.y) \
+		if _placement_water_distance(at.x, at.y) < 8.0 or not _ok_ground(at.x, at.y) \
 				or ForestWorld.tundra_at(at.x, at.y) > 0.5:
 			continue
 		if not world.is_scatter_site_free(at.x, at.y, 1.2) or _within_clearance(at.x, at.y, occupied):
@@ -1097,7 +1169,7 @@ func _place_groves(key: Vector2i, origin: Vector2, region: StringName, species: 
 		var x := origin.x + rng.randf() * CHUNK
 		var z := origin.y + rng.randf() * CHUNK
 		var g := FarForest.grove_at(x, z)
-		if rng.randf() > g * g or Vector2(x, z).distance_to(ForestWorld.SPAWN) < 135.0 or world.water_distance(x, z) < 20.0:
+		if rng.randf() > g * g or Vector2(x, z).distance_to(ForestWorld.SPAWN) < 135.0 or _placement_water_distance(x, z) < 20.0:
 			continue
 		if not _ok_tree_ground(x, z) or not world.is_scatter_site_free(x, z, 1.0):
 			continue
@@ -1163,8 +1235,11 @@ func _place_rocks(key: Vector2i, origin: Vector2, root: Node3D, avoid: Array[Vec
 		var k := rng.randi() % _rock_meshes.size()
 		var basis := Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.15, 0.15))
 		var at := world.ground_point(x, z) - Vector3(0, sink * sc, 0)
-		var kind := &"rock" if solid else &"loose_stone"
-		world.spawn_scattered_resource(root, id, kind, _rock_meshes[k], Transform3D(basis.scaled(Vector3.ONE * sc), at))
+		var mesh: Mesh = _rock_meshes[k]
+		var sz := mesh.get_aabb().size * sc
+		var boulder := solid or maxf(sz.x, sz.z) >= 1.05
+		var kind := &"rock" if boulder else &"loose_stone"
+		world.spawn_scattered_resource(root, id, kind, mesh, Transform3D(basis.scaled(Vector3.ONE * sc), at))
 	# groups of boulders
 	for g in rng.randi_range(1, 3):
 		var cx := origin.x + rng.randf_range(4.0, CHUNK - 4.0)
@@ -1233,7 +1308,7 @@ func _place_flint(key: Vector2i, origin: Vector2, region: StringName, root: Node
 			var at := origin + Vector2(r.randf_range(2.0, CHUNK - 2.0), r.randf_range(2.0, CHUNK - 2.0))
 			if not ForestWorld.in_playable(at.x, at.y):
 				continue
-			var rd := world.water_distance(at.x, at.y)
+			var rd := _placement_water_distance(at.x, at.y)
 			if want == "river" and (rd < 6.0 or rd > 24.0):
 				continue
 			if world.height_at(at.x, at.y) <= 0.6 or world.normal_at(at.x, at.y).y < (0.86 if want == "river" else 0.78):
@@ -1292,7 +1367,7 @@ func _place_minerals(key: Vector2i, origin: Vector2, region: StringName, root: N
 			if h <= 0.55:
 				continue
 			var slope := world.normal_at(at.x, at.y).y
-			var wd := world.water_distance(at.x, at.y)
+			var wd := _placement_water_distance(at.x, at.y)
 			if river:
 				if wd < 6.0 or wd > 22.0 or slope < 0.82:
 					continue
@@ -1345,7 +1420,7 @@ func _place_plants(key: Vector2i, origin: Vector2, region: StringName, root: Nod
 			var at := origin + Vector2(r.randf_range(2.0, CHUNK - 2.0), r.randf_range(2.0, CHUNK - 2.0))
 			if not ForestWorld.in_playable(at.x, at.y):
 				continue
-			var rd := world.water_distance(at.x, at.y)
+			var rd := _placement_water_distance(at.x, at.y)
 			var bank := want in [&"reeds", &"clay"]
 			if (bank and (rd < 9.0 or rd > 22.0)) or (not bank and rd < 20.0):
 				continue
@@ -1423,17 +1498,26 @@ func _place_forest_floor(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 		st.i += 1
 		var x := origin.x + rng.randf() * CHUNK
 		var z := origin.y + rng.randf() * CHUNK
-		var f := maxf(_mask_at(world.forest_mask, x, z), smoothstep(0.35, 0.8, FarForest.grove_at(x, z)))
+		# Draw before filtering to preserve resource IDs in every climate.
+		var chance := rng.randf()
+		var climate := ForestWorld._biome(ForestWorld._biome_a, x, z)
+		if climate.r > 0.4 or climate.a > 0.5 or climate.b > 0.3:
+			continue
+		var cover := ForestWorld._biome(ForestWorld._biome_b, x, z)
+		if cover.g > 0.5:
+			continue
+		var f := maxf(_mask_at(world.forest_mask, x, z), smoothstep(0.35, 0.8, FarForest.grove_from_biomes(x, z, climate, cover)))
 		var edge := smoothstep(0.05, 0.3, f) * (1.0 - 0.45 * smoothstep(0.6, 0.95, f))
-		if rng.randf() > edge or not _ok_ground(x, z) or world.water_distance(x, z) < 6.0 \
-				or Vector2(x, z).distance_to(ForestWorld.SPAWN) < 30.0 or ForestWorld.taiga_at(x, z) > 0.4 \
-				or ForestWorld.redrock_at(x, z) > 0.5 or ForestWorld.sand_at(x, z) > 0.5 or ForestWorld.steppe_at(x, z) > 0.3 \
-				or _within_clearance(x, z, occupied) or world.in_settlement(x, z):
+		# Creek distance has a +7 m
+		# offset in water_distance, so only the rivers can be within 6 m.
+		if chance > edge \
+				or Vector2(x, z).distance_to(ForestWorld.SPAWN) < 30.0 or not _ok_ground(x, z) \
+				or _within_clearance(x, z, occupied) or world.in_settlement(x, z) or _placement_water_distance(x, z, false) < 6.0:
 			continue
 		var roll := rng.randf()
 		var kind: StringName
 		var sc: float
-		var jg := ForestWorld.jungle_at(x, z)
+		var jg := climate.g
 		if jg > 0.45:
 			# Scanned tropical herbs. The temperate floor (bushes, nettles, meadow flowers) does not belong here.
 			if roll < 0.82 and not _broad_meshes.is_empty():

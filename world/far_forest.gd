@@ -150,10 +150,12 @@ func _compute_band(band: int, mask: Image) -> void:
 			x += STEP
 			var row: Array = REGION_TREES.get(world.region_at(px, pz), [&"pine", 0.0012])
 			var forest := _mask(mask, px, pz)
-			var g := grove_at(px, pz)
+			var biome_a := ForestWorld._biome(ForestWorld._biome_a, px, pz)
+			var biome_b := ForestWorld._biome(ForestWorld._biome_b, px, pz)
+			var g := grove_from_biomes(px, pz, biome_a, biome_b)
 			# groves close into a canopy (crowns overlap), with a few lone trees in the meadows between them
-			var jg := ForestWorld.jungle_at(px, pz)
-			var tn := ForestWorld.tundra_at(px, pz)
+			var jg := biome_a.g
+			var tn := biome_b.r
 			var dens := lerpf(float(row[1]), 0.009, jg) * (1.0 - 0.85 * tn)
 			var p := dens * STEP * STEP * (0.3 + maxf(forest, jg)) * (0.12 + 7.0 * g * g)
 			var hm := world.height_at(px, pz)
@@ -164,7 +166,7 @@ func _compute_band(band: int, mask: Image) -> void:
 			if Vector2(px, pz).distance_to(ForestWorld.SPAWN) < SPAWN_CLEAR or world.water_distance(px, pz) < 10.0 \
 					or world.in_cave_cut(px, pz, 6.0) or world.in_settlement(px, pz):
 				continue
-			var h := world.height_at(px, pz)
+			var h := hm
 			if h < 1.5 or h > ForestWorld.treeline(px, pz) or world.normal_at(px, pz).y < (0.58 if h > 35.0 else 0.72):
 				continue
 			var sp: StringName = row[0]
@@ -333,6 +335,12 @@ static func woodland_cover(x: float, z: float, h: float) -> float:
 
 
 static func grove_at(x: float, z: float) -> float:
+	return grove_from_biomes(x, z, ForestWorld._biome(ForestWorld._biome_a, x, z),
+			ForestWorld._biome(ForestWorld._biome_b, x, z))
+
+
+## Share the two bilinear samples with callers placing plants at the same point.
+static func grove_from_biomes(x: float, z: float, climate: Color, cover: Color) -> float:
 	if _groves == null:
 		_groves = FastNoiseLite.new()
 		_groves.seed = ForestWorld.SEED + 77
@@ -342,14 +350,14 @@ static func grove_at(x: float, z: float) -> float:
 	var open_valley := smoothstep(135.0, 180.0, Vector2(x, z).distance_to(ForestWorld.SPAWN))
 	var g := smoothstep(-0.05, 0.35, _groves.get_noise_2d(x, z))
 	# the concept paints where the woods are: groves follow it, the noise breaks them into stands and clearings
-	var pf := ForestWorld.painted_forest_at(x, z)
+	var pf := cover.a
 	g = maxf(g * (0.3 + 0.7 * pf), pf * 0.8)
-	g = maxf(g, ForestWorld.jungle_at(x, z) * 0.9)          # the jungle closes into one canopy
-	g *= 1.0 - 0.97 * smoothstep(0.0, 0.6, ForestWorld.steppe_at(x, z))   # the steppe is open grassland, a tree here and there
-	g *= 1.0 - 0.92 * ForestWorld.redrock_at(x, z)          # bare red rock in the badlands and the canyon
-	g *= 1.0 - ForestWorld.sand_at(x, z)                    # the sandy Arun basin
-	g *= 1.0 - 0.85 * ForestWorld.tundra_at(x, z)           # the tundra is open
-	g = maxf(g, ForestWorld.taiga_at(x, z) * 0.75)           # the snowy taiga is one forest, broken by clearings
+	g = maxf(g, climate.g * 0.9)  # jungle
+	g *= 1.0 - 0.97 * smoothstep(0.0, 0.6, climate.b)  # steppe
+	g *= 1.0 - 0.92 * climate.a  # bare red rock
+	g *= 1.0 - cover.g  # sand
+	g *= 1.0 - 0.85 * cover.r  # tundra
+	g = maxf(g, climate.r * 0.75)  # taiga
 	return g * open_valley
 
 

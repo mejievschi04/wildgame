@@ -85,9 +85,9 @@ func _build_scattered() -> void:
 ## most of them under the fog. Undergrowth now goes with the ferns' range for the quality setting; the few big
 ## rocks still carry far. Trees have their own LOD (TreeNode).
 const DRAW_RANGE := {&"bush": 15.0, &"shrub": 15.0, &"wild_grass": 0.0, &"hazel": 25.0, &"sticks": 10.0,
-	&"stones": 10.0, &"loose_stone": 30.0, &"deadwood": 45.0, &"flint": 10.0,
+	&"stones": 10.0, &"loose_stone": 30.0, &"deadwood": 45.0,
 	&"coal_seam": 12.0, &"copper_nugget": 14.0, &"silver_flake": 16.0, &"gold_nugget": 18.0, &"diamond_crystal": 20.0}
-const UNDERGROWTH := [&"bush", &"shrub", &"hazel", &"wild_grass", &"sticks", &"stones", &"flint",
+const UNDERGROWTH := [&"bush", &"shrub", &"hazel", &"wild_grass", &"sticks", &"stones",
 	&"coal_seam", &"copper_nugget", &"silver_flake", &"gold_nugget", &"diamond_crystal"]
 ## Nuggets and lumps lying on the ground. Picked up by hand; nothing here is broken out of a rock.
 const MINERALS: Array[StringName] = [&"coal_seam", &"copper_nugget", &"silver_flake", &"gold_nugget", &"diamond_crystal"]
@@ -423,6 +423,7 @@ func _set_simulating(active: bool) -> void:
 func _refresh() -> void:
 	_set_simulating(regrow_seconds > 0.0 and remaining < capacity and regrow_left > 0.0)
 	_visual.visible = not _cut
+	collision_layer = 1 if bool(cfg.get("blocking", true)) else 4
 	var depleted := remaining <= 0
 	var visible_parts := _full_parts.size()
 	if kind == &"stones":
@@ -437,7 +438,11 @@ func _refresh() -> void:
 			p.scale = p.get_meta("base_scale", Vector3.ONE) * k
 	if _shape:
 		var hide_when_empty := kind != &"bush" and (_scattered_mesh != null or kind in [&"sticks", &"stones", &"mushroom", &"rock", &"flint", &"obsidian", &"clay", &"wild_grain", &"wild_carrot", &"herbs", &"flax", &"reeds"] or kind in MINERALS)
-		_shape.set_deferred("disabled", _cut or (depleted and hide_when_empty))
+		var hide := _cut or (depleted and hide_when_empty)
+		if hide:
+			_shape.set_deferred("disabled", true)
+		else:
+			_shape.disabled = false
 		if _scattered_mesh and not depleted:
 			_shape.position = _scattered_basis * _scattered_bounds.get_center()
 			(_shape.shape as BoxShape3D).size = _scattered_bounds.size.max(Vector3(0.32, 0.30, 0.32))
@@ -612,9 +617,32 @@ func _art(path: String, scl: Vector3) -> Node3D:
 	return n
 
 
+func _mesh_box(root: Node3D) -> AABB:
+	var box := AABB()
+	var first := true
+	if root is MeshInstance3D and (root as MeshInstance3D).mesh:
+		box = (root as MeshInstance3D).get_aabb()
+		first = false
+	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		var xf := Transform3D.IDENTITY
+		var n: Node = mi
+		while n != null and n != root:
+			if n is Node3D:
+				xf = (n as Node3D).transform * xf
+			n = n.get_parent()
+		var b := xf * mi.get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	return box
+
+
 func _aabb_shape(art: Node3D, s: float, shrink: float) -> CollisionShape3D:
-	var box := AssetLib.aabb(art)
-	var size := box.size * s * shrink
+	var box := _mesh_box(art)
+	if box.size.length() < 0.05:
+		box = AssetLib.aabb(art)
+	if box.size.length() < 0.05:
+		box = AABB(Vector3(-0.45, 0.0, -0.45), Vector3(0.9, 0.7, 0.9))
+	var size := (box.size * s * shrink).max(Vector3(0.35, 0.28, 0.35))
 	var cs := Graybox.add_shape(self, Graybox.box_shape(size), Basis(Vector3.UP, _visual.rotation.y) * ((box.position + box.size * 0.5) * s))
 	cs.rotation.y = _visual.rotation.y
 	return cs

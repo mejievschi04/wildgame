@@ -683,3 +683,51 @@ func test_dismantled_blueprint_drops_its_logs() -> void:
 	eq(p.inventory.count_of(&"log"), 0, "not into the pack")
 	p.free()
 	await _teardown(s)
+
+
+func test_finished_wall_stays_solid_after_sim_bubble() -> void:
+	var s: GameSession = await _boot()
+	var f := _foundation(s, Vector3(22, 0, 18))
+	var bc := s.player.build
+	bc.piece_id = &"wall"
+	bc.def = ItemDB.get_piece(&"wall")
+	var sock: Dictionary = bc.find_sockets("edge", f.global_position)[0]
+	var wall: BuildingPiece = s.world.spawn_structure(&"piece", sock.xform, {"piece": "wall", "on": sock.supports})
+	check(not wall.built and wall.collision_layer == 4, "the blueprint starts soft")
+	await tree.create_timer(0.55).timeout
+	eq(wall.collision_layer, 4, "the bubble keeps a blueprint soft")
+	wall.complete()
+	await tree.create_timer(0.65).timeout
+	eq(wall.collision_layer, 1, "after the bubble tick the finished wall is solid")
+	var from := f.global_position + Vector3(0, BuildingPiece.FOUNDATION_H, 0)
+	var toward := wall.global_position - from
+	toward.y = 0.0
+	var dir := toward.normalized()
+	var body := CharacterBody3D.new()
+	body.collision_layer = 0
+	body.collision_mask = 1
+	var cs := CollisionShape3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.35
+	capsule.height = 1.8
+	cs.shape = capsule
+	cs.position.y = 0.9
+	body.add_child(cs)
+	s.add_child(body)
+	body.global_position = from + Vector3(0, 0.05, 0)
+	for i in 40:
+		body.velocity = dir * 4.0
+		body.move_and_slide()
+		await tree.physics_frame
+	var moved := body.global_position - from
+	moved.y = 0.0
+	check(moved.dot(dir) < 0.85, "a body is stopped by the wall after the bubble (moved %.2f m)" % moved.dot(dir))
+	var lad: BuildingPiece = s.world.spawn_structure(&"piece", Transform3D(Basis(), f.global_position + Vector3(6, 0, 0)), {"piece": "ladder"})
+	lad.complete()
+	var trap: BuildingPiece = s.world.spawn_structure(&"piece", Transform3D(Basis(), f.global_position + Vector3(-6, 0, 0)), {"piece": "snare"})
+	trap.complete()
+	await tree.create_timer(0.55).timeout
+	eq(lad.collision_layer, 4, "a finished ladder stays soft")
+	eq(trap.collision_layer, 4, "a finished snare stays soft")
+	body.queue_free()
+	await _teardown(s)

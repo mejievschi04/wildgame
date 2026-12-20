@@ -390,6 +390,26 @@ func _region_flint() -> Array[ResourceNode]:
 	return out
 
 
+func test_start_valley_flint_lies_on_the_river_bank() -> void:
+	var s: GameSession = await _boot()
+	var found := 0
+	var near_camp := 0
+	for n: ResourceNode in tree.get_nodes_in_group("resource_node"):
+		if n.kind != &"flint" or n.is_queued_for_deletion():
+			continue
+		var flat := Vector2(n.global_position.x, n.global_position.z)
+		if flat.distance_to(ForestWorld.SPAWN) > 240.0:
+			continue
+		found += 1
+		check(s.world.height_at(flat.x, flat.y) >= 0.6, "valley flint sits on dry ground")
+		check(s.world.river_distance(flat.x, flat.y) < 36.0, "valley flint stays by the river")
+		if flat.distance_to(ForestWorld.SPAWN) < 160.0:
+			near_camp += 1
+	check(found >= 8, "the start valley river bank has flint veins (%d)" % found)
+	check(near_camp >= 2, "flint is on the bank east of the camp (%d)" % near_camp)
+	await _teardown(s)
+
+
 func test_flint_beyond_the_start_valley() -> void:
 	var s: GameSession = await _boot()
 	var v := s.world.get_node("Vegetation") as Vegetation
@@ -601,6 +621,64 @@ func test_river_heads_are_deterministic() -> void:
 	await _teardown(s)
 
 
+func test_river_bends_and_north_ridge() -> void:
+	var s := await _boot()
+	var w := s.world
+	var x := -3149.0
+	var z := -648.0
+	var outer := w.height_at(x - 7, z)
+	var shelf := w.height_at(x + 10, z)
+	var fast := w.water_current(x - 7, z)
+	var slow := w.water_current(x + 4, z)
+	print("West bend: outer=", outer, " shelf=", shelf, " current=", fast, " / ", slow)
+	check(outer < -2.5 and shelf > 0.0, "deep cut bank opposite an exposed gravel bar")
+	check(fast.y > 1.5 and slow.y > 0 and slow.y < 0.8, "current follows the outside pool")
+	check(w.height_at(-3126.8, -774.24) < -0.5, "valley brook outlet remains open")
+	var old := Vector3(x + 10, -0.75, z)
+	check(is_equal_approx(w.restored_position(old, {}).y, shelf), "old position clears raised gravel")
+	for river: Dictionary in ForestWorld.Layout.data.rivers:
+		var bend: ForestWorld.RiverBend = ForestWorld.bends[river.name]
+		for row in range(-4000,4000,97):
+			var axis := ForestWorld.Layout.river_x(river, row)
+			for offset: float in [-64.0, -6.1, -5.9, 0.0, 5.9, 6.1, 64.0]:
+				var point := Vector2(axis + offset, row)
+				var mid := ((point / Vegetation.CHUNK).floor() + Vector2.ONE * 0.5) * Vegetation.CHUNK
+				var candidates := w.rivers_near_square(mid, Vegetation.CHUNK * 0.5, 6.0)
+				eq(w.distance_to_rivers(point.x, point.y, candidates) < 6.0, w.water_distance(point.x, point.y) < 6.0,
+					"forest clearance agrees with full river search at %s" % point)
+		var center := ForestWorld.Layout.river_x(river, bend.middle)
+		check(w.height_at(center - 7, bend.middle) < -2.5, "%s has a deep pool" % river.name)
+		check(w.height_at(center + 12, bend.middle) > 0, "%s has an exposed bar" % river.name)
+		check(w.water_current(center - 7, bend.middle).y > w.water_current(center + 4, bend.middle).y + 0.9,
+				"%s slows by the gravel" % river.name)
+		for at in range(int(bend.middle - bend.span), int(bend.middle + bend.span) + 1):
+			var cx := ForestWorld.Layout.river_x(river, at)
+			check(w.height_at(cx, at) < -0.5, "open channel at z=%d" % at)
+		var surface := w.get_node("%s_Surface" % river.name) as MeshInstance3D
+		var arrays := surface.mesh.surface_get_arrays(0)
+		var wakes: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+		var peak := 0.0
+		for uv in wakes:
+			peak = maxf(peak, uv.y)
+		check(peak > 0.8, "rock wakes reach the shader")
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var invalid := 0
+		for i in range(0, indices.size(), 3):
+			var a := vertices[indices[i]]
+			if (vertices[indices[i+1]] - a).cross(vertices[indices[i+2]] - a).y >= 0:
+				invalid += 1
+		eq(invalid, 0, "%s has consistent winding at changes of resolution" % river.name)
+	var summit := w.height_at(200, -3704)
+	check(summit > 900, "northern summit above the old rounded ridge")
+	var prior := Vector3(200, 777, -3704)
+	check(is_equal_approx(w.restored_position(prior, {}).y, summit), "old saves clear the raised summit")
+	var ray := PhysicsRayQueryParameters3D.create(Vector3(200, summit+5, -3704), Vector3(200, summit-5, -3704), 1)
+	var hit := w.get_world_3d().direct_space_state.intersect_ray(ray)
+	check(not hit.is_empty() and absf(hit.position.y - summit) < 0.03, "summit collision agrees with terrain")
+	await _teardown(s)
+
+
 ## The terrain is drawn from the bake: full-resolution chunks around the camera over a coarse far mesh, and its
 ## collision (one heightmap) agrees with height_at() everywhere, near or far from the player.
 func test_terrain_lod_and_collision() -> void:
@@ -624,6 +702,21 @@ func test_terrain_lod_and_collision() -> void:
 			continue
 		worst = maxf(worst, absf(hit.position.y - w.height_at(x, z)))
 	check(worst < 0.02, "collision matches height_at (worst %.3f m)" % worst)
+	# Reverse a one-chunk crossing. Reuse the old edge until its ground changes.
+	var origin := lod._center
+	var edge := origin - Vector2i(lod.RADIUS, 0)
+	var previous: Mesh = lod._chunks[edge].mesh
+	for target: Vector2i in [origin + Vector2i.RIGHT, origin]:
+		lod._recenter(target)
+		while not lod._queue.is_empty():
+			lod._build_next()
+		lod._finish_window()
+		check(lod._recent.size() <= lod.CACHE_LIMIT, "terrain cache remains bounded")
+	check(lod._chunks[edge].mesh == previous, "backtracking reuses the previous edge mesh")
+	var cached: Vector2i = lod._recent.keys()[0]
+	var center := (Vector2(cached) + Vector2.ONE * 0.5) * lod.CHUNK * ForestWorld.BAKE_CELL - Vector2.ONE * ForestWorld.HALF
+	lod.rebuild_around(Vector3(center.x, 0, center.y))
+	check(not lod._recent.has(cached), "local terrain edits invalidate cached meshes")
 	# camp sites are cut flat into the bake
 	for base: Dictionary in Camps.REGIONAL_BASES.values():
 		var c := Camps.site(base)
@@ -941,4 +1034,95 @@ func test_landmarks_spread_across_the_wilds() -> void:
 			if (placed[i][1] as Vector3).distance_to(placed[j][1]) < 60.0:
 				close += 1
 	check(close == 0, "no two landmarks within 60 m (%d)" % close)
+	await _teardown(s)
+
+
+func test_solid_stones_block_and_gravel_stays_soft() -> void:
+	var s: GameSession = await _boot()
+	var p := s.player
+	await tree.physics_frame
+	await tree.physics_frame
+	var space := p.get_world_3d().direct_space_state
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.35
+	cap.height = 1.8
+	var rock: ResourceNode = null
+	var flint: ResourceNode = null
+	var loose: ResourceNode = null
+	var large_soft := 0
+	for n in tree.get_nodes_in_group("resource_node"):
+		if not n is ResourceNode:
+			continue
+		var r := n as ResourceNode
+		if r.global_position.distance_to(p.global_position) > 90.0:
+			continue
+		if r.kind == &"rock" and rock == null:
+			rock = r
+		elif r.kind == &"flint" and flint == null:
+			flint = r
+		elif r.kind == &"loose_stone":
+			if loose == null:
+				loose = r
+			var span := 0.0
+			if r._scattered_mesh:
+				span = maxf(r._scattered_bounds.size.x, r._scattered_bounds.size.z)
+			if span >= 1.05:
+				large_soft += 1
+	check(rock != null and flint != null and loose != null, "near stones include rock, flint and gravel")
+	eq(large_soft, 0, "no large boulder is left as walk-through gravel")
+	if rock:
+		eq(rock.collision_layer, 1, "rock is solid")
+		check(rock._shape != null and not rock._shape.disabled, "rock shape is active")
+		if rock._shape and rock._shape.shape is BoxShape3D:
+			check((rock._shape.shape as BoxShape3D).size.length() > 0.3, "rock hull has size")
+		var q := PhysicsShapeQueryParameters3D.new()
+		q.shape = cap
+		q.transform = Transform3D(Basis(), rock.global_position + Vector3(0, 0.9, 0))
+		q.collision_mask = 1
+		var hit_rock := false
+		for h in space.intersect_shape(q, 16):
+			if h.collider == rock:
+				hit_rock = true
+		check(hit_rock, "a capsule meets the rock")
+	if flint:
+		eq(flint.collision_layer, 1, "flint is solid")
+		check(flint._shape != null and not flint._shape.disabled, "flint shape is active")
+		var qf := PhysicsShapeQueryParameters3D.new()
+		qf.shape = cap
+		qf.transform = Transform3D(Basis(), flint.global_position + Vector3(0, 0.9, 0))
+		qf.collision_mask = 1
+		var hit_flint := false
+		for h in space.intersect_shape(qf, 16):
+			if h.collider == flint:
+				hit_flint = true
+		check(hit_flint, "a capsule meets the flint")
+	if loose:
+		eq(loose.collision_layer, 4, "loose stone stays soft")
+		var ql := PhysicsShapeQueryParameters3D.new()
+		ql.shape = cap
+		ql.transform = Transform3D(Basis(), loose.global_position + Vector3(0, 0.9, 0))
+		ql.collision_mask = 1
+		var hit_loose := false
+		for h in space.intersect_shape(ql, 16):
+			if h.collider == loose:
+				hit_loose = true
+		check(not hit_loose, "a body walks through loose gravel")
+	var veg := s.world.get_node("Vegetation") as Vegetation
+	var outcrop: Vegetation.OutcropRocks = null
+	for body in veg.find_children("Outcrops", "StaticBody3D", true, false):
+		if body is Vegetation.OutcropRocks and (body as Vegetation.OutcropRocks).rock_count() > 0:
+			outcrop = body
+			break
+	check(outcrop != null, "near chunks have solid outcrops")
+	if outcrop:
+		eq(outcrop.collision_layer, 1, "outcrop is solid")
+		var hulls := 0
+		for c in outcrop.get_children():
+			if c is CollisionShape3D:
+				var cs := c as CollisionShape3D
+				check(not cs.disabled and cs.shape != null, "outcrop shape is active")
+				if cs.shape is ConvexPolygonShape3D:
+					check((cs.shape as ConvexPolygonShape3D).points.size() >= 4, "outcrop hull is present")
+					hulls += 1
+		check(hulls > 0, "outcrop has hulls")
 	await _teardown(s)

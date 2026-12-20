@@ -220,6 +220,12 @@ func _build_cell(key: Vector2i) -> void:
 			mmi.material_overlay = Vegetation.snow_overlay()
 		mmi.visibility_range_end = VIS_RANGE
 		mmi.visibility_range_end_margin = 200.0
+		# The north crest already has fractured rock in the height field.
+		# Keep scanned outcrops near the player, below the distant skyline.
+		if ForestWorld.NorthernRange.inside(c2.x, c2.y):
+			mmi.visibility_range_end = 640.0
+			mmi.visibility_range_end_margin = 140.0
+			mmi.lod_bias = 0.55
 		mmi.material_override = _toned(path)
 		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		add_child(mmi)
