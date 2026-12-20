@@ -9,6 +9,10 @@ var _distance := 0.0
 var _angle := 0.0
 var _debug_view := false
 var _exchange := 0
+# Positive during the dodge, negative during recovery.
+var _sidestep := 0.0
+var _flanker: Animal
+var _side := 1.0
 var _pressing: Animal
 var _pressure_time := 0.0
 var _last_hold := -10.0
@@ -43,6 +47,8 @@ func _configure_wolves() -> void:
 		_pressure_time = 0.0
 		_last_hold = -10.0
 		_exchange = 0
+		_sidestep = 0.0
+		_flanker = null
 		_impact = 0.0
 	for node in arena._cast:
 		var wolf := node as Animal
@@ -125,14 +131,14 @@ func _process(delta: float) -> void:
 		target = target.lerp(winner.global_position, smoothstep(7.0, 14.0, separation))
 		separation = minf(separation, 7.0)
 	target.y = (world as ArenaWorld).center.y + 0.54
-	var margin := 1.62 if a._ragdoll or b._ragdoll else 1.32
+	var margin := 1.72 if a._ragdoll or b._ragdoll else 1.46
 	var radius := (separation * 0.5 + margin) / (tan(deg_to_rad(cam.fov * 0.5)) * cam.get_viewport().get_visible_rect().size.aspect())
 	radius = maxf(radius, 2.26)
 	if _distance == 0.0:
 		_center = target
 		_distance = radius
 	_center = _center.lerp(target, 1.0 - exp(-delta * 9.0))
-	_distance = lerpf(_distance, radius, 1.0 - exp(-delta * (12.0 if radius > _distance else 5.0)))
+	_distance = lerpf(_distance, radius, 1.0 - exp(-delta * (18.0 if radius > _distance else 5.0)))
 	_impact = maxf(0.0, _impact - delta)
 	var rise := 0.27 + 0.09 * sin(_angle * 2.0)
 	var eye := Vector3(sin(_angle), rise, cos(_angle)) * _distance
@@ -145,13 +151,23 @@ func _physics_process(delta: float) -> void:
 	if _pressure_time >= 0.86 and _pressure_time - delta < 0.86 and is_instance_valid(_pressing) and _pressing.threat in _fighters:
 		_pressing = _pressing.threat
 	_pressure_time = maxf(0.0, _pressure_time - delta)
+	_sidestep -= delta
 	for wolf in _fighters:
 		if is_instance_valid(wolf):
 			WolfTestCollision.update(wolf)
 			# A short move may request a closer approach than the head guards
 			# permit. Let the AI choose a reachable bite instead of pushing forever.
 			if wolf.state == Animal.State.CHASE and wolf.threat in _fighters:
-				wolf._engage_d = maxf(wolf._engage_d, 1.38)
+				wolf._engage_d = maxf(wolf._engage_d, 1.45)
+				var rival := wolf.threat as Animal
+				# A visible windup leaves time to go around the shoulder.
+				if (_sidestep < -2.45 and wolf._wolf_reaction_t <= 0.0
+						and rival.state == Animal.State.ATTACK and rival._windup > 0.2
+						and wolf.global_position.distance_to(rival.global_position) < 2.25):
+					_flanker = wolf
+					_side = -_side
+					_sidestep = 0.55
+					wolf._attack_cd = maxf(wolf._attack_cd, _sidestep)
 
 
 ## Only the wolf with the initiative closes. The opponent yields, plants,
@@ -159,7 +175,7 @@ func _physics_process(delta: float) -> void:
 func pressure_step(wolf: Animal, normal: Dictionary) -> Dictionary:
 	if wolf.threat in _fighters and wolf.threat.state == Animal.State.FLEE and wolf._attack_cd > 0.0:
 		return {"dir": (wolf.threat.global_position - wolf.global_position).normalized(), "speed": 0.0}
-	if _pressure_time <= 0.0 or not is_instance_valid(_pressing) or wolf.threat not in _fighters:
+	if wolf.threat not in _fighters:
 		return normal
 	var rival := wolf.threat as Animal
 	if rival.is_dead() or rival.state == Animal.State.FLEE:
@@ -167,6 +183,11 @@ func pressure_step(wolf: Animal, normal: Dictionary) -> Dictionary:
 	var offset := (rival.global_position - wolf.global_position).slide(Vector3.UP)
 	var forward := offset.normalized()
 	var distance := offset.length()
+	if wolf == _flanker and _sidestep > 0.0:
+		var arc := 1.32 * smoothstep(0.0, 0.26, _sidestep)
+		return {"dir": forward.rotated(Vector3.UP, arc * _side), "speed": 2.1}
+	if _pressure_time <= 0.0 or not is_instance_valid(_pressing):
+		return normal
 	if wolf == _pressing:
 		var side := 1.0 if _exchange % 2 else -1.0
 		if _pressure_time > 1.12 and _exchange % 2 == 0 and wolf._wolf_reaction_t <= 0.0:
@@ -175,7 +196,7 @@ func pressure_step(wolf: Animal, normal: Dictionary) -> Dictionary:
 		var flank := forward.cross(Vector3.UP) * side * smoothstep(1.3, 2.1, distance)
 		return {"dir": (forward + flank * 0.58).normalized(), "speed": clampf((distance - 1.34) * 3.0, 0, 3.2)}
 	var retreat := -1.25 if distance < 1.56 and _pressure_time > 0.55 else 0.0
-	return {"dir": forward, "speed": retreat}
+	return {"dir": forward.rotated(Vector3.UP, 0.54 * _side), "speed": retreat}
 
 
 func duel_contact(attacker: Animal, victim: Node3D) -> void:

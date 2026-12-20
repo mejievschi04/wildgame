@@ -236,6 +236,14 @@ func test_wolf_head_guards_stop_head_on_approach() -> void:
 	guards.update(first)
 	check(first_head.global_position.distance_to(first.part_pos("head")) < 0.001,
 		"the head guard follows the animated head")
+	var nose: CollisionShape3D = first.get_node("WolfNoseGuard")
+	var sk := first._skeleton()
+	var snout := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("snout"))
+	check(nose.global_position.distance_to(snout * Vector3(0, 0.16, 0)) < 0.001,
+		"the nose guard follows the animated snout during a snap")
+	var surface := nose.global_position + snout.basis.y.normalized() * guards.NOSE_RADIUS
+	check(absf(AnimalAnatomy.contact_gap(surface, first)) < 0.001,
+		"the nose collision surface matches bite contact")
 	first.queue_free()
 	second.queue_free()
 	await tree.process_frame
@@ -442,3 +450,33 @@ func test_wolf_running_death_carries_momentum() -> void:
 	wolf.queue_free()
 	await tree.process_frame
 	world.free()
+
+
+func test_duel_sidestep_reserves_time_for_the_turn() -> void:
+	var duel := preload("res://game/wolf_combat_test.gd").new()
+	var defender := Animal.new()
+	var rival := Animal.new()
+	defender.setup(&"wolf", null, Vector3.ZERO, 61)
+	rival.setup(&"wolf", null, Vector3(0, 0, -1.8), 62)
+	for wolf: Animal in [defender, rival]:
+		tree.root.add_child(wolf)
+		wolf.set_physics_process(false)
+		duel._fighters.append(wolf)
+	defender.state = Animal.State.CHASE
+	defender.threat = rival
+	rival.state = Animal.State.ATTACK
+	rival._windup = 0.35
+	duel._physics_process(0.01)
+	var normal := {"dir": Vector3.FORWARD, "speed": 1.0}
+	check(duel.pressure_step(defender, normal) == normal, "no dodge during initial cooldown")
+	duel._sidestep = -2.5
+	duel._physics_process(0.01)
+	var step := duel.pressure_step(defender, normal)
+	check(absf(step.dir.x) > 0.8 and step.speed > 0, "defender moves around a winding-up rival")
+	check(defender._attack_cd >= duel._sidestep, "defender cannot attack mid-turn")
+	duel._physics_process(0.6)
+	check(duel.pressure_step(defender, normal) == normal, "normal chase resumes after the dodge")
+	duel.free()
+	defender.queue_free()
+	rival.queue_free()
+	await tree.process_frame

@@ -119,6 +119,12 @@ static func contact_gap(p: Vector3, n: Node3D) -> float:
 		var h := an.part_pos("head")
 		if h != Vector3.INF:
 			g = minf(g, seg_dist(p, h, (b[0] as Vector3).lerp(h, 0.5)) - r * 0.55)
+		if an.species == &"wolf":
+			var nose := an.get_node_or_null("WolfNoseGuard") as CollisionShape3D
+			if nose and not nose.disabled:
+				var bridge := an.part_pos("snout")
+				if bridge != Vector3.INF:
+					g = minf(g, seg_dist(p, bridge, nose.global_position) - (nose.shape as SphereShape3D).radius)
 		var low_a: Vector3 = b[0]
 		var low_b: Vector3 = b[1]
 		low_a.y = an.global_position.y + float(BODY.get(an.species, {}).get("y", 1.0)) * 0.35
