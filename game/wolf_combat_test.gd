@@ -57,7 +57,7 @@ func _configure_wolves() -> void:
 		_fighters.append(wolf)
 		# Different display durations keep both wolves from launching in sync.
 		wolf.fight = wolf.fight.duplicate()
-		wolf.fight["faceoff"] = 0.96 if _fighters.size() == 1 else 2.05
+		wolf.fight["faceoff"] = 0.96 if _fighters.size() == 1 else 1.55
 		if _fighters.size() == 2:
 			wolf._engage_d = 1.65
 			_darken_coat(wolf)

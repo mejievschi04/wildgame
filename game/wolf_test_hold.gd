@@ -13,6 +13,7 @@ var anchor := Vector3.ZERO
 var anchor_bone := -1
 var turn_sign := 1.0
 var contact_pose := {}
+var stances := {}
 var elapsed := 0.0
 var correction_used := 0.0
 var active := false
@@ -60,6 +61,7 @@ func begin(a: Animal, v: Animal) -> bool:
 			var index := rig.find_bone(bone)
 			pose[bone] = rig.get_bone_pose_rotation(index)
 		contact_pose[wolf] = pose
+		stances[wolf] = preload("res://game/wolf_hold_stance.gd").new(rig)
 		wolf._play("walk")
 		wolf._anim.speed_scale = 0.57 if wolf == attacker else -0.52
 		wolf._anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
@@ -104,7 +106,7 @@ func _physics_process(delta: float) -> void:
 	# Pull, brace and twist around the bite. The two velocities are tangents
 	# about the same pivot so turning does not pull the teeth off the anchor.
 	var phase := elapsed / DURATION
-	var twist := turn_sign * 2.05 * sin(PI * phase)
+	var twist := turn_sign * 1.55 * sin(PI * phase)
 	var pivot := mouth.lerp(mouth + error, 0.5)
 	# The defender braces first, then follows the pull. Each tangent is
 	# evaluated at the teeth, so their velocities still agree there.
@@ -122,6 +124,8 @@ func _physics_process(delta: float) -> void:
 	victim.velocity = drag + (Vector3.UP * yield_rate).cross(victim.global_position - pivot)
 	attacker.move_and_slide()
 	victim.move_and_slide()
+	stances[attacker].step(elapsed, delta)
+	stances[victim].step(elapsed, delta)
 
 
 func finish() -> void:

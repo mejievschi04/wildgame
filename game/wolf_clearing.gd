@@ -30,9 +30,9 @@ static func build(arena: ArenaWorld, camera: Camera3D) -> void:
 		["trees/SM_Alder_01_LOD", 20, 12, 26, 0.65, 1.15],
 		["rocks/SM_RockMoss_A01", 28, 10, 17, 0.45, 1.3],
 		["trees/SM_Stump_01", 12, 7, 12, 0.65, 1.2],
-		["plants/SM_Fern_01", 190, 5, 11, 0.75, 2.35],
-		["plants/SM_Grass_01", 740, 3, 9, 0.8, 2.25],
-		["plants/SM_Grass_01", 140, 0, 4, 0.24, 0.6]]:
+		["plants/SM_Fern_01", 190, 7, 11, 0.75, 2.35],
+		["plants/SM_Grass_01", 740, 6, 9, 0.8, 1.75],
+		["plants/SM_Grass_01", 220, 0, 6, 0.24, 0.48]]:
 		var scene := load(MODELS + patch[0] + ".gltf") as PackedScene
 		var model := scene.instantiate()
 		var transforms: Array[Transform3D] = []

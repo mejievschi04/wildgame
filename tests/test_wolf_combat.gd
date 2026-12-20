@@ -480,3 +480,32 @@ func test_duel_sidestep_reserves_time_for_the_turn() -> void:
 	defender.queue_free()
 	rival.queue_free()
 	await tree.process_frame
+
+
+func test_hold_stance_keeps_support_paws_planted() -> void:
+	var wolf := Animal.new()
+	wolf.setup(&"wolf", null, Vector3.ZERO, 81)
+	tree.root.add_child(wolf)
+	wolf.set_physics_process(false)
+	var sk := wolf._skeleton()
+	var stance := preload("res://game/wolf_hold_stance.gd").new(sk)
+	eq(stance.paws.size(), 4, "all four paws take part in the turn")
+	stance.step(0.01, 0.01)
+	var planted := {}
+	for paw in stance.paws:
+		if paw.offset > 0.0:
+			planted[paw.toe] = sk.to_global(sk.get_bone_global_pose(paw.toe).origin)
+	wolf.position.x += 0.06
+	wolf.rotate_y(0.06)
+	stance.step(0.08, 0.07)
+	for paw in stance.paws:
+		var pos := sk.to_global(sk.get_bone_global_pose(paw.toe).origin)
+		if planted.has(paw.toe):
+			check(pos.distance_to(planted[paw.toe]) < 0.025, "support paw stays planted through a pivot")
+		else:
+			check(pos.y > 0.085, "the stepping pair clears the ground")
+		for index in [paw.hip, paw.knee, paw.ankle, paw.toe]:
+			near(sk.get_bone_pose_position(index).length(), sk.get_bone_rest(index).origin.length(), 0.001,
+				"the stance solver preserves limb lengths")
+	wolf.queue_free()
+	await tree.process_frame
