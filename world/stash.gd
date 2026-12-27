@@ -54,7 +54,7 @@ func perform_interaction(player: Node, _action: StringName) -> void:
 	looted = true
 	if save_id.begins_with("cave_cache"):
 		player.world.mark_day("cave")
-	Sfx.play(&"rustle", global_position)
+	Sfx.play(&"cloth", global_position)
 	player.world.add_journal(journal_key)
 	_refresh()
 

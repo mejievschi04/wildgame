@@ -1,0 +1,153 @@
+{
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "SM_Part_Nua_head",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Part",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "M_Human_Nua_Body",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.88
+   },
+   "normalTexture": {
+    "index": 1
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "images": [
+  {
+   "name": "T_Human_Nua_body",
+   "mimeType": "image/jpeg",
+   "uri": "../textures/T_Human_Nua_body.jpg"
+  },
+  {
+   "name": "T_Human_Nua_normal",
+   "mimeType": "image/jpeg",
+   "uri": "../textures/T_Human_Nua_normal.jpg"
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 123972,
+   "uri": "SM_Part_Nua_head.bin"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2787,
+   "type": "VEC3",
+   "min": [
+    -0.10170752555131912,
+    0.9754276871681213,
+    -0.0980069637298584
+   ],
+   "max": [
+    0.1043718233704567,
+    1.2205390930175781,
+    0.1297522783279419
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2787,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2787,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 8697,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 33444,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 33444,
+   "byteLength": 33444,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 66888,
+   "byteLength": 22296,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 89184,
+   "byteLength": 34788,
+   "target": 34963
+  }
+ ],
+ "asset": {
+  "version": "2.0",
+  "generator": "WILDBOUND rig_tripo_people.py",
+  "extras": {
+   "bin": "2dc6923bd0c895cdb239d7232bb97f41"
+  }
+ }
+}

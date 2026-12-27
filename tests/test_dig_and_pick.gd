@@ -70,13 +70,13 @@ func test_the_copper_pick_takes_the_stone_shape() -> void:
 	if AssetLib.item_model_path(&"stone_pick") == "":
 		return
 	var pick := HandModels.build(&"copper_pick")
-	var copper := 0
+	var metal := 0
 	for mi: MeshInstance3D in pick.get_node("Model").find_children("SM_*", "MeshInstance3D", true, false):
 		for i in mi.mesh.get_surface_count():
 			var mat := mi.get_active_material(i) as BaseMaterial3D
-			if mat != null and mat.albedo_color.is_equal_approx(HandModels.COPPER_COLOR):
-				copper += 1
-	check(copper > 0, "its head is copper")
+			if mat != null and mat.metallic_texture != null:
+				metal += 1
+	check(metal > 0, "its head is copper")
 	pick.free()
 
 
@@ -93,15 +93,16 @@ func test_the_shovel_takes_the_scoop_at_the_contact() -> void:
 	check(not GroundDig._terrain_hit(p).is_empty(), "he looks at open ground")
 	check(p._dig(), "a click on the ground digs")
 	eq(p._move, &"dig", "with the digging move")
-	eq(p.inventory.count_of(GroundDig.SOIL), 0, "nothing is lifted on the click itself")
+	near(_dug(s), 0.0, 0.001, "nothing is lifted on the click itself")
 	check(p._dig(), "a second click during the move is swallowed")
 	await _settle(p)
-	eq(p.inventory.count_of(GroundDig.SOIL), 1, "one scoop comes up")
+	near(_dug(s), GroundDig.BITE, 0.001, "one scoop comes up")
+	eq(p.inventory.count_of(GroundDig.SOIL), 0, "and stays out of the pack")
 	check(not p._swinging, "the arm is free again")
 	check(p._dig(), "he digs again")
 	p.inventory.unequip()
 	await _settle(p)
-	eq(p.inventory.count_of(GroundDig.SOIL), 1, "a shovel put away mid-move lifts nothing")
+	near(_dug(s), GroundDig.BITE, 0.001, "a shovel put away mid-move lifts nothing")
 	_hold(p, &"stone_pick")
 	check(not p._dig(), "a pick does not dig soil")
 	await _teardown(s)
@@ -130,3 +131,10 @@ func test_a_blow_knows_which_boulder_it_struck() -> void:
 	eq(p._hit_on, &"stone", "and bounces off stone")
 	eq(p.inventory.hand.durability, worn - 1, "the pick wears")
 	await _teardown(s)
+
+
+func _dug(s: GameSession) -> float:
+	var sum := 0.0
+	for site: Dictionary in (s.world.get_node("GroundDig") as GroundDig)._sites:
+		sum += float(site["dig"])
+	return sum

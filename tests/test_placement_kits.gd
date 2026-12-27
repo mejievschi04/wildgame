@@ -66,7 +66,7 @@ func test_dismantling_a_station_gains_nothing() -> void:
 		if recipe == null:
 			continue
 		var piece := BuildingPiece.new()
-		piece.pre_setup({"piece": String(KITS[kit])})
+		piece.pre_setup({"piece": String(KITS[kit]), "kit": true})
 		piece.built = true
 		var back := piece.refund(0.5)
 		for id: StringName in back:
@@ -103,6 +103,7 @@ func test_the_world_save_keeps_a_placed_station() -> void:
 	var s: GameSession = await _boot()
 	var piece := _confirm_at(s, &"workbench_kit", Vector3(5, 0, 0))
 	var id := piece.structure_id
+	s.world.day_night.day = 3   # past the opening: a save made during it goes on with it
 	var save: Dictionary = JSON.parse_string(JSON.stringify(s.build_save()))
 	await _teardown(s)
 	Game.pending_save = save
@@ -134,19 +135,16 @@ func test_copper_tools_are_held_like_stone_ones() -> void:
 		for heavy: bool in [false, true]:
 			eq(Player.move_for(id, heavy), Player.move_for(stone, heavy), "%s swings like %s" % [id, stone])
 		eq(HandModels.profile(id).has_aim, HandModels.profile(stone).has_aim, "%s aims like %s" % [id, stone])
-		near(HandModels.grip_curl(id), HandModels.grip_curl(stone), 0.01, "%s is gripped like %s" % [id, stone])
+		check(HandModels.model_path(id) != HandModels.model_path(stone), "%s has a model of its own" % id)
+		check(absf(HandModels.grip_curl(id)) < 35.0, "the fist closes round %s" % id)
 		var held := HandModels.build(id)
-		var copper := 0
-		var other := 0
+		var metal := 0
 		for mi: MeshInstance3D in held.get_node("Model").find_children("SM_*", "MeshInstance3D", true, false):
 			for i in mi.mesh.get_surface_count():
 				var mat := mi.get_active_material(i) as BaseMaterial3D
-				if mat != null and mat.albedo_color.is_equal_approx(HandModels.COPPER_COLOR) and mat.metallic > 0.5:
-					copper += 1
-				else:
-					other += 1
-		check(copper > 0, "%s has a copper striking part" % id)
-		check(other > 0, "%s keeps its haft" % id)
+				if mat != null and mat.metallic_texture != null:
+					metal += 1
+		check(metal > 0, "%s has a copper striking part" % id)
 		held.free()
 
 

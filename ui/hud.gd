@@ -21,7 +21,6 @@ var _thirst: VitalGauge
 var _context_box: VBoxContainer
 var _temp_label: Label
 var _rest_label: Label
-var _weight_label: Label
 var _cond_label: Label
 var _armor_label: Label
 var _reticle: Control
@@ -159,12 +158,11 @@ func _build_stats() -> void:
 	box.add_child(_context_box)
 	_temp_label = UITheme.label("", "SmallLabel")
 	_rest_label = UITheme.label("", "SmallLabel")
-	_weight_label = UITheme.label("", "SmallLabel")
 	_cond_label = UITheme.label("", "SmallLabel")
 	_cond_label.add_theme_color_override("font_color", UITheme.DANGER.lightened(0.25))
 	_armor_label = UITheme.label("", "SmallLabel")
 	_armor_label.add_theme_color_override("font_color", Color(UITheme.BONE, 0.8))
-	for l in [_cond_label, _temp_label, _rest_label, _weight_label, _armor_label]:
+	for l in [_cond_label, _temp_label, _rest_label, _armor_label]:
 		_context_box.add_child(l)
 	var meters := HBoxContainer.new()
 	meters.add_theme_constant_override("separation", 12)
@@ -494,7 +492,7 @@ func _update_build_hint() -> void:
 		var cost := ItemDB.piece_cost(b.piece_id)
 		for id: StringName in cost.keys():
 			parts.append("%s %d/%d" % [ItemDB.get_item(id).display_name(), mini(player.inventory.count_of(id), int(cost[id])), int(cost[id])])
-		_build_info.text = Loc.t("BUILD_COST") + " " + ", ".join(parts)
+		_build_info.text = Loc.t("BUILD_COST") + ": " + ", ".join(parts)
 		_build_info.add_theme_color_override("font_color", UITheme.BONE)
 	else:
 		_build_info.text = b.reason
@@ -556,6 +554,7 @@ func _hit_flash() -> void:
 	m.set_shader_parameter("tint", UITheme.DANGER)
 	m.set_shader_parameter("strength", 0.9)
 	_hit_t = 0.35
+	_vig_s = -1.0  # once the flash is over the edge is painted again, even if the health band did not change
 
 
 var _hit_t := 0.0
@@ -665,6 +664,8 @@ func _update_days() -> void:
 	for id: String in steps:
 		if not w.days_done.has(id):
 			left.append(id)
+	if w.story and w.story.leads():
+		left.clear()  # the opening is led by the story, not by a list of chores
 	_days_plate.visible = (not left.is_empty() or story != "") and not suppressed
 	for i in _day_rows.size():
 		if i < left.size():
@@ -676,63 +677,7 @@ func _update_days() -> void:
 
 ## The gold line: the step of the story the player is on. The map shows the same words.
 static func story_line(w: ForestWorld) -> String:
-	var story := ""
-	if w.chapter and w.chapter.hud_line() != "":
-		story = w.chapter.hud_line()
-	elif w.campaign:
-		if w.campaign.stage == 1:
-			story = Loc.t("STORY_SIGNAL")
-		elif w.campaign.stage == 2:
-			story = Loc.t("STORY_SIGNAL_MID")
-		elif w.campaign.found == 1:
-			story = Loc.t("STORY_CHISEL")
-		elif w.campaign.found == 2 and w.campaign.heard < 3:
-			story = Loc.t("STORY_ENAR")
-		elif w.campaign.heard >= 3 and not w.campaign.raised:
-			story = Loc.t("STORY_CAMP")
-		elif w.campaign.raised and w.campaign.ford == "":
-			story = Loc.t("STORY_FORD")
-		elif w.campaign.ford == "held":
-			story = Loc.t("STORY_COUNTER")
-		elif w.campaign.flame == "open":
-			story = Loc.t("STORY_RUIN")
-		elif w.campaign.flame == "seen":
-			story = Loc.t("STORY_CHOICE")
-		elif w.campaign.price == "wait" and w.campaign.flame == "route":
-			story = Loc.t("STORY_PRICE_ROAD")
-		elif w.campaign.price == "wait" and w.campaign.flame == "lit":
-			story = Loc.t("STORY_PRICE_HEARTH")
-		elif w.campaign.ash == "open":
-			story = Loc.t("STORY_ASH")
-		elif w.campaign.ash == "held":
-			story = Loc.t("STORY_ASH_NIGHT")
-		elif w.campaign.depot == "open":
-			story = Loc.t("STORY_DEPOT")
-		elif w.campaign.depot == "held":
-			story = Loc.t("STORY_DEPOT_NIGHT")
-		elif w.campaign.fort == "open":
-			story = Loc.t("STORY_FORT")
-		elif w.campaign.fort == "kavor":
-			story = Loc.t("STORY_KAVOR")
-		elif w.campaign.channel == "open":
-			story = Loc.t("STORY_CHANNEL")
-		elif w.campaign.isle == "open":
-			story = Loc.t("STORY_ISLE")
-		elif w.campaign.dry == "open":
-			story = Loc.t("STORY_DRY")
-		elif w.campaign.mound == "open":
-			story = Loc.t("STORY_MOUND")
-		elif w.campaign.deer == "open":
-			story = Loc.t("STORY_DEER")
-		elif w.campaign.oak == "open":
-			story = Loc.t("STORY_OAK")
-		elif w.campaign.gap == "blocked":
-			story = Loc.t("STORY_PASS")
-		elif w.campaign.mouth == "shut":
-			story = Loc.t("STORY_MOUTH")
-		elif w.campaign.hall == "held":
-			story = Loc.t("STORY_HALL")
-	return story
+	return w.story.line() if w.story else ""
 
 
 func _process_work(_delta: float) -> void:
@@ -810,9 +755,8 @@ func _update_context(s: SurvivalStats) -> void:
 			bits |= 1 << i
 	var worn := player.inventory.worn
 	var wear := roundi(100.0 * worn.durability_ratio()) if worn else -1
-	var key := "%d|%d|%d|%d|%d|%d|%d" % [wear,
+	var key := "%d|%d|%d|%d|%d|%d" % [wear,
 		int(s.body_temp * 10.0), int(s.last_effective_temp), int(s.rest),
-		1 if player.inventory.is_overweight() else 0,
 		roundi(player.oxygen * 100.0) if player.diving else 100, bits]
 	if key == _ctx_key:
 		return
@@ -826,9 +770,7 @@ func _update_context(s: SurvivalStats) -> void:
 		_temp_label.add_theme_color_override("font_color",
 			Color(0.65, 0.8, 0.95) if temp_key == "HUD_COLD" else UITheme.OCHRE)
 	_rest_label.visible = s.rest < 30.0
-	_rest_label.text = Loc.t("HUD_TIRED")
-	_weight_label.visible = player.inventory.is_overweight()
-	_weight_label.text = Loc.t("HUD_OVERWEIGHT")
+	_rest_label.text = Loc.t("HUD_TIRED", {"key": InputSetup.label(&"inventory")})
 	_armor_label.visible = worn != null
 	if worn:
 		_armor_label.text = Loc.t("HUD_WORN", {"item": worn.get_data().display_name(), "n": wear})

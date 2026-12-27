@@ -98,7 +98,7 @@ func _build() -> void:
 	fx.light_enabled = not fx_light_off
 	add_child(fx)
 	_food_root = Node3D.new()
-	_food_root.position = Vector3(0, 0.35, 0)
+	_food_root.scale = Vector3.ONE * scale_factor
 	add_child(_food_root)
 	Graybox.add_shape(self, Graybox.cyl_shape(0.7 * scale_factor, 0.4), Vector3(0, 0.2, 0))
 
@@ -522,12 +522,51 @@ func _refresh() -> void:
 		var done := float(cooking[i].t) >= data.cook_time
 		var show_id: StringName = data.cook_result if done else data.id
 		var path := AssetLib.item_model_path(show_id)
-		if path != "":
-			var m := AssetLib.instance(path)
-			m.position = Vector3((i - 1) * 0.2, 0, 0)
-			_food_root.add_child(m)
-		else:
-			Graybox.part(_food_root, Graybox.box(Vector3(0.16, 0.08, 0.12)), ItemDB.get_item(show_id).icon_color, Vector3((i - 1) * 0.2, 0, 0))
+		var m: Node3D = AssetLib.instance(path) if path != "" else Node3D.new()
+		if path == "":
+			Graybox.part(m, Graybox.box(Vector3(0.16, 0.08, 0.12)), ItemDB.get_item(show_id).icon_color, Vector3.ZERO)
+		_hang(m, (i - (cooking.size() - 1) * 0.5) * 0.22)
+	if not cooking.is_empty():
+		_build_spit()
+
+
+const SPIT_Y := 0.62   # m, the bar over the coals
+
+
+## Two poles crossed at each side and a green stick across them.
+func _build_spit() -> void:
+	var stick := AssetLib.item_model_path(&"stick")   # 0.9 m up +Y
+	for side: float in [-1.0, 1.0]:
+		for lean: float in [-1.0, 1.0]:
+			var leg := AssetLib.instance(stick)
+			_food_root.add_child(leg)
+			leg.transform = Transform3D(Basis(Vector3.RIGHT, lean * 0.42).scaled(Vector3(0.9, 0.8, 0.9)), Vector3(side * 0.56, -0.02, -lean * 0.27))
+	var bar := AssetLib.instance(stick)
+	_food_root.add_child(bar)
+	bar.transform = Transform3D(Basis(Vector3.BACK, -PI * 0.5).scaled(Vector3(1.35, 0.7, 0.7)), Vector3(-0.62, SPIT_Y, 0))
+
+
+## Food hangs under the bar by its long end, broad side to whoever sits at the fire.
+func _hang(food: Node3D, x: float) -> void:
+	var holder := Node3D.new()
+	_food_root.add_child(holder)
+	holder.add_child(food)
+	var box := AssetLib.aabb(food)
+	# longest side up, thinnest front to back
+	var axes := [0, 1, 2]
+	axes.sort_custom(func(a: int, b: int) -> bool: return box.size[a] > box.size[b])
+	var up := Vector3.ZERO
+	var out := Vector3.ZERO
+	up[axes[0]] = 1.0
+	out[axes[2]] = 1.0
+	if box.size[axes[0]] < box.size.y * 1.15:
+		up = Vector3.UP   # a pot, a skin, a mushroom: as it stands
+		out = Vector3.BACK
+	var turn := Basis(up.cross(out), up, out).transposed()
+	# (the spit of a bonfire is bigger, a steak on it is not)
+	var size := minf(1.0, 0.3 / maxf(box.size[axes[0]], 0.01)) / _food_root.scale.x
+	holder.basis = turn.scaled(Vector3.ONE * size)
+	holder.position = Vector3(x, SPIT_Y + 0.015, 0) - holder.basis * (box.get_center() + up * box.size[up.max_axis_index()] * 0.5)
 
 
 func save_state() -> Dictionary:

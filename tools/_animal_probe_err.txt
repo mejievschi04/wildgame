@@ -1,0 +1,33 @@
+SCRIPT ERROR: Compile Error: Identifier not found: ItemDB
+   at: GDScript::reload (res://world/animal.gd:147)
+SCRIPT ERROR: Compile Error: Identifier not found: PerfMonitor
+   at: GDScript::reload (res://world/forest_world.gd:296)
+SCRIPT ERROR: Compile Error: Identifier not found: Settings
+   at: GDScript::reload (res://world/day_night.gd:145)
+SCRIPT ERROR: Compile Error: Identifier not found: PerfMonitor
+   at: GDScript::reload (res://world/weather.gd:129)
+SCRIPT ERROR: Compile Error: Identifier not found: ItemDB
+   at: GDScript::reload (res://world/tracks.gd:20)
+SCRIPT ERROR: Compile Error: Identifier not found: ItemDB
+   at: GDScript::reload (res://world/wildlife.gd:113)
+SCRIPT ERROR: Compile Error: Identifier not found: Loc
+   at: GDScript::reload (res://world/raids.gd:329)
+SCRIPT ERROR: Compile Error: Failed to compile depended scripts.
+   at: GDScript::reload (res://world/arena_world.gd:0)
+SCRIPT ERROR: Compile Error: Failed to compile depended scripts.
+   at: GDScript::reload (res://tools/_animal_behavior_probe.gd:0)
+ERROR: Failed to load script "res://tools/_animal_behavior_probe.gd" with error "Compilation failed".
+   at: load (modules/gdscript/gdscript_resource_format.cpp:46)
+ERROR: Parameter "p_script->implicit_initializer" is null.
+   at: _super_implicit_constructor (modules/gdscript/gdscript.cpp:146)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tools/_animal_behavior_probe.gd:10)
+SCRIPT ERROR: Invalid assignment of property or key 'seed' with value of type 'int' on a base object of type 'Nil'.
+   at: ArenaWorld._ready (res://world/arena_world.gd:18)
+   GDScript backtrace (most recent call first):
+       [0] _ready (res://world/arena_world.gd:18)
+       [1] _run (res://tools/_animal_behavior_probe.gd:11)
+SCRIPT ERROR: Invalid call. Nonexistent function 'spawn' in base 'Nil'.
+   at: _run (res://tools/_animal_behavior_probe.gd:17)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tools/_animal_behavior_probe.gd:17)

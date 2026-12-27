@@ -14,9 +14,10 @@ const GABLE := {
 	"Red_House": [2.5, 3.3, 0.55, 4.05, 1.1, 1.7, "Leather", "Leather"],
 	"Red_Hut": [2.0, 2.5, 0.5, 3.25, 1.0, 1.55, "Leather", "Leather"],
 }
-## Round rooms: radii, door width, door height, apex, wall material, ceiling material.
+## Round rooms: radii, door width, door height, apex, wall material, ceiling material; then, where the shell is not a
+## straight one about its own middle, how narrow the walls get at the top and how far back (z) the room sits.
 const DOME := {
-	"Player_Hut": [2.0, 2.0, 1.05, 1.7, 2.9, "Leather", "Leather"],
+	"Player_Hut": [1.9, 1.9, 1.05, 1.7, 2.75, "Leather", "Leather", 0.78, -0.35],
 	"Stone_Hut": [2.05, 2.05, 1.0, 1.6, 2.8, "Wattle", "Thatch"],
 	"North_Hut": [1.85, 1.85, 0.95, 1.5, 2.5, "Leather", "Leather"],
 	"North_House": [2.35, 2.7, 1.1, 1.7, 3.2, "Leather", "Leather"],
@@ -169,19 +170,21 @@ static func _dome(room: Node3D, s: Array) -> void:
 	walls.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var ceil := SurfaceTool.new()
 	ceil.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var top := Vector3(0, apex, 0)
+	var lean: float = s[7] if s.size() > 7 else 1.0
+	var back := Vector3(0, 0, s[8] if s.size() > 8 else 0.0)
+	var top := Vector3(0, apex, 0) + back
 	for i in n:
 		var a0 := TAU * float(i) / n
 		var a1 := TAU * float(i + 1) / n
-		var p0 := Vector3(sin(a0) * rx, 0.04, cos(a0) * rz)
-		var p1 := Vector3(sin(a1) * rx, 0.04, cos(a1) * rz)
-		_tri(floor, Vector3(0, 0.04, 0), p0, p1)
+		var p0 := Vector3(sin(a0) * rx, 0.04, cos(a0) * rz) + back
+		var p1 := Vector3(sin(a1) * rx, 0.04, cos(a1) * rz) + back
+		var u0 := Vector3(sin(a0) * rx * lean, door_h, cos(a0) * rz * lean) + back
+		var u1 := Vector3(sin(a1) * rx * lean, door_h, cos(a1) * rz * lean) + back
+		_tri(floor, Vector3(0, 0.04, 0) + back, p0, p1)
 		var gap := absf(wrapf((a0 + a1) * 0.5, -PI, PI)) < door_a
 		if not gap:
-			_quad(walls, p0, Vector3(p0.x, door_h, p0.z), Vector3(p1.x, door_h, p1.z), p1)
-		var c0 := Vector3(sin(a0) * rx * 0.98, door_h, cos(a0) * rz * 0.98)
-		var c1 := Vector3(sin(a1) * rx * 0.98, door_h, cos(a1) * rz * 0.98)
-		_tri(ceil, c1, c0, top)
+			_quad(walls, p0, u0, u1, p1)
+		_tri(ceil, u1, u0, top)
 	_finish(room, floor, _skin("Mud", 0.65), "Floor")
 	_finish(room, walls, wall_m, "Walls")
 	_finish(room, ceil, ceil_m, "Ceiling")

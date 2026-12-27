@@ -13,7 +13,7 @@ func _boot() -> GameSession:
 
 ## Stands in for the player's shoulder (Player: carried_logs, can_carry_log, pick_up_log, take_carried_logs).
 class LogCarrier extends Node3D:
-	var inventory := Inventory.new(24, 999.0)
+	var inventory := Inventory.new(24)
 	var carried_logs := 0
 
 	func can_carry_log() -> bool:
@@ -489,7 +489,9 @@ func test_building_levels_the_pad_and_stays_solid() -> void:
 	var y := w.height_at(pos.x, pos.z)
 	var gx := clampi(int((pos.x + ForestWorld.HALF) / ForestWorld.BAKE_CELL), 1, ForestWorld.BAKE_N - 2)
 	var gz := clampi(int((pos.z + ForestWorld.HALF) / ForestWorld.BAKE_CELL), 1, ForestWorld.BAKE_N - 2)
-	ForestWorld._bake[gz * ForestWorld.BAKE_N + gx] = y + 1.6
+	var bump := gz * ForestWorld.BAKE_N + gx
+	var natural := ForestWorld._bake[bump]
+	ForestWorld._bake[bump] = y + 1.6
 	var house: BuildingPiece = w.spawn_structure(&"piece", Transform3D(Basis(), Vector3(pos.x, y, pos.z)), {"piece": "house"})
 	var stick: ResourceNode = w._spawn_node(&"sticks", pos.x + 0.4, pos.z + 0.3)
 	house.complete()
@@ -550,6 +552,7 @@ func test_building_levels_the_pad_and_stays_solid() -> void:
 	var up: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(inside, inside + Vector3.UP * 6.0, 1))
 	check(up.get("collider") == roof, "the flat roof covers the bay")
 	await _teardown(s)
+	ForestWorld._bake[bump] = natural  # the bump was this test's own, not the world's
 
 
 func test_storey_stairs_and_ladder() -> void:
@@ -730,4 +733,85 @@ func test_finished_wall_stays_solid_after_sim_bubble() -> void:
 	eq(lad.collision_layer, 4, "a finished ladder stays soft")
 	eq(trap.collision_layer, 4, "a finished snare stays soft")
 	body.queue_free()
+	await _teardown(s)
+
+
+## The relief is shared by every world of the process: what a session levels or digs must not reach the next one.
+func test_levelled_ground_goes_back_with_the_world() -> void:
+	ForestWorld._load_bake()
+	var before := ForestWorld._bake.duplicate()
+	var s: GameSession = await _boot()
+	var w := s.world
+	var dig := w.get_node("GroundDig") as GroundDig
+	var at := Vector2.INF
+	for i in 60:
+		var c := ForestWorld.SPAWN + Vector2.from_angle(i * 0.7) * (14.0 + i * 0.5)
+		if dig._why_at(c.x, c.y, false) == &"" and dig._why_at(c.x + 4.0, c.y, false) == &"":
+			at = c
+			break
+	check(at != Vector2.INF, "open ground by the camp")
+	var y := w.height_at(at.x, at.y)
+	for i in 3:
+		check(dig.dig_at(at.x, at.y), "a scoop comes up")
+	check(w.height_at(at.x, at.y) < y - 0.3, "there is a hole")
+	var f: BuildingPiece = w.spawn_structure(&"piece", Transform3D(Basis(), Vector3(at.x, y + 0.6, at.y)), {"piece": "foundation"})
+	f.complete()
+	check(w.height_at(at.x, at.y) > y + 0.1, "the pad is raised over the hole (%.2f)" % (w.height_at(at.x, at.y) - y))
+	check(dig.dig_at(at.x + 4.0, at.y), "and he digs again into its slope")
+	check(ForestWorld._bake != before, "the shared relief is changed while the world stands")
+	await _teardown(s)
+	check(ForestWorld._bake == before, "it is exactly as it was once the world is gone")
+	check(ForestWorld._natural.is_empty() and ForestWorld._relief_owner == null, "nothing is left to put back")
+
+
+func test_a_new_world_takes_over_the_relief() -> void:
+	ForestWorld._load_bake()
+	var before := ForestWorld._bake.duplicate()
+	var old := ForestWorld.new()
+	var fresh := ForestWorld.new()
+	var c := ForestWorld.SPAWN
+	var pad := Transform3D(Basis(), Vector3(c.x, 0.0, c.y))
+	var h := ForestWorld.bake_height(c.x, c.y)
+	old.level_ground(pad, Vector2(2, 2), h + 1.0)
+	near(ForestWorld.bake_height(c.x, c.y), h + 1.0, 0.01, "the first world levels")
+	fresh._claim_relief()
+	check(ForestWorld._bake == before, "the next one starts on natural ground")
+	fresh.level_ground(pad, Vector2(2, 2), h + 2.0)
+	check(ForestWorld._relief_owner == fresh, "and the late exit of the first leaves its ground alone")
+	fresh._release_relief()
+	check(ForestWorld._bake == before, "natural again after the second")
+	old.free()
+	fresh.free()
+
+
+func _dropped(id: StringName, at: Vector3) -> int:
+	var n := 0
+	for p: WorldPickup in tree.get_nodes_in_group("pickup"):
+		if not p.is_queued_for_deletion() and p.stack.id == id and p.global_position.distance_to(at) < 3.0:
+			n += p.stack.count
+	return n
+
+
+func test_hung_meat_comes_back_when_the_rack_goes() -> void:
+	var s: GameSession = await _boot()
+	var p := s.player
+	var at := s.world.ground_point(ForestWorld.SPAWN.x + 12.0, ForestWorld.SPAWN.y + 12.0)
+	for id: StringName in [&"drying_rack", &"smoker"]:
+		var made: StringName = &"meat_cooked" if id == &"smoker" else &"meat_dried"
+		for falls in [false, true]:
+			var piece: BuildingPiece = s.world.spawn_structure(&"piece", Transform3D(Basis(), at), {"piece": String(id)})
+			piece.complete()
+			piece.drying = [{"id": &"meat_raw", "t": piece._cure_time()}, {"id": &"meat_raw", "t": 1.0},
+				{"id": &"meat_raw", "t": 0.0}]
+			var carried := [p.inventory.count_of(made), p.inventory.count_of(&"meat_raw")]
+			var lying := [_dropped(made, at), _dropped(&"meat_raw", at)]
+			var to: Node = null if falls else p
+			s.world.remove_piece(piece, 0.25 if falls else 0.5, to)
+			s.world.remove_piece(piece, 0.25 if falls else 0.5, to)
+			var how := "%s %s" % [id, "collapses" if falls else "is dismantled"]
+			eq(p.inventory.count_of(made) - int(carried[0]), 0 if falls else 1, "%s: cured meat in the pack" % how)
+			eq(p.inventory.count_of(&"meat_raw") - int(carried[1]), 0 if falls else 2, "%s: raw meat in the pack" % how)
+			eq(_dropped(made, at) - int(lying[0]), 1 if falls else 0, "%s: cured meat on the ground" % how)
+			eq(_dropped(&"meat_raw", at) - int(lying[1]), 2 if falls else 0, "%s: raw meat on the ground" % how)
+			await tree.process_frame
 	await _teardown(s)

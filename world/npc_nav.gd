@@ -108,13 +108,13 @@ func _ground(x: float, z: float) -> Vector3:
 func _add_obstacles(src: NavigationMeshSourceGeometryData3D, center: Vector3, radius: float) -> void:
 	var space := world.get_world_3d().direct_space_state
 	var box := BoxShape3D.new()
-	box.size = Vector3(radius * 2.0, 30.0, radius * 2.0)
+	box.size = Vector3(radius * 2.0, 90.0, radius * 2.0)
 	var q := PhysicsShapeQueryParameters3D.new()
 	q.shape = box
 	q.transform = Transform3D(Basis(), center)
 	q.collision_mask = 1
 	var seen := {}
-	for hit: Dictionary in space.intersect_shape(q, 1024):
+	for hit: Dictionary in space.intersect_shape(q, 4096):
 		var body := hit.collider as CollisionObject3D
 		if body == null or seen.has(body) or body.is_in_group("terrain") or body is CharacterBody3D or body is RigidBody3D:
 			continue

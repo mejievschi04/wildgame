@@ -1,23 +1,105 @@
 {
 	"wolf": [
-		{"id": "ossara_woods", "at": [-2600, -1700], "radius": 70, "name": "Lupi — marginea pădurii vechi"},
-		{"id": "aruun_pack", "at": [-2300, 2000], "radius": 50, "name": "Lupi — lângă ruinele Arun"},
-		{"id": "tavren_pack", "at": [-2200, -2900], "radius": 70, "name": "Lupi — pădurea veche"}
+		{
+			"id": "old_wood",
+			"at": [
+				-1200,
+				-120
+			],
+			"radius": 70,
+			"name": "Lupi — Pădurea Bătrână"
+		},
+		{
+			"id": "south_hills",
+			"at": [
+				-420,
+				1010
+			],
+			"radius": 55,
+			"name": "Lupi — dealurile de la sud de tabără"
+		},
+		{
+			"id": "snow_pack",
+			"at": [
+				130,
+				-1090
+			],
+			"radius": 70,
+			"name": "Lupi — platoul înzăpezit"
+		}
 	],
-	"bear": [
-	],
+	"bear": [],
 	"lion": [
-		{"id": "south_jungle", "at": [2700, 2900], "radius": 80, "name": "Lei — jungla de sud-est"}
+		{
+			"id": "jungle_lions",
+			"at": [
+				1260,
+				640
+			],
+			"radius": 70,
+			"name": "Lei — pădurea caldă"
+		}
 	],
 	"smilodon": [
+		{
+			"id": "swamp_cat",
+			"at": [
+				1190,
+				1090
+			],
+			"radius": 55,
+			"name": "Smilodon — marginea mlaștinii"
+		}
 	],
 	"rhino": [
-		{"id": "east_steppe", "at": [2300, -500], "radius": 70, "name": "Rinoceri — stepa de est"}
+		{
+			"id": "steppe_rhino",
+			"at": [
+				400,
+				1130
+			],
+			"radius": 60,
+			"name": "Rinoceri — stepa mamuților"
+		}
 	],
 	"bison": [
-		{"id": "cold_steppe", "at": [2700, -1100], "radius": 80, "name": "Bizoni — stepa de est"}
+		{
+			"id": "steppe_herd",
+			"at": [
+				10,
+				930
+			],
+			"radius": 70,
+			"name": "Bizoni — stepa mamuților"
+		},
+		{
+			"id": "stone_herd",
+			"at": [
+				1130,
+				-120
+			],
+			"radius": 60,
+			"name": "Bizoni — podișul cioplitorilor"
+		}
 	],
 	"mammoth": [
-		{"id": "mammoth_plain", "at": [1850, -1600], "radius": 90, "name": "Mamuți — câmpia de sub platou"}
+		{
+			"id": "mammoth_plain",
+			"at": [
+				230,
+				960
+			],
+			"radius": 85,
+			"name": "Mamuți — stepa mamuților"
+		},
+		{
+			"id": "snow_mammoths",
+			"at": [
+				-400,
+				-1080
+			],
+			"radius": 70,
+			"name": "Mamuți — platoul înzăpezit"
+		}
 	]
 }

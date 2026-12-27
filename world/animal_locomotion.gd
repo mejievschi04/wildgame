@@ -186,9 +186,9 @@ func desired() -> Dictionary:
 					and (a._windup > 0.0 or a._live_t > 0.0) and _fleeing_velocity(a.threat).length() <= 2.5:
 				# winding up on a foe that shifts, and through the blow itself: it steps in so the blow lands where the
 				# foe is (follow-through), not where it was
-				var gap := a.contact_gap(a.combat.strike_landing(String(a._attack.get("clip", "")), a.facing_of(a), 0.0, null), a.threat) \
-					if a._windup > 0.0 else a.contact_gap(a.combat.strike_point(), a.threat)
-				if gap > 0.1:
+				var gap := a.combat.strike_gap(String(a._attack.get("clip", "")), a.facing_of(a), 0.0, a.threat) \
+					if a._windup > 0.0 else a.combat.live_gap(a.threat)
+				if gap > 0.1 and a.combat.step_helps(a.threat):
 					speed = clampf(gap / maxf(a._windup if a._windup > 0.0 else a._live_t, 0.12), 0.0, run * 1.1)
 			elif a.state == Animal.State.ATTACK and a._backstep_t <= 0.0 and a.threat and is_instance_valid(a.threat):
 				var tv := _fleeing_velocity(a.threat)

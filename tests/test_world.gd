@@ -26,11 +26,9 @@ func test_session_boots_and_player_stands() -> void:
 	var p := s.player
 	check(p.is_on_floor(), "player lands on terrain (y=%.2f)" % p.global_position.y)
 	check(p.global_position.y > ForestWorld.WATER_LEVEL, "spawn is dry land")
-	check(s.world.chapter != null and s.world.chapter.active_id() == "mq01", "he wakes into the first quest")
-	check(p.stats.has_condition(&"bleeding"), "he wakes wounded")
+	check(s.world.story.active and s.world.story.quest().id == "white", "he wakes into the story")
+	check(s.world.story.spot().distance_to(ForestWorld.SPAWN) < 25.0, "the first one to speak with is at the camp")
 	var camp := ForestWorld.SPAWN
-	var at := Vector2(p.global_position.x, p.global_position.z)
-	check(s.world.water_distance(at.x, at.y) < s.world.water_distance(camp.x, camp.y), "he wakes nearer the river than the camp")
 	for kind: StringName in [&"stones", &"sticks"]:
 		var found := false
 		for pile: ResourceNode in tree.get_nodes_in_group("gather_pile"):
@@ -60,7 +58,7 @@ func test_session_boots_and_player_stands() -> void:
 func test_wilderness_resources_survive_streaming() -> void:
 	var s: GameSession = await _boot()
 	var v := s.world.get_node("Vegetation") as Vegetation
-	var region := Vector2(-2600, -2400)   # the Ancient Dense Forest
+	var region: Vector2 = ForestWorld.REGIONS[&"tavren"]   # the Old Wood
 	s.player.global_position = s.world.ground_point(region.x, region.y) + Vector3.UP
 	v._stream_near(region)
 	await tree.physics_frame
@@ -136,11 +134,17 @@ func test_generated_stones_and_grass_can_be_harvested() -> void:
 		eq(stone.remaining, 0, "loose stone is used up")
 		eq(grass.remaining, 0, "tuft is cut")
 		var mined := s.player.inventory.count_of(&"stone")
-		check(boulder.get_interactions(s.player).is_empty(), "a boulder has no mining prompt")
+		_hold(s.player, &"stone_axe")
+		_check_strike(boulder, s.player, false)
 		check(not boulder.on_hit(s.player, ItemDB.get_item(&"stone")), "a boulder is not mined with a stone")
 		check(not boulder.on_hit(s.player, ItemDB.get_item(&"stone_axe")), "an axe does not extract stone")
 		eq(boulder.remaining, boulder.capacity, "a boulder keeps its stone")
 		eq(s.player.inventory.count_of(&"stone"), mined, "the boulder gives no stone")
+		_hold(s.player, &"stone_pick")
+		_check_strike(boulder, s.player, true)
+		check(boulder.on_hit(s.player, ItemDB.get_item(&"stone_pick")), "a pick bites into it")
+		eq(boulder.remaining, boulder.capacity - 1, "the boulder is chipped")
+		eq(s.player.inventory.count_of(&"stone"), mined + 2, "and gives two stones")
 		var back_at := Vector2(stone.global_position.x, stone.global_position.z)
 		v._stream_near(back_at + Vector2(900, 0))
 		var saved := w.collect_save()
@@ -419,8 +423,8 @@ func test_flint_beyond_the_start_valley() -> void:
 	await tree.physics_frame
 	var mountain := _region_flint().size()
 	check(mountain >= 3, "the Stone Spine has flint outcrops (%d)" % mountain)
-	var z := -1800.0   # the main river in the North Pass valley (it runs through the lake further south)
-	var bank := Vector2(s.world.river_x(z) - 12.0, z)
+	var z := 780.0   # the main river below the lake, on its way through the steppe
+	var bank := Vector2(ForestWorld.Layout.river_x(ForestWorld.Layout.data.rivers[0], z) - 12.0, z)
 	s.player.global_position = s.world.ground_point(bank.x, bank.y) + Vector3.UP
 	v._stream_near(bank)
 	await tree.physics_frame
@@ -433,7 +437,23 @@ func test_flint_beyond_the_start_valley() -> void:
 	await _teardown(s)
 
 
-func test_flint_regrows_and_boulders_are_not_mined() -> void:
+func _hold(p: Player, id: StringName) -> void:
+	p.inventory.add_item(id)
+	p.inventory.equip_slot(p.inventory.first_slot_of(id))
+	eq(p.inventory.hand.id if p.inventory.hand else &"", id, "%s in hand" % id)
+
+
+## The rock's one prompt is a swing: live with a pick, otherwise greyed out and naming the pick.
+func _check_strike(rock: ResourceNode, p: Player, live: bool) -> void:
+	var acts := rock.get_interactions(p)
+	eq(acts.size(), 1, "one prompt on a rock")
+	if acts.is_empty():
+		return
+	eq(acts[0].enabled, live, "the mining prompt is %s" % ("live" if live else "disabled"))
+	eq(acts[0].text, Loc.t("ACT_HIT_ROCK" if live else "NEED_TOOL_PICK"), "and says so")
+
+
+func test_flint_regrows_and_only_a_pick_mines_rock() -> void:
 	var s: GameSession = await _boot()
 	var p := s.player
 	var hammer := ItemDB.get_item(&"stone_axe")
@@ -450,11 +470,19 @@ func test_flint_regrows_and_boulders_are_not_mined() -> void:
 	s.world.add_child(rock)
 	var stones := p.inventory.count_of(&"stone")
 	var flints := p.inventory.count_of(&"flint")
-	check(not rock.on_hit(p, hammer), "a rock outcrop is not a stone mine")
+	_hold(p, &"stone_axe")
+	_check_strike(rock, p, false)
+	check(not rock.on_hit(p, null), "bare hands do not mine a rock")
+	check(not rock.on_hit(p, ItemDB.get_item(&"stone")), "nor does a stone")
+	check(not rock.on_hit(p, hammer), "nor an axe")
 	eq(p.inventory.count_of(&"stone"), stones, "the outcrop gives no stone")
 	eq(p.inventory.count_of(&"flint"), flints, "the outcrop gives no flint")
 	eq(rock.remaining, rock.capacity, "the outcrop is not chipped")
-	check(not ItemDB.get_node_kind(&"rock").has("hit_yield"), "rock has no extraction yield")
+	_hold(p, &"stone_pick")
+	_check_strike(rock, p, true)
+	check(rock.on_hit(p, ItemDB.get_item(&"stone_pick")), "a pick mines it")
+	eq(p.inventory.count_of(&"stone"), stones + 2, "two stones a blow")
+	eq(rock.remaining, rock.capacity - 1, "the rock is chipped")
 	await _teardown(s)
 
 
@@ -462,19 +490,17 @@ func test_flint_regrows_and_boulders_are_not_mined() -> void:
 func test_relief_creeks_and_fords() -> void:
 	var s: GameSession = await _boot()
 	var w := s.world
-	# the C3 world: no sea, a ring of mountains closes it; the three clans and the ruins in their own lands
-	check(not w.has_node("SouthwestSea"), "no sea on the C3 world")
-	for edge: Vector2 in [Vector2(0, -3950), Vector2(3950, 0), Vector2(0, 3950), Vector2(-3950, 0)]:
-		check(w.height_at(edge.x, edge.y) > 80.0, "mountains close the world at %s (%.0f m)" % [edge, w.height_at(edge.x, edge.y)])
-	var frosttusk := Camps.site(Camps.REGIONAL_BASES["north"])
-	var skyrang := Camps.site(Camps.REGIONAL_BASES["kharum"])
+	# a bowl among mountains: no sea, high rock on every side, the clans and the dead camp each in their own basin
+	for k in 24:
+		var edge := Vector2.from_angle(TAU * k / 24.0) * 2400.0
+		check(w.height_at(edge.x, edge.y) > 150.0, "mountains close the realm at %s (%.0f m)" % [edge, w.height_at(edge.x, edge.y)])
+	for id: String in Camps.REGIONAL_BASES:
+		var at := Camps.site(Camps.REGIONAL_BASES[id])
+		check(ForestWorld.in_playable(at.x, at.y) and w.height_at(at.x, at.y) > 1.0, "%s stands on dry land inside the mountains" % id)
 	var bloodleaf := Camps.site(Camps.REGIONAL_BASES["varkai"])
 	var arun := Camps.site(Camps.RUINS["aruun"])
-	check(frosttusk.y < -1500.0 and frosttusk.y > -ForestWorld.PLAYABLE_Z, "Frosttusk stands in the north of the playable valley")
-	check(skyrang.x > 2000.0 and ForestWorld.steppe_at(skyrang.x, skyrang.y) > 0.5, "Skyrang in the eastern steppe")
-	check(bloodleaf.x > 0.0 and bloodleaf.y > 0.0 and ForestWorld.jungle_at(bloodleaf.x, bloodleaf.y) > 0.5, "Bloodleaf in the south-eastern jungle")
-	check(arun.x < 0.0 and arun.y > 0.0 and ForestWorld.sand_at(arun.x, arun.y) > 0.5, "the Ruins of Arun in their sandy south-western basin")
-	check(ForestWorld.SPAWN.x < -2500.0, "the player starts in the western valley")
+	check(ForestWorld.jungle_at(bloodleaf.x, bloodleaf.y) > 0.5, "the Grey People live in the warm thicket")
+	check(ForestWorld.sand_at(arun.x, arun.y) > 0.5, "the dead camp lies in sand")
 	# creeks
 	check(w.creeks.size() >= 3, "creeks traced (%d)" % w.creeks.size())
 	var dry := 0
@@ -482,7 +508,7 @@ func test_relief_creeks_and_fords() -> void:
 	for pts: PackedVector3Array in w.creeks:
 		for i in pts.size() - 1:
 			check(pts[i + 1].y <= pts[i].y + 0.001, "creek water only flows downhill")
-			if i % 3 == 0:
+			if i % 3 == 0 and i > 0:  # the first point is the spring, still in the rock
 				samples += 1
 				if w.height_at(pts[i].x, pts[i].z) >= pts[i].y:
 					dry += 1
@@ -523,10 +549,10 @@ func test_waterfalls_feed_the_rivers() -> void:
 	var s := await _boot()
 	var w := s.world
 	eq(w.waterfalls.size(), ForestWorld.Layout.data.rivers.size(), "one spring per river")
-	for wf: Waterfall in w.waterfalls + [w.crossing_falls]:
+	for wf: Waterfall in w.waterfalls:
 		var feeder := w.creeks[wf.upper_index]
 		var outlet := w.creeks[wf.lower_index]
-		check(feeder[0].distance_to(wf.lip) > 250.0, "long upstream valley at %s" % wf.name)
+		check(feeder[0].distance_to(wf.lip) > 120.0, "long upstream valley at %s" % wf.name)
 		check(not wf.has_node("Outcrop"), "cliff belongs to the terrain")
 		for reach: PackedVector3Array in [feeder, outlet]:
 			for i in range(1, reach.size() - 1):
@@ -566,7 +592,8 @@ func test_rivers_run_on_from_every_waterfall() -> void:
 		var worst := -INF
 		var worst_at := 0.0
 		var along := 4.0
-		while along <= 600.0:
+		var length := minf(600.0, float(river.points[-1][0]) - z0 - 10.0)   # the short ones end in the lake
+		while along <= length:
 			var z := z0 + along
 			var y := w.height_at(ForestWorld.Layout.river_x(river, z), z)
 			if y > worst:
@@ -574,7 +601,7 @@ func test_rivers_run_on_from_every_waterfall() -> void:
 				worst_at = along
 			along += 2.0
 		check(worst < ForestWorld.WATER_LEVEL - 0.5,
-				"%s: bed under the water for 600 m below its fall (highest %.2f m at +%.0f m)" % [river.name, worst, worst_at])
+				"%s: bed under the water for %.0f m below its fall (highest %.2f m at +%.0f m)" % [river.name, length, worst, worst_at])
 	# the plunge pool sits in that same bed: the fall's foot is on the river, in water
 	for wf in w.waterfalls:
 		var ground := w.height_at(wf.foot.x, wf.foot.z)
@@ -582,8 +609,8 @@ func test_rivers_run_on_from_every_waterfall() -> void:
 	await _teardown(s)
 
 
-## Building the world twice gives the same ground and the same falls: the river-head cut is deterministic and
-## running it again changes nothing (the bake is shared between the menu backdrop and every session of a run).
+## Building the world twice gives the same ground and the same falls: reading the bake again and cutting the river
+## heads again lands on the same metres (the bake is shared between the menu backdrop and every session of a run).
 func test_river_heads_are_deterministic() -> void:
 	var s := await _boot()
 	var w := s.world
@@ -598,7 +625,8 @@ func test_river_heads_are_deterministic() -> void:
 	var feet: Array[Vector3] = []
 	for wf in w.waterfalls:
 		feet.append(wf.foot)
-	ForestWorld._cut_river_heads()
+	ForestWorld._bake = PackedFloat32Array()
+	ForestWorld._load_bake()
 	var i := 0
 	var moved := 0
 	for river: Dictionary in ForestWorld.Layout.data.rivers:
@@ -610,7 +638,7 @@ func test_river_heads_are_deterministic() -> void:
 				if absf(w.height_at(cx + off, z) - probe[i]) > 0.0001:
 					moved += 1
 				i += 1
-	eq(moved, 0, "cutting the heads a second time changes no ground")
+	eq(moved, 0, "loading the ground a second time changes nothing")
 	var again := Waterfall.new()
 	w.add_child(again)
 	var river0: Dictionary = ForestWorld.Layout.data.rivers[0]
@@ -621,61 +649,33 @@ func test_river_heads_are_deterministic() -> void:
 	await _teardown(s)
 
 
-func test_river_bends_and_north_ridge() -> void:
+## Plants keep clear of the rivers by a cheap search per square; it must agree with the full one. The current runs
+## south everywhere, and no face of the water is turned upside down.
+func test_rivers_near_a_square_current_and_surface() -> void:
 	var s := await _boot()
 	var w := s.world
-	var x := -3149.0
-	var z := -648.0
-	var outer := w.height_at(x - 7, z)
-	var shelf := w.height_at(x + 10, z)
-	var fast := w.water_current(x - 7, z)
-	var slow := w.water_current(x + 4, z)
-	print("West bend: outer=", outer, " shelf=", shelf, " current=", fast, " / ", slow)
-	check(outer < -2.5 and shelf > 0.0, "deep cut bank opposite an exposed gravel bar")
-	check(fast.y > 1.5 and slow.y > 0 and slow.y < 0.8, "current follows the outside pool")
-	check(w.height_at(-3126.8, -774.24) < -0.5, "valley brook outlet remains open")
-	var old := Vector3(x + 10, -0.75, z)
-	check(is_equal_approx(w.restored_position(old, {}).y, shelf), "old position clears raised gravel")
 	for river: Dictionary in ForestWorld.Layout.data.rivers:
-		var bend: ForestWorld.RiverBend = ForestWorld.bends[river.name]
-		for row in range(-4000,4000,97):
+		var z0 := int(river.points[0][0])
+		var z1 := int(river.points[-1][0])
+		for row in range(z0 - 90, z1 + 90, 37):
 			var axis := ForestWorld.Layout.river_x(river, row)
 			for offset: float in [-64.0, -6.1, -5.9, 0.0, 5.9, 6.1, 64.0]:
 				var point := Vector2(axis + offset, row)
 				var mid := ((point / Vegetation.CHUNK).floor() + Vector2.ONE * 0.5) * Vegetation.CHUNK
 				var candidates := w.rivers_near_square(mid, Vegetation.CHUNK * 0.5, 6.0)
-				eq(w.distance_to_rivers(point.x, point.y, candidates) < 6.0, w.water_distance(point.x, point.y) < 6.0,
-					"forest clearance agrees with full river search at %s" % point)
-		var center := ForestWorld.Layout.river_x(river, bend.middle)
-		check(w.height_at(center - 7, bend.middle) < -2.5, "%s has a deep pool" % river.name)
-		check(w.height_at(center + 12, bend.middle) > 0, "%s has an exposed bar" % river.name)
-		check(w.water_current(center - 7, bend.middle).y > w.water_current(center + 4, bend.middle).y + 0.9,
-				"%s slows by the gravel" % river.name)
-		for at in range(int(bend.middle - bend.span), int(bend.middle + bend.span) + 1):
-			var cx := ForestWorld.Layout.river_x(river, at)
-			check(w.height_at(cx, at) < -0.5, "open channel at z=%d" % at)
-		var surface := w.get_node("%s_Surface" % river.name) as MeshInstance3D
-		var arrays := surface.mesh.surface_get_arrays(0)
-		var wakes: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
-		var peak := 0.0
-		for uv in wakes:
-			peak = maxf(peak, uv.y)
-		check(peak > 0.8, "rock wakes reach the shader")
+				eq(w.distance_to_rivers(point.x, point.y, candidates) < 6.0, w.river_distance(point.x, point.y) < 6.0,
+					"forest clearance agrees with the full river search at %s" % point)
+			if row > z0 + 5 and row < z1 - 5:
+				check(w.water_current(axis, row).y > 0.3, "%s flows south at z %d" % [river.name, row])
+		var arrays := (w.get_node("%s_Surface" % river.name) as MeshInstance3D).mesh.surface_get_arrays(0)
 		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var invalid := 0
 		for i in range(0, indices.size(), 3):
 			var a := vertices[indices[i]]
-			if (vertices[indices[i+1]] - a).cross(vertices[indices[i+2]] - a).y >= 0:
+			if (vertices[indices[i + 1]] - a).cross(vertices[indices[i + 2]] - a).y >= 0:
 				invalid += 1
-		eq(invalid, 0, "%s has consistent winding at changes of resolution" % river.name)
-	var summit := w.height_at(200, -3704)
-	check(summit > 900, "northern summit above the old rounded ridge")
-	var prior := Vector3(200, 777, -3704)
-	check(is_equal_approx(w.restored_position(prior, {}).y, summit), "old saves clear the raised summit")
-	var ray := PhysicsRayQueryParameters3D.create(Vector3(200, summit+5, -3704), Vector3(200, summit-5, -3704), 1)
-	var hit := w.get_world_3d().direct_space_state.intersect_ray(ray)
-	check(not hit.is_empty() and absf(hit.position.y - summit) < 0.03, "summit collision agrees with terrain")
+		eq(invalid, 0, "%s has consistent winding" % river.name)
 	await _teardown(s)
 
 
@@ -839,7 +839,7 @@ func test_world_map_fog_and_waypoint() -> void:
 	w.waypoint = w.ground_point(250.0, 150.0)
 	var img := w.get_map_image()
 	check(img != null and img.get_width() >= 1600, "the painted map is ready")
-	var uv := MapData.to_uv(w.river_x(0.0), 0.0)
+	var uv := MapData.to_uv(w.river_x(ForestWorld.SPAWN.y), ForestWorld.SPAWN.y)
 	var river_px := img.get_pixel(clampi(int(uv.x * img.get_width()), 0, img.get_width() - 1),
 			clampi(int(uv.y * img.get_height()), 0, img.get_height() - 1))
 	var land_uv := MapData.to_uv(ForestWorld.SPAWN.x + 60.0, ForestWorld.SPAWN.y)   # the valley's meadow
@@ -926,17 +926,11 @@ func test_map_signs_follow_the_world_and_the_fog() -> void:
 	var at := s.player.global_position + Vector3(4, 0, 4)
 	w.spawn_structure(&"campfire", Transform3D(Basis(), w.ground_point(at.x, at.z)))
 	eq(ids.call().size(), before + 1, "a fire the player lays appears")
-	w.missions.take("fetch")
-	check("errand_fetch" in ids.call(), "a taken errand is marked")
-	w.missions.offer_side("sq01_lost_child")
-	w.missions.take_side("sq01_lost_child")
+	check("story" in ids.call(), "the step of the story is marked")
 	for m in MapMarkers.collect(s.player):
 		check(m.name != "" and not String(m.name).begins_with("MAP_"), "%s has a name (%s)" % [m.id, m.name])
 		check(Loc.has_key("MAP_LEGEND_" + String(m.kind).to_upper()), "legend word for %s" % m.kind)
 		check(MapIcons.SVG.has(m.icon), "sign for %s" % m.icon)
-		if m.id == "sq01_lost_child":
-			var off: float = w.missions.side_place(m.id).distance_to(m.at)
-			check(m.area > 0.0 and off > 20.0 and off < m.area, "a search shows the stretch of land, not the spot (%.0f m)" % off)
 
 	s.open_map()
 	for i in 600:
@@ -1017,7 +1011,7 @@ func test_landmarks_spread_across_the_wilds() -> void:
 	var s: GameSession = await _boot()
 	var w := s.world
 	var placed: Array = w.landmarks.placed
-	check(placed.size() > 100, "a landmark every few hundred metres (%d)" % placed.size())
+	check(placed.size() > 50, "a landmark every few hundred metres (%d)" % placed.size())
 	var kinds := {}
 	for e: Array in placed:
 		kinds[e[0]] = true

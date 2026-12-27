@@ -124,7 +124,7 @@ static func place(world: ForestWorld, parent: Node3D, label: String, style: Stri
 	visual.scale = s
 	body.add_child(visual)
 	dress(visual, kind, body.position)
-	if kind in ["Hall", "House", "Hut"]:
+	if kind in ["Hall", "House", "Hut", "Ruin"]:   # (a ruin has no room to line, but its door has the same false shadow)
 		BuildingInterior.add(visual, model, hash(at) % BuildingInterior.AGE.size())
 	body.set_meta("flora_half", half)
 	body.set_meta("enclosed", kind in ["Hall", "House", "Hut"])
@@ -158,7 +158,7 @@ static func households(world: ForestWorld, city: Node3D, style: String, roads: S
 		# Bedding and pottery sit on the interior floor, even on a raised plinth.
 		var bed := house.position + house.basis.x * (half.x * 0.48) - house.basis.z * 0.32
 		for j in 2:
-			_prop(batches, "items/SM_Item_hide", bed + Vector3.UP * (0.11 + j * 0.03)
+			_prop(batches, "props/SM_HideRug", bed + Vector3.UP * (0.11 + j * 0.03)
 					- house.basis.z * j * 0.55, house.rotation.y + 1.45 + rng.randf_range(-0.17, 0.17), 1.72)
 		var pot := house.position - house.basis.x * (half.x * 0.47) + Vector3.UP * 0.04
 		_prop(batches, "items/SM_Item_clay_pot", pot, rng.randf() * TAU, rng.randf_range(1.4, 2.3))

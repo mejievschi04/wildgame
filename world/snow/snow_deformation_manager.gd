@@ -35,11 +35,16 @@ func climate(at: Vector3) -> float:
 	return maxf(ForestWorld.cold_at(at.x, at.z), smoothstep(230.0, 300.0, at.y))
 
 func base_depth(at: Vector3) -> float:
-	if at.y < 0.4:
+	if at.y < 0.4 or GroundDig.in_hole(at.x,at.z,1.6):
 		return 0.0
 	var normal := world.normal_at(at.x,at.z)
 	var drift := 0.5 + 0.5*sin(at.x*0.31+sin(at.z*0.18)) * cos(at.z*0.23)
-	return climate(at)*smoothstep(0.48,0.88,normal.y)*(0.08+0.18*drift)
+	var lies := smoothstep(0.48,0.88,normal.y)
+	for hill: Vector4 in world.town_hills:  # no blanket hangs on the rock steps under the houses
+		var away := Vector2(at.x-hill.x,at.z-hill.y).length()
+		if away < hill.z:
+			lies = lerpf(smoothstep(0.82,0.94,normal.y),lies,smoothstep(hill.z-14.0,hill.z,away))
+	return climate(at)*lies*(0.08+0.18*drift)
 
 func key(at: Vector2) -> Vector2i:
 	return Vector2i(((at + Vector2.ONE*ForestWorld.HALF)/TILE).floor())
@@ -177,6 +182,16 @@ func _load(k: Vector2i) -> void:
 				t.dirty = true
 		history.erase(k)
 	active[k] = t
+
+## The ground under it was dug: the tiles there are laid again, footprints and all.
+func reground(spots: Array[Vector2]) -> void:
+	_samples.clear()
+	for k: Vector2i in active.keys():
+		var tile := Rect2(origin(k),Vector2.ONE*TILE).grow(4.5)
+		if spots.any(func(at: Vector2) -> bool: return tile.has_point(at)):
+			_unload(k)
+			_load(k)
+			_update_tile(k,world.player.global_position if world.player else Vector3.ZERO,{})
 
 func _archive(t: Dictionary) -> Dictionary:
 	return {"epoch":t.epoch,"important":t.important,"bytes":t.img.get_data().compress(FileAccess.COMPRESSION_DEFLATE)}

@@ -7,7 +7,7 @@ extends SceneTree
 
 const JSON_PATH := "res://data/animals.json"
 const MASS := {  # kilograms, for --from-json (HitPhysics kept these before the profiles had them)
-	&"deer": 90.0, &"megaloceros": 500.0, &"wolf": 40.0, &"lion": 190.0, &"smilodon": 280.0, &"bear": 550.0,
+	&"deer": 90.0, &"hare": 4.0, &"megaloceros": 500.0, &"wolf": 40.0, &"lion": 190.0, &"smilodon": 280.0, &"bear": 550.0,
 	&"rhino": 2000.0, &"bison": 800.0, &"mammoth": 6000.0,
 }
 

@@ -9,6 +9,7 @@ const SPACING := {0: 0.62, 1: 0.52, 2: 0.44, 3: 0.4}   # clump grid spacing by S
 const RADIUS := {0: 15.0, 1: 20.0, 2: 26.0, 3: 32.0}
 const BARE_SLOTS := 32
 const MOVER_SLOTS := 8
+const NEAR_N := 48   # bake samples a side: the ground as it is now, where it was dug or levelled
 ## Grass masks sample every 4th bake sample (~8 m); they are filtered linearly in the shader.
 const MASK_STRIDE := 4
 const MASK_N := (ForestWorld.BAKE_N - 1) / MASK_STRIDE + 1
@@ -20,6 +21,8 @@ var _floor: MultiMeshInstance3D
 var _material: ShaderMaterial
 var _floor_material: ShaderMaterial
 var _bare_t := 0.0
+var _near_at := Vector2i(-100000, -100000)
+var _near_tex: ImageTexture
 var _quality := -1
 var _walkers: Array[Node3D] = []
 var _movers := PackedVector4Array()
@@ -35,8 +38,8 @@ func build(w: ForestWorld, heights: PackedFloat32Array, forest_mask: Image, macr
 	_material.set_shader_parameter("atlas", preload("res://assets/textures/vegetation/T_GrassCards_D.png"))
 	_material.set_shader_parameter("atlas_jungle", preload("res://assets/textures/vegetation/T_JungleCards_D.png"))
 	_material.set_shader_parameter("height_tex", ImageTexture.create_from_image(img))
-	var dry := _ground_cover(w)
-	_material.set_shader_parameter("grass_mask", ImageTexture.create_from_image(_grass_mask(heights, forest_mask, 1.15, false, dry)))
+	var masks := _masks(heights, forest_mask, _ground_cover(w))
+	_material.set_shader_parameter("grass_mask", ImageTexture.create_from_image(masks[0]))
 	_material.set_shader_parameter("macro_noise", macro_tex)
 	_material.set_shader_parameter("half_size", ForestWorld.HALF)
 	_material.set_shader_parameter("cell", ForestWorld.BAKE_CELL)
@@ -48,11 +51,41 @@ func build(w: ForestWorld, heights: PackedFloat32Array, forest_mask: Image, macr
 	# Forest floor: same field, its own atlas, where the trees stand (forest mask or a grove).
 	_floor_material = _material.duplicate() as ShaderMaterial
 	_floor_material.set_shader_parameter("atlas", preload("res://assets/textures/vegetation/T_ForestCards_D.png"))
-	_floor_material.set_shader_parameter("grass_mask", ImageTexture.create_from_image(_grass_mask(heights, forest_mask, 1.0, true, dry)))
+	_floor_material.set_shader_parameter("grass_mask", ImageTexture.create_from_image(masks[1]))
 	_floor_material.set_shader_parameter("forest_floor", true)
 	_floor_material.set_shader_parameter("atlas_jungle", preload("res://assets/textures/vegetation/T_JungleCards_D.png"))
 	_rebuild()
 	Settings.changed.connect(func(_s: String, _k: String) -> void: _rebuild())
+
+
+## Raise when _grass_mask changes. Everything it reads is in the cache's key.
+const CACHE_VERSION := 1
+
+
+## The meadow's and the forest floor's masks. A million texels each took 12 s of every load, always to the same
+## result, so they are kept on disk until the ground, the climate or the woods change.
+static func _masks(heights: PackedFloat32Array, forest: Image, dry: PackedFloat32Array) -> Array[Image]:
+	var groves := PackedFloat32Array()
+	for i in 1024:
+		var at := Vector2.from_angle(i * 2.4) * ForestWorld.HALF * sqrt(i / 1024.0)
+		groves.append(FarForest.grove_at(at.x, at.y))
+	var inputs: Array = [CACHE_VERSION, MASK_STRIDE, ForestWorld.WATER_LEVEL, hash(heights), hash(dry), hash(groves),
+			hash(forest.get_data()) if forest else 0, hash(ForestWorld._biome_a.get_data()), hash(ForestWorld._biome_b.get_data())]
+	var key := hash(inputs)
+	var path := "user://realm_grass.bin"
+	var size := MASK_N * MASK_N
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f != null and f.get_length() == 8 + size * 2 and f.get_64() == key:
+		return [Image.create_from_data(MASK_N, MASK_N, false, Image.FORMAT_L8, f.get_buffer(size)),
+				Image.create_from_data(MASK_N, MASK_N, false, Image.FORMAT_L8, f.get_buffer(size))]
+	f = null
+	var out: Array[Image] = [_grass_mask(heights, forest, 1.15, false, dry), _grass_mask(heights, forest, 1.0, true, dry)]
+	f = FileAccess.open(path, FileAccess.WRITE)
+	if f != null:
+		f.store_64(key)
+		f.store_buffer(out[0].get_data())
+		f.store_buffer(out[1].get_data())
+	return out
 
 
 ## Per terrain vertex: 0 in a creek bed, rising to 1 on its banks (creeks run above the river's 0 m level, so the
@@ -162,7 +195,11 @@ func _field(mesh: Mesh, spacing: float, radius: float, material: ShaderMaterial)
 	return mmi
 
 
-## 3 vertical cards crossed at 60°, 0.8 m wide and 0.5 m tall, roots at y = 0. UV.y = 1 at the root (atlas
+const LEAN := 0.24   # m, how far the top of a grass card falls outwards
+
+
+## 3 cards crossed at 60°, 0.8 m wide and 0.5 m tall, roots at y = 0, each falling open away from the middle: upright
+## cards seen from standing height were three lines, a star on the ground, and leaning ones show their blades. UV.y = 1 at the root (atlas
 ## orientation), COLOR.g = card id (0, 0.5, 1) for the distance LOD.
 static func _cluster_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
@@ -170,15 +207,16 @@ static func _cluster_mesh() -> ArrayMesh:
 	var w := 0.4
 	var hgt := 0.5
 	for k in 3:
-		var a := PI * k / 3.0
+		var a := TAU * k / 3.0
 		var d := Vector3(cos(a), 0, sin(a))
-		var off := Vector3(-sin(a), 0, cos(a)) * 0.04 * (k - 1)
-		var quad := [[-w, 0.0, 0.0, 1.0], [w, 0.0, 1.0, 1.0], [w, hgt, 1.0, 0.0], [-w, hgt, 0.0, 0.0]]
+		var out := Vector3(-sin(a), 0, cos(a))
+		# a little narrower at the foot, one tussock, fanning out above
+		var quad := [[-w * 0.56, 0.0, 0.0, 1.0], [w * 0.56, 0.0, 1.0, 1.0], [w * 1.05, hgt, 1.0, 0.0], [-w * 1.05, hgt, 0.0, 0.0]]
 		for i: int in [0, 1, 2, 0, 2, 3]:
 			var q: Array = quad[i]
 			st.set_color(Color(0, k * 0.5, 0))
 			st.set_uv(Vector2(q[2], q[3]))
-			st.add_vertex(d * float(q[0]) + Vector3(0, q[1], 0) + off)
+			st.add_vertex(d * float(q[0]) + Vector3(0, q[1], 0) + out * (-0.02 + LEAN * float(q[1]) / hgt))
 	st.index()
 	st.generate_normals()
 	return st.commit()
@@ -188,6 +226,31 @@ func _process(delta: float) -> void:
 	var t0 := Time.get_ticks_usec()
 	_process_work(delta)
 	PerfMonitor.add_usec(&"grass", int(Time.get_ticks_usec() - t0))
+
+
+## The heights the grass stands on were taken when the world was made. Round the camera they are taken again, so that it
+## goes down with a hole and up with a levelled floor.
+func reground() -> void:
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null or _material == null:
+		return
+	_bare_t = 0.0
+	var c := GroundDig.cell_of(cam.global_position.x, cam.global_position.z)
+	var n := ForestWorld.BAKE_N
+	_near_at = Vector2i(clampi(c.x - NEAR_N / 2, 0, n - NEAR_N), clampi(c.y - NEAR_N / 2, 0, n - NEAR_N))
+	var data := PackedFloat32Array()
+	for iz in NEAR_N:
+		var a := (_near_at.y + iz) * n + _near_at.x
+		data.append_array(ForestWorld._bake.slice(a, a + NEAR_N))
+	var img := Image.create_from_data(NEAR_N, NEAR_N, false, Image.FORMAT_RF, data.to_byte_array())
+	if _near_tex == null:
+		_near_tex = ImageTexture.create_from_image(img)
+	else:
+		_near_tex.update(img)
+	for m: ShaderMaterial in [_material, _floor_material]:
+		m.set_shader_parameter("near_tex", _near_tex)
+		m.set_shader_parameter("near_at", _near_at)
+		m.set_shader_parameter("near_n", NEAR_N)
 
 
 func _process_work(delta: float) -> void:
@@ -201,6 +264,10 @@ func _process_work(delta: float) -> void:
 	_bare_t -= delta
 	if _bare_t > 0.0:
 		return
+	if world.ground_changed():
+		var c := GroundDig.cell_of(at.x, at.z)
+		if (c - _near_at - Vector2i.ONE * (NEAR_N / 2)).length_squared() > 36:
+			reground()
 	_bare_t = 1.0
 	_collect_walkers(at)
 	# Floors share one circle, so a house of many planks does not push its own floor out of the
@@ -215,6 +282,8 @@ func _process_work(delta: float) -> void:
 		rest.append([n.global_position, 1.4])
 	for n: Node3D in get_tree().get_nodes_in_group("grass_bare"):  # cave openings
 		_absorb_bare(floors, n.global_position, float(n.get_meta("bare_radius", 2.0)))
+	for h in GroundDig.holes:
+		rest.append([Vector3(h.x, at.y, h.y), h.z * 1.18])
 	for n: BuildingPiece in get_tree().get_nodes_in_group("building"):
 		if not n.built:
 			continue

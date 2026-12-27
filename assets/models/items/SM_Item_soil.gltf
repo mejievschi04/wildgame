@@ -1,0 +1,159 @@
+{
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "SM_Item_soil",
+   "mesh": 0
+  }
+ ],
+ "materials": [
+  {
+   "name": "M_Item_soil",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.85,
+    "baseColorFactor": [
+     0.55,
+     0.5,
+     0.46,
+     1.0
+    ]
+   },
+   "normalTexture": {
+    "index": 1
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "name": "T_Item_set_stones_color",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_set_stones_color.jpg"
+  },
+  {
+   "name": "T_Item_set_stones_normal",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_set_stones_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SM_Item_soil",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 38080,
+   "uri": "SM_Item_soil.bin"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 815,
+   "type": "VEC3",
+   "min": [
+    -0.0949999988079071,
+    0.0,
+    -0.09242428094148636
+   ],
+   "max": [
+    0.0949999988079071,
+    0.09175949543714523,
+    0.09242428094148636
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 815,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 815,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 3000,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 9780,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 9780,
+   "byteLength": 9780,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 19560,
+   "byteLength": 6520,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 26080,
+   "byteLength": 12000,
+   "target": 34963
+  }
+ ],
+ "asset": {
+  "version": "2.0",
+  "generator": "WILDBOUND rig_tripo_people.py",
+  "extras": {
+   "bin": "de273b92f1957cb8aa8016e8efbb7b61"
+  }
+ }
+}

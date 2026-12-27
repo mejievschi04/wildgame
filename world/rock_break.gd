@@ -59,8 +59,8 @@ static func strike(rock: Node3D, at: Vector3, player: Node) -> void:
 ## The rock falls apart: shards that drop, lie a moment and are gone, under a puff of dust.
 static func shatter(rock: Node3D, middle: Vector3, size: Vector3) -> void:
 	var reach := maxf(size.x, maxf(size.y, size.z))
-	Sfx.play(&"stone_knock", middle, 4.0, 0.06, 0.62)
-	Sfx.play(&"stone_knock", middle, 0.0, 0.1, 0.85)
+	Sfx.play(&"stone_break", middle, 2.0, 0.06)
+	Sfx.play(&"rockslide", middle, -8.0, 0.1, 1.2)
 	_chips(rock, middle, Vector3.UP, 22, 1.5)
 	_dust(rock, middle, reach * 0.3, 16, clampf(reach * 0.45, 0.6, 2.2))
 	var host := _host(rock)

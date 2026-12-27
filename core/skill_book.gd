@@ -73,13 +73,18 @@ func add_xp(kind: StringName) -> int:
 	return got
 
 
+## The skills that come before this one.
+func needs(id: StringName) -> Array[StringName]:
+	var out: Array[StringName] = []
+	for req in _defs.get(id, {}).get("requires", []):
+		out.append(StringName(str(req)))
+	return out
+
+
 func can_learn(id: StringName) -> bool:
 	if has(id) or points <= 0 or not _defs.has(id):
 		return false
-	for req in _defs[id].get("requires", []):
-		if not has(StringName(str(req))):
-			return false
-	return true
+	return needs(id).all(has)
 
 
 func learn(id: StringName) -> bool:

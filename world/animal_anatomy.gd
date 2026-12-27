@@ -13,7 +13,15 @@ extends RefCounted
 
 ## Parts a blow can lead with (whichever is furthest forward when it lands).
 const STRIKE_PARTS := ["snout4", "snout", "jaw", "head", "hand.L", "hand.R", "hoof_f.L", "hoof_f.R"]
-## species → {clip: {"bone": name, "at": Vector3 (animal frame at the blow: -Z ahead, +X right)}}
+## Moves that lead with something else than the part furthest forward: a stomp lands with the forefeet, though the
+## trunk hangs out ahead of them.
+const LEADS := {&"mammoth": {"attack_stomp": ["hoof_f.L", "hoof_f.R"]}}
+## Moves that strike with a whole limb, not only its tip: anyone along the trunk is hit by it.
+const TRUNK := ["snout", "snout2", "snout3", "snout4"]
+const LIMB_THICK := 0.15   # m, from the line of its bones to its skin
+const LIMBS := {&"mammoth": {"attack_trunk": TRUNK, "attack_thrust": TRUNK}}
+## species → {clip: {"bone": name, "at": Vector3 (animal frame at the blow: -Z ahead, +X right),
+## "along": [Vector3, ...] the rest of the limb it strikes with (LIMBS)}}
 static var STRIKES := {}
 ## species → its trunk in its own frame, standing: {"front": z of the chest/neck base, "rear": z of the rump,
 ## "y": height of the back's line, "nose": z of the snout tip, "nose_y"}
@@ -63,7 +71,8 @@ static func sample_strikes(owner: Node3D, anim: AnimationPlayer, sk: Skeleton3D,
 		var best := ""
 		var best_at := Vector3.ZERO
 		var best_fwd := -INF
-		for b: String in STRIKE_PARTS:
+		var kind: StringName = (owner as Animal).species if owner is Animal else &""
+		for b: String in LEADS.get(kind, {}).get(clip, STRIKE_PARTS):
 			var bi := sk.find_bone(b)
 			if bi < 0:
 				continue
@@ -74,6 +83,13 @@ static func sample_strikes(owner: Node3D, anim: AnimationPlayer, sk: Skeleton3D,
 				best_at = p
 		if best != "":
 			out[clip] = {"bone": best, "at": best_at}
+			var along: Array[Vector3] = []
+			for b: String in LIMBS.get(kind, {}).get(clip, []):
+				var bi := sk.find_bone(b)
+				if bi >= 0:
+					along.append(to_body * sk.get_bone_global_pose(bi).origin)
+			if not along.is_empty():
+				out[clip]["along"] = along
 	anim.stop()
 	return out
 

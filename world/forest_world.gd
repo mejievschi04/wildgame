@@ -1,76 +1,52 @@
 class_name ForestWorld
 extends Node3D
-## Baked open world. The terrain mesh is the 8.4 km square; the playable valley inside it is the
-## 8 × 8 km square. Resources and locations use a deterministic scatter seed, so saves only store
+## The Stone Bowl: a realm shut in by mountains (tools/bake_realm.py). The terrain mesh is the 8.4 km square; the
+## basins one can walk lie in its middle (PLAYABLE_X/Z), the rest is the ranges round them. Resources and locations use a deterministic scatter seed, so saves only store
 ## changed state.
 
 const SIZE := 8400.0
 const HALF := SIZE * 0.5
 const SEED := 20261121
 const WATER_LEVEL := 0.0
-## East–west half-extent: −4000…4000.
-const PLAYABLE_X := 4000.0
-## North–south half-extent: −4000…4000, the same as east–west.
-const PLAYABLE_Z := 4000.0
+## Half-extents of the land one can walk, east–west and north–south.
+static var PLAYABLE_X := float(Layout.data.play_half)
+static var PLAYABLE_Z := PLAYABLE_X
 const Layout := preload("res://world/world_layout.gd")
-const RiverBend := preload("res://world/river_bend.gd")
-# Centre Z, half-length, horizontal scale. Stones are (Z, lateral offset, radius).
-static var bends := {
-	"WestRiver": RiverBend.new(-648, 200, 1.0, [
-		Vector3(-725, -13.1, 1.45), Vector3(-719, -12.2, 1.15),
-		Vector3(-663, -12.5, 1.65), Vector3(-645, -12.0, 1.8),
-		Vector3(-641, -13.2, 1.05), Vector3(-579, -12.4, 1.55)], true),
-	"MainRiver": RiverBend.new(715, 214, 1.28, [
-		Vector3(682, -13.2, 1.35), Vector3(689, -12.5, 1.8),
-		Vector3(696, -13.0, 1.1), Vector3(763, -12.6, 1.65)]),
-	"EastRiver": RiverBend.new(567, 171, 1.09, [
-		Vector3(526, -12.8, 1.6), Vector3(581, -12.2, 1.75),
-		Vector3(586, -13.0, 1.15), Vector3(613, -12.8, 1.55)]),
-}
-const Divide := preload("res://world/valley_ridge.gd")
-const NorthernRange := preload("res://world/northern_range.gd")
 const RiverHead := preload("res://world/river_head.gd")
 static var _heads: Dictionary = {}
-var crossing_falls: Waterfall
-const CampaignScript := preload("res://world/campaign.gd")
-const MissionsScript := preload("res://world/missions.gd")
-const ChapterScript := preload("res://world/chapter.gd")
-const EndingsScript := preload("res://world/endings.gd")
+const StoryScript := preload("res://world/story.gd")
 static var SPAWN := Layout.point("player_camp")
 static var OLD_CAMP := SPAWN + Vector2(55.0, -58.0)
-## Standing water outside the rivers (x, z, radius x, radius z): the Great Freshwater Lake and the swamp's pools,
-## written by the terrain bake (tools/bake_reference_world.py bake_lakes) round the water painted on the concept.
+## Standing water outside the rivers (x, z, radius x, radius z): the lake in the middle of the realm and the
+## swamp's pools, written by the terrain bake.
 ## Each is a water surface at WATER_LEVEL (the terrain hides it where the ground stands above) and a swim volume.
 static var LAKES: Array = _load_lakes()
-const GLACIER_SNOUT := -3330.0
-const GLACIER_HALF_W := 170.0
-## Relief baked offline (tools/bake_reference_world.py): the final float32 heights on a BAKE_N² grid
+## Relief baked offline (tools/bake_realm.py): the final float32 heights on a BAKE_N² grid
 ## (~2 m) over the whole terrain, zlib-compressed, with the river's cut, lake, fords and camp clearings already in.
 ## The visible terrain (TerrainLod), its collision (one HeightMapShape3D) and height_at() all use this grid and the
 ## same triangulation. Creeks (with their water levels) and the shader masks come from the same run.
+const Relief := preload("res://world/settlement_relief.gd")
 const TERRAIN_BIN := Layout.TERRAIN_DIR + "height.bin"
 const TERRAIN_MASKS := Layout.TERRAIN_DIR + "masks.png"
 const STREAMS_JSON := Layout.TERRAIN_DIR + "streams.json"
 const BAKE_N := 4097
 const BAKE_CELL := SIZE / (BAKE_N - 1)
+const SOLID_TILES := 32   # the collision of the terrain: tiles a side
+const SOLID_CELLS := (BAKE_N - 1) / SOLID_TILES
 const CREEK_HASH := 32.0
 
-## Region centers (the areas of the C3 world concept) also anchor the strategic map and the clan strongholds.
-## The ids are kept from the old map (tables, saves, localisation keys); what each one now is:
-static var REGIONS := {
-	&"ossara": Layout.point("player_camp"),   # the Temperate Valley (player start)
-	&"tavren": Vector2(-2343.0, -2834.0),     # the Ancient Dense Forest
-	&"kharum": Vector2(-1624.0, -906.0),      # the Stone Spine (grand barrier, flint)
-	&"meyra": Vector2(226.0, -537.0),         # the Great Freshwater Lake
-	&"swamp": Vector2(972.0, -1643.0),        # the Swamp Basin (marshlands)
-	&"sakhal": Layout.point("north"),         # the Snowy Alpine Plateau (Frosttusk Clan)
-	&"tundra": Vector2(-740.0, -2158.0),      # the North Pass (highland route)
-	&"ilmar": Vector2(3293.0, -2527.0),       # the Dry Badlands
-	&"steppe": Vector2(2575.0, -759.0),       # the Eastern Steppe Basin (Skyrang Clan)
-	&"canyon": Vector2(254.0, 1598.0),        # the Rocky Canyon Corridor
-	&"varkai": Vector2(2630.0, 2114.0),       # the South-eastern Jungle Basin (Bloodleaf Clan)
-	&"aruun": Layout.point("aruun"),          # the Ruins of Arun
-}
+## The realm's lands: they name places, anchor the map and the events. The ids are kept through the tables, the
+## localisation keys and the code; what each one is stands in data/world_layout.json.
+static var REGIONS := _load_regions()
+
+
+static func _load_regions() -> Dictionary:
+	var out := {}
+	for key: String in Layout.data.regions:
+		out[StringName(key)] = Layout.spot(Layout.data.regions[key])
+	return out
+
+
 const STRUCTURE_SCRIPTS := {
 	&"campfire": preload("res://world/campfire.gd"),
 	&"bonfire": preload("res://world/campfire.gd"),
@@ -90,6 +66,7 @@ var wildlife: Wildlife
 var factions: Factions
 var camps: Camps
 var raids: Raids
+var bands: Bands
 var corpses: Corpses
 var npc_nav: NpcNav
 var meadow_grass: MeadowGrass
@@ -116,14 +93,8 @@ var map_atlas := MapAtlas.new()
 var _map_task := -1
 var _map_t := 0.0
 var player: Node = null
-## Opening beats (the three fires on the first night, and what follows them).
-var campaign
-## Side errands. Not a campaign beat: each can be taken, left, or finished on its own.
-var missions
-## Chapter I, Aren on the bank. Not the valley campaign and not the errands.
-var chapter
-## The four cards of chapter VIII. Quiet until the inheritance is closed.
-var endings
+## What happened here and what he has to do about it (data/story.json).
+var story: StoryScript
 
 var _noise := FastNoiseLite.new()
 var _landform := FastNoiseLite.new()
@@ -141,6 +112,9 @@ var _rng := RandomNumberGenerator.new()
 static var _bake := PackedFloat32Array()
 ## Hash of the baked relief file: caches derived from the terrain (the painted map) are keyed by it.
 static var bake_hash := 0
+## The bake outlives the scene. What level_ground changed goes back when the world that owns the relief leaves.
+static var _natural: Dictionary = {}  # bake index -> height before the first levelling
+static var _relief_owner: ForestWorld
 ## Creeks: per creek the centre line as (x, water level, z), its width class 0..1, and a 32 m grid of nearby segments.
 var creeks: Array[PackedVector3Array] = []
 var creek_widths: PackedFloat32Array = []
@@ -148,6 +122,7 @@ var _creek_hash: Dictionary = {}  # Vector2i -> PackedInt32Array of (creek << 16
 
 var nodes_root: Node3D
 var forest_mask: Image
+var town_hills: Array[Vector4] = []  # xz centre, reach: where the steps are bare rock (terrain.gdshader)
 var _terrain_mat: ShaderMaterial
 var structures_root: Node3D
 var pickups_root: Node3D
@@ -169,6 +144,7 @@ func _ready() -> void:
 	_detail.seed = SEED + 1
 	_detail.frequency = 0.012
 	_load_bake()
+	_claim_relief()
 	_load_creeks()
 	_rng.seed = SEED
 	_load_camp_sites()
@@ -231,6 +207,10 @@ func _ready() -> void:
 		raids.name = "Raids"
 		raids.world = self
 		add_child(raids)
+		bands = Bands.new()
+		bands.name = "Bands"
+		bands.world = self
+		add_child(bands)
 		corpses = Corpses.new()
 		corpses.name = "Corpses"
 		corpses.world = self
@@ -273,22 +253,14 @@ func _ready() -> void:
 	else:
 		reveal_map(SPAWN.x, SPAWN.y, MapData.START_REVEAL)
 		_start_map_paint()
-	campaign = CampaignScript.new()
-	campaign.name = "Campaign"
-	campaign.world = self
-	add_child(campaign)
-	missions = MissionsScript.new()
-	missions.name = "Missions"
-	missions.world = self
-	add_child(missions)
-	chapter = ChapterScript.new()
-	chapter.name = "Chapter"
-	chapter.bind(self)
-	add_child(chapter)
-	endings = EndingsScript.new()
-	endings.name = "Endings"
-	endings.bind(self)
-	add_child(endings)
+	story = StoryScript.new()
+	story.name = "Story"
+	story.world = self
+	add_child(story)
+	var events := WorldEvents.new()
+	events.name = "WorldEvents"
+	events.world = self
+	add_child(events)
 
 
 ## Paints the world map once per seed in the background (it is cached on disk afterwards).
@@ -328,6 +300,25 @@ func _exit_tree() -> void:
 	if _map_task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_map_task)
 		_map_task = -1
+	if _relief_owner == self:
+		_release_relief()
+
+
+## A new world starts on untouched ground, even if the one before it has not left the tree yet.
+func _claim_relief() -> void:
+	if _relief_owner != null and _relief_owner != self:
+		_relief_owner._release_relief()
+	_relief_owner = self
+
+
+func _release_relief() -> void:
+	var dig := get_node_or_null("GroundDig") as GroundDig
+	if dig:
+		dig._revert_all()  # already done when the tree is leaving: children go first
+	for i: int in _natural:
+		_bake[i] = _natural[i]
+	_natural.clear()
+	_relief_owner = null
 
 
 func _child_root(n: String) -> Node3D:
@@ -371,8 +362,17 @@ func _process_work(delta: float) -> void:
 
 # ---------------------------------------------------------------- terrain
 
+## The river the camp stands on.
+static func camp_river() -> Dictionary:
+	var near: Dictionary = Layout.data.rivers[0]
+	for river: Dictionary in Layout.data.rivers:
+		if absf(Layout.river_x(river, SPAWN.y) - SPAWN.x) < absf(Layout.river_x(near, SPAWN.y) - SPAWN.x):
+			near = river
+	return near
+
+
 func river_x(z: float) -> float:
-	return Layout.river_x(Layout.data.rivers[0], z)
+	return Layout.river_x(camp_river(), z)
 
 
 func river_distance(x: float, z: float) -> float:
@@ -420,7 +420,6 @@ func water_distance(x: float, z: float) -> float:
 	return minf(river_distance(x, z), creek_distance(x, z) + 7.0)
 
 
-
 func region_at(x: float, z: float) -> StringName:
 	var p := Vector2(x, z)
 	var selected: StringName = &"aruun"
@@ -454,6 +453,13 @@ func _region_blend(x: float, z: float) -> Array:
 
 
 func _load_camp_sites() -> void:
+	# the passes between the basins: nothing grows or stands in the way
+	for line in Layout.trails:
+		for i in line.size():
+			var along := (line[mini(i + 1, line.size() - 1)] - line[maxi(i - 1, 0)]).normalized()
+			for off: float in [-4.0, 0.0, 4.0]:
+				var p := line[i] + along.orthogonal() * off
+				_occupy(p.x, p.y, 4.0)
 	var f := FileAccess.open("res://data/factions.json", FileAccess.READ)
 	var d: Variant = JSON.parse_string(f.get_as_text()) if f else {}
 	for k: String in (d as Dictionary).keys():
@@ -535,87 +541,24 @@ static func _load_bake() -> void:
 	var raw := packed.decompress(BAKE_N * BAKE_N * 4, FileAccess.COMPRESSION_DEFLATE)
 	_bake = raw.to_float32_array()
 	if _bake.size() != BAKE_N * BAKE_N:
-		push_error("ForestWorld: %s is missing or damaged (run tools/bake_reference_world.py)" % TERRAIN_BIN)
+		push_error("ForestWorld: %s is missing or damaged (run tools/bake_realm.py)" % TERRAIN_BIN)
 		_bake.resize(BAKE_N * BAKE_N)
 		_bake.fill(30.0)
-	_cut_river_heads()
-	Divide.raise_divide(_bake)
-	NorthernRange.shape(_bake, BAKE_N, BAKE_CELL, HALF)
-	bake_hash ^= hash("northern_range_%d" % NorthernRange.REVISION)
-	for river: Dictionary in Layout.data.rivers:
-		if bends.has(river.name):
-			bends[river.name].shape(river, _bake, BAKE_N, BAKE_CELL, HALF)
-	# CrossingFalls enters this bend. Carve its outlet through the new gravel bar.
-	_shape_headwaters()
-	bake_hash ^= hash("river_bends_%d" % RiverBend.REVISION)
-	bake_hash ^= hash("western_divide_%d" % Divide.REVISION)
-	bake_hash ^= RIVER_HEAD_REV  # caches built from the ground (far forest, map) see the cut heads
-	CampaignScript.forget_pad_wakes()
-
-
-## The river heads, as tools/bake_reference_world.py's cut_features() means them: every river's channel runs
-## from its source (where its Waterfall drops in) at bed -1.65 below the water line. The shipped height.bin does
-## not hold that at MainRiver: there the bed at the source sits 0 to +7 m high and ~15 m west of the river's line
-## for its first ~80 m (the river's water and the waterfall's plunge pool were buried in the hillside; the other
-## two rivers are cut as meant). The channel's cross-profile (bank, the same sine wobble, the rolled-off rise) is
-## applied here over the head only, lowering ground and never raising it, then blended back into the bake
-## between 10 and 38 m out from the bank (and over the last 50 m downstream) so the valley's sides are kept.
-const RIVER_HEAD_REV := 0x52480002
-const RIVER_HEAD_UP := 40.0      # m upstream of the source (the rounded end of the channel)
-const RIVER_HEAD_DOWN := 160.0   # m downstream, past where the bake's own channel is whole again
-
-
-static func _cut_river_heads() -> void:
-	for river: Dictionary in Layout.data.rivers:
-		var points: Array = river.points
-		var z0 := float(points[0][0])
-		var half_bed := float(river.width) * 0.44
-		var reach := half_bed + 40.0
-		var iz0 := clampi(int(floor((z0 - RIVER_HEAD_UP + HALF) / BAKE_CELL)), 0, BAKE_N - 1)
-		var iz1 := clampi(int(ceil((z0 + RIVER_HEAD_DOWN + HALF) / BAKE_CELL)), 0, BAKE_N - 1)
-		for iz in range(iz0, iz1 + 1):
-			var z := -HALF + iz * BAKE_CELL
-			var sector := maxf(z, z0)
-			var fade_z := smoothstep(z0 + RIVER_HEAD_DOWN - 50.0, z0 + RIVER_HEAD_DOWN, z)
-			var cx := Layout.river_x(river, sector)
-			var ix0 := clampi(int(floor((cx - reach + HALF) / BAKE_CELL)), 0, BAKE_N - 1)
-			var ix1 := clampi(int(ceil((cx + reach + HALF) / BAKE_CELL)), 0, BAKE_N - 1)
-			for ix in range(ix0, ix1 + 1):
-				var x := -HALF + ix * BAKE_CELL
-				var d := Vector2(x - cx, z - sector).length()
-				var bank := maxf(0.0, d - half_bed + 1.6 * sin(z * 0.052 + x * 0.032))
-				var profile := -1.65 + 4.5 * (1.0 - exp(-bank / 16.0)) + 0.035 * bank
-				var i := iz * BAKE_N + ix
-				# a ceiling that depends only on the river (never on the ground it cuts), so cutting twice is
-				# cutting once: the bed profile, rising away from the bank and lifted clear of the ground where
-				# the cut fades out downstream
-				var target := profile + 25.0 * smoothstep(8.0, 40.0, bank) + 40.0 * fade_z
-				if target < _bake[i]:
-					_bake[i] = target
-
-
-## Each section follows the local valley up to a spring or snowfield.
-## Samples are (metres upstream, water elevation). Keep the western
-## tributary on the near flank of the divide, clear of the ford.
-static func _shape_headwaters() -> void:
-	var profiles := {
-		"MainRiver": [Vector2(64, 17), Vector2(104, 39), Vector2(180, 79), Vector2(288, 136), Vector2(420, 204)],
-		"WestRiver": [Vector2(76, 9), Vector2(112, 18), Vector2(180, 20), Vector2(252, 21), Vector2(348, 22), Vector2(432, 23)],
-		"EastRiver": [Vector2(80, 12), Vector2(132, 31), Vector2(200, 59), Vector2(268, 86), Vector2(352, 90), Vector2(412, 91)],
-	}
+	# each river climbs to its spring: carve the gorges and the falls
 	for river: Dictionary in Layout.data.rivers:
 		var start: Array = river.points[0]
-		_heads[river.name] = RiverHead.new(Vector2(start[1], start[0]), Vector2.UP,
-				profiles[river.name], float(start[1]) * 0.01)
-	var z := SPAWN.y - 16.0
-	var west := INF
-	for river: Dictionary in Layout.data.rivers:
-		west = minf(west, Layout.river_x(river, z))
-	_heads["Crossing"] = RiverHead.new(Vector2(west, z), Vector2(0.9, -0.436),
-			[Vector2(124, 4), Vector2(180, 6), Vector2(260, 12),
-			Vector2(320, 26), Vector2(356, 38), Vector2(416, 84)], 1.4)
-	for head: RiverHead in _heads.values():
+		var section: Array = []
+		for p: Array in river.head:
+			section.append(Layout.spot(p))
+		var head := RiverHead.new(Vector2(start[1], start[0]), Vector2.UP, section, float(start[1]) * 0.01)
+		_heads[river.name] = head
 		head.carve(_bake)
+	Relief.carve(_bake)
+	bake_hash ^= Relief.REV * 0x1f3d5b79
+	bake_hash ^= RIVER_HEAD_REV  # caches built from the ground (far forest, map) see the cut heads
+
+
+const RIVER_HEAD_REV := 0x52480003
 
 
 func _load_creeks() -> void:
@@ -709,9 +652,6 @@ func water_current(x: float, z: float, y: float = NAN) -> Vector2:
 		spd *= lerpf(1.15, 0.65, d / half)
 		best_d = d
 		flow = tangent * spd
-		var bend: RiverBend = bends.get(river.name)
-		if bend and absf(z - bend.middle) < bend.span:
-			flow = bend.current(flow, x - cx, z)
 	var list: PackedInt32Array = _creek_hash.get(Vector2i(floori(x / CREEK_HASH), floori(z / CREEK_HASH)), PackedInt32Array())
 	var p := Vector2(x, z)
 	for code in list:
@@ -734,9 +674,8 @@ func water_current(x: float, z: float, y: float = NAN) -> Vector2:
 	return flow
 
 
-## The caves under the hills (world/cave/, data/caves/<id>.json baked by tools/gen_cave.py). The first two caves were
-## trenches cut into the heightmap under a roof mesh; tools/fill_old_cave_cuts.py put the hill back over them, and
-## Kharum and Varkai are baked caves like the rest.
+## The caves under the hills (world/cave/, data/caves/<id>.json baked by tools/gen_cave.py). The hillsides over them
+## were carried into this land together with them (tools/move_caves.py).
 func _build_caves() -> void:
 	if not menu_mode:
 		cave_system = CaveSystem.new()
@@ -803,6 +742,28 @@ func habitat_ok_for_people(p: Vector3) -> bool:
 	return height_at(p.x, p.z) > WATER_LEVEL + 0.4 and in_playable(p.x, p.z, 20.0)
 
 
+## What a foot sounds like at p (a Sfx name): a cave's own floor, snow, the shingle of a bank, bare rock, sand, mud,
+## the litter under the trees, or grass. Read once a step.
+func step_surface(p: Vector3) -> StringName:
+	if cave_system:
+		var cave := cave_system.cave_at(p + Vector3.UP * 0.3)
+		if cave:
+			return cave.step_sound(p + Vector3.UP * 0.3, Vector3.UP)
+	if (snow and snow.depth_at(p) > 0.012) or tundra_at(p.x, p.z) > 0.55:
+		return &"step_snow"
+	if water_distance(p.x, p.z) < 13.0:
+		return &"step_gravel"
+	if sand_at(p.x, p.z) > 0.5:
+		return &"step_sand"
+	if swamp_at(p.x, p.z) > 0.5:
+		return &"step_mud"
+	if redrock_at(p.x, p.z) > 0.5 or normal_at(p.x, p.z).y < 0.8:
+		return &"step_stone"
+	if steppe_at(p.x, p.z) > 0.4:
+		return &"step_grass"
+	return &"step_leaves" if painted_forest_at(p.x, p.z) > 0.4 else &"step_grass"
+
+
 func height_at(x: float, z: float) -> float:
 	return bake_height(x, z)
 
@@ -837,6 +798,11 @@ func _build_terrain() -> void:
 	_terrain_mat.set_shader_parameter("arm_tex", load("res://assets/textures/terrain/T_Terrain_arm.jpg"))
 	_terrain_mat.set_shader_parameter("map_size", SIZE)
 	_terrain_mat.set_shader_parameter("water_level", WATER_LEVEL)
+	town_hills.clear()
+	for id: String in Relief.HILLS:
+		var c := Relief.center_of(id)
+		town_hills.append(Vector4(c.x, c.y, Camps.Layout.radius(id) + 30.0, 0.0))
+	_terrain_mat.set_shader_parameter("town_hill", town_hills)
 	_terrain_mat.set_shader_parameter("biome_tint", ImageTexture.create_from_image(_build_biome_tint()))
 	if ResourceLoader.exists(TERRAIN_MASKS):
 		_terrain_mat.set_shader_parameter("terrain_masks", load(TERRAIN_MASKS))
@@ -857,13 +823,26 @@ func _build_terrain() -> void:
 	body.collision_layer = 1
 	body.collision_mask = 0
 	body.add_to_group("terrain")
-	var shape := HeightMapShape3D.new()
-	shape.map_width = BAKE_N
-	shape.map_depth = BAKE_N
-	shape.map_data = _bake
-	var cs := Graybox.add_shape(body, shape)
-	cs.scale = Vector3(BAKE_CELL, 1.0, BAKE_CELL)
+	# In tiles, each with its neighbour's first row: a spade of earth lays one of them again, not 17 million samples.
+	for tz in SOLID_TILES:
+		for tx in SOLID_TILES:
+			var shape := HeightMapShape3D.new()
+			shape.map_width = SOLID_CELLS + 1
+			shape.map_depth = SOLID_CELLS + 1
+			shape.map_data = _solid_tile(tx, tz)
+			var cs := Graybox.add_shape(body, shape, Vector3(-HALF + (tx + 0.5) * SOLID_CELLS * BAKE_CELL, 0.0,
+				-HALF + (tz + 0.5) * SOLID_CELLS * BAKE_CELL))
+			cs.scale = Vector3(BAKE_CELL, 1.0, BAKE_CELL)
+			cs.set_meta(&"tile", Vector2i(tx, tz))
 	add_child(body)
+
+
+static func _solid_tile(tx: int, tz: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	for iz in SOLID_CELLS + 1:
+		var a := (tz * SOLID_CELLS + iz) * BAKE_N + tx * SOLID_CELLS
+		out.append_array(_bake.slice(a, a + SOLID_CELLS + 1))
+	return out
 
 
 func _build_water() -> void:
@@ -892,14 +871,6 @@ func _build_water() -> void:
 		waterfalls.append(falls)
 		_build_water_channel(river.name, float(points[0][0]), float(points[-1][0]), 15.0,
 			float(river.width) + 8.0, line, m, true, falls.rapids())
-		if bends.has(river.name):
-			bends[river.name].dress(self, line)
-	crossing_falls = Waterfall.new()
-	crossing_falls.name = "CrossingFalls"
-	add_child(crossing_falls)
-	crossing_falls.build(self, _heads["Crossing"])
-	if Layout.coast_z(0.0) < SIZE:   # no sea on the C3 world
-		_build_ocean(m)
 	_build_lake(m)
 	for i in creeks.size():
 		_build_creek(i, m)
@@ -927,8 +898,6 @@ func submersion_depth(p: Vector3) -> float:
 		return 0.0
 	var depth := WATER_LEVEL + 0.025 - p.y
 	if depth > 0.0:
-		if p.z >= Layout.coast_z(p.x) - 45.0 and p.x >= -7000.0 and p.x <= 3000.0 and p.z <= 7900.0:
-			return maxf(0.0, WATER_LEVEL + 0.018 - p.y)
 		for lk: Vector4 in LAKES:
 			if Vector2((p.x - lk.x) / lk.z, (p.z - lk.y) / lk.w).length_squared() <= 1.0:
 				return depth
@@ -941,30 +910,6 @@ func submersion_depth(p: Vector3) -> float:
 	return maxf(0.0, creek_level_at(p.x, p.z, true) + 0.03 - p.y)
 
 
-func _build_ocean(material: ShaderMaterial) -> void:
-	var mesh := SurfaceTool.new()
-	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
-	const SECTIONS := 140
-	for i in range(SECTIONS + 1):
-		var x := lerpf(-7000.0, 3000.0, float(i) / SECTIONS)
-		for z: float in [Layout.coast_z(x) - 45.0, 7900.0]:
-			mesh.set_normal(Vector3.UP)
-			mesh.set_color(_water_color(1.0, Vector2(0.2, 0.9), 0.22))
-			mesh.set_uv(Vector2(x, z) / 25.0)
-			mesh.add_vertex(Vector3(x, WATER_LEVEL + 0.018, z))
-	for i in SECTIONS:
-		var a := i * 2
-		for vertex in [a, a + 2, a + 1, a + 1, a + 2, a + 3]:
-			mesh.add_index(vertex)
-	var ocean := MeshInstance3D.new()
-	ocean.name = "SouthwestSea"
-	ocean.add_to_group("far_scenery")
-	ocean.mesh = mesh.commit()
-	ocean.material_override = material
-	ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(ocean)
-
-
 ## A creek's water: a ribbon following its descending level (so it runs downhill, unlike the river at 0 m), and
 ## drinkable/fishable water volumes along it. Its bed is already cut into the baked relief.
 func _build_creek(index: int, material: ShaderMaterial) -> void:
@@ -972,7 +917,7 @@ func _build_creek(index: int, material: ShaderMaterial) -> void:
 	# A little past the waterline (~2.3–3.5 m from the centre), so the ribbon's own edge stays under the banks.
 	var half_width := 4.5 + 2.5 * creek_widths[index]
 	var waterfall: Waterfall
-	for falls: Waterfall in waterfalls + [crossing_falls]:
+	for falls: Waterfall in waterfalls:
 		if index == falls.lower_index or index == falls.upper_index:
 			waterfall = falls
 			break
@@ -1093,19 +1038,10 @@ func _build_water_channel(channel_name: String, start_z: float, end_z: float, st
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var section_length := (end_z - start_z) / sections
 	var ice_start := start_z + ceilf(rapids.z * 2.0 / section_length) * section_length
-	var bend: RiverBend = bends.get(channel_name)
-	var last_row := 0
-	var last_count := 0
-	var next_row := 0
 	# Extend the first cross-section under the banks around the rounded head of the baked river.
 	var rows := PackedFloat32Array([-1.0])
 	for section in sections + 1:
-		var at := start_z + section * section_length
-		var steps := 1
-		if bend and absf(at - bend.middle) < bend.span + section_length:
-			steps = 12 if bend.near_rocks(at + section_length * 0.5, 20.0) else 3
-		for sub in steps:
-			rows.append(section + float(sub) / steps)
+		rows.append(section)
 	for i in rows:
 		var z := lerpf(start_z, end_z, maxf(i, 0.0) / sections)
 		var prev_z := maxf(start_z, z - 1.0)
@@ -1115,42 +1051,16 @@ func _build_water_channel(channel_name: String, start_z: float, end_z: float, st
 		var side := Vector2(tangent.y, -tangent.x)
 		var upstream := -tangent * half_width if i < 0 else Vector2.ZERO
 		var spd := clampf(0.32 + (24.0 - half_width) * 0.018, 0.28, 0.85)
-		var detailed := bend != null and absf(z - bend.middle) < bend.span
-		var count := 2
-		if detailed:
-			count = 41 if bend.near_rocks(z, 13.0) else 9
-		for j in count:
-			var edge := 2.0 * j / (count - 1) - 1.0
+		for edge: float in [-1.0, 1.0]:
 			var p: Vector2 = Vector2(center, z) + side * half_width * edge + upstream
 			st.set_normal(Vector3.UP)
-			var color := _water_color(0.0, tangent, spd)
-			var detail := Vector2.ZERO
-			if detailed:
-				var velocity := water_current(p.x, p.y)
-				detail.x = bend.weight(p.y)
-				detail.y = bend.foam(p.x - float(center_x.call(p.y)), p.y)
-				color = _water_color(0.0, velocity, lerpf(spd, velocity.length() / 2.0, detail.x))
-			st.set_uv2(detail)
-			st.set_color(color)
+			st.set_uv2(Vector2.ZERO)
+			st.set_color(_water_color(0.0, tangent, spd))
 			st.set_uv(Vector2(z / 18.0, edge * 0.5 + 0.5))
 			st.add_vertex(Vector3(p.x, WATER_LEVEL + 0.025, p.y))
-		# Join unequal row lengths at the two ends without cracks.
-		if last_count:
-			var a := 0
-			var b := 0
-			while a < last_count - 1 or b < count - 1:
-				st.add_index(last_row + a)
-				if (a + 1) * (count - 1) <= (b + 1) * (last_count - 1):
-					a += 1
-					st.add_index(last_row + a)
-					st.add_index(next_row + b)
-				else:
-					st.add_index(next_row + b + 1)
-					st.add_index(next_row + b)
-					b += 1
-		last_count = count
-		last_row = next_row
-		next_row += count
+	for row in rows.size() - 1:
+		for corner in [0, 1, 2, 1, 3, 2]:
+			st.add_index(row * 2 + corner)
 	var surface := MeshInstance3D.new()
 	surface.add_to_group("far_scenery")
 	surface.name = "%s_Surface" % channel_name
@@ -1205,13 +1115,13 @@ func _build_bounds() -> void:
 	var walls := StaticBody3D.new()
 	walls.name = "Bounds"
 	walls.collision_layer = 1
-	# East and west, north and south: the four walls of the square valley.
+	# East and west, north and south: the four walls, up in the ranges where nobody should get.
 	var lim_x := PLAYABLE_X + 14.0
 	var lim_z := PLAYABLE_Z + 14.0
-	Graybox.add_shape(walls, Graybox.box_shape(Vector3(1, 80, SIZE)), Vector3(lim_x, 20, 0))
-	Graybox.add_shape(walls, Graybox.box_shape(Vector3(1, 80, SIZE)), Vector3(-lim_x, 20, 0))
-	Graybox.add_shape(walls, Graybox.box_shape(Vector3(SIZE, 80, 1)), Vector3(0, 20, lim_z))
-	Graybox.add_shape(walls, Graybox.box_shape(Vector3(SIZE, 80, 1)), Vector3(0, 20, -lim_z))
+	Graybox.add_shape(walls, Graybox.box_shape(Vector3(1, 2400, SIZE)), Vector3(lim_x, 20, 0))
+	Graybox.add_shape(walls, Graybox.box_shape(Vector3(1, 2400, SIZE)), Vector3(-lim_x, 20, 0))
+	Graybox.add_shape(walls, Graybox.box_shape(Vector3(SIZE, 2400, 1)), Vector3(0, 20, lim_z))
+	Graybox.add_shape(walls, Graybox.box_shape(Vector3(SIZE, 2400, 1)), Vector3(0, 20, -lim_z))
 	add_child(walls)
 
 
@@ -1222,8 +1132,21 @@ func _cell(x: float, z: float) -> Vector2i:
 
 
 ## `built` false leaves out what the player has built, so a chunk's own sequence does not depend on his houses.
+## Open ground kept for a place of the story (data/story.json "glade": metres round "at"): nothing grows into it.
+var _glades: Array[Vector3] = Story.glades()
+
+
+func in_glade(x: float, z: float, r := 0.0) -> bool:
+	for g in _glades:
+		if Vector2(x - g.x, z - g.y).length_squared() < (g.z + r) * (g.z + r):
+			return true
+	return false
+
+
 func is_scatter_site_free(x: float, z: float, r: float, built := true) -> bool:
 	if blocks_flora(x, z) if built else _floor_over(x, z, false):
+		return false
+	if in_glade(x, z, r):
 		return false
 	var c := _cell(x, z)
 	for dx in range(-1, 2):
@@ -1258,6 +1181,8 @@ func spawn_region_resource(root: Node3D, id: String, kind: StringName, at: Vecto
 	if _nodes.has(id):
 		(_nodes[id] as ResourceNode).reparent(root)
 		return false
+	if (species != &"" or kind == &"deadwood") and _before_gate(at):
+		return false  # left out here, after every draw of the chunk's RNG: the ids in old saves stay where they were
 	var n: ResourceNode
 	if species != &"":
 		var trunk := TreeNode.new()
@@ -1272,6 +1197,22 @@ func spawn_region_resource(root: Node3D, id: String, kind: StringName, at: Vecto
 	n.position = ground_point(at.x, at.y)
 	_register_resource(root, n)
 	return true
+
+
+## On the approach to a town's gate, out past the painted stones: kept open, so that one sees where he is going.
+static func _before_gate(at: Vector2) -> bool:
+	for id: String in Relief.HILLS:
+		if id == "north":
+			continue
+		var v := at - Relief.center_of(id)
+		var edge := Camps.Layout.radius(id)
+		if v.length_squared() > (edge + 40.0) * (edge + 40.0):
+			continue
+		for g in Relief.GATES:
+			var out := v.dot(g)
+			if out > edge - 4.0 and out < edge + 28.0 and absf(v.dot(g.orthogonal())) < 7.0:
+				return true
+	return false
 
 
 func spawn_scattered_resource(root: Node3D, id: String, kind: StringName, mesh: Mesh, xf: Transform3D) -> void:
@@ -1429,10 +1370,7 @@ func _scatter() -> void:
 		_occupy(SPAWN.x + s[1], SPAWN.y + s[2], 1.5)
 		_spawn_node(s[0], SPAWN.x + s[1], SPAWN.y + s[2])
 	# Flint on the bank of the river nearest to spawn (the Temperate Valley's river on C3), on the camp's side.
-	var near_river: Dictionary = Layout.data.rivers[0]
-	for river: Dictionary in Layout.data.rivers:
-		if absf(Layout.river_x(river, SPAWN.y) - SPAWN.x) < absf(Layout.river_x(near_river, SPAWN.y) - SPAWN.x):
-			near_river = river
+	var near_river := camp_river()
 	for dz: float in [-6.0, 14.0]:
 		var z := SPAWN.y + dz
 		var rx := Layout.river_x(near_river, z)
@@ -1510,10 +1448,7 @@ func _scatter() -> void:
 
 ## Extra flint on the dry camp bank of the river nearest spawn. The two starter veins stay where they were.
 func _lay_valley_flint() -> void:
-	var near_river: Dictionary = Layout.data.rivers[0]
-	for river: Dictionary in Layout.data.rivers:
-		if absf(Layout.river_x(river, SPAWN.y) - SPAWN.x) < absf(Layout.river_x(near_river, SPAWN.y) - SPAWN.x):
-			near_river = river
+	var near_river := camp_river()
 	var placed := 0
 	for zi in range(-180, 181, 28):
 		if placed >= 10:
@@ -1622,13 +1557,9 @@ func _forest_density(region: StringName, x: float, z: float) -> float:
 		_: return 0.26
 
 
-## Volcanic glass on the way up to the Stone Spine, along its crest and on a few far slopes. The first two lie on the
-## rise east of the camp. Own RNG and ids, and nothing is marked occupied: every other generated node stays where it was.
-const OBSIDIAN_SITES: Array[Vector2] = [
-	Vector2(-2850.0, -760.0), Vector2(-2800.0, -300.0), Vector2(-2150.0, -1250.0), Vector2(-2100.0, -300.0),
-	Vector2(-1400.0, -1100.0), Vector2(-1000.0, -1800.0), Vector2(-740.0, -1790.0), Vector2(-1017.0, 494.0),
-	Vector2(200.0, -2700.0), Vector2(3000.0, -900.0), Vector2(3050.0, 2400.0),
-]
+## Volcanic glass: the badlands, the stone highland and its canyon. Own RNG and ids, and nothing is marked occupied:
+## every other generated node stays where it was.
+static var OBSIDIAN_SITES: Array = Layout.data.obsidian.map(Layout.spot)
 
 
 func _place_obsidian() -> void:
@@ -1665,7 +1596,7 @@ func _build_landmarks() -> void:
 	var avoid: Array[Vector2] = [SPAWN, OLD_CAMP]
 	for c: Vector2 in _camp_sites:
 		avoid.append(c)
-	for b: Dictionary in Camps.REGIONAL_BASES.values() + Camps.RUINS.values():
+	for b: Dictionary in (Camps.REGIONAL_BASES.values() + Camps.RUINS.values()):
 		avoid.append(Vector2(float(b.camp[0]), float(b.camp[1])))
 	landmarks = Landmarks.new()
 	landmarks.name = "Landmarks"
@@ -1726,8 +1657,8 @@ func spawn_position() -> Vector3:
 
 func ambient_temperature_at(pos: Vector3) -> float:
 	var t := day_night.ambient_temperature()
-	# climate bands: the tundra is ~10 °C colder (taiga a little), the southern jungle ~8 °C warmer
-	t += 8.0 * jungle_at(pos.x, pos.z) - 10.0 * tundra_at(pos.x, pos.z) - 3.0 * (1.0 - smoothstep(-1200.0, -800.0, pos.z))
+	# climate: the tundra is ~10 °C colder, the warm basin ~8 °C warmer, the heights a little cooler
+	t += 8.0 * jungle_at(pos.x, pos.z) - 10.0 * tundra_at(pos.x, pos.z) - 3.0 * smoothstep(60.0, 180.0, pos.y)
 	t -= 16.0 * taiga_at(pos.x, pos.z)
 	if cave_system:
 		var ct := cave_system.temperature_at(pos + Vector3.UP * 0.9, t + (weather.temp_offset if weather else 0.0))
@@ -1960,6 +1891,12 @@ func remove_piece(piece: BuildingPiece, ratio: float, player: Node) -> void:
 			var st := piece.storage.get_slot(i)
 			if st:
 				spawn_pickup(st.copy(), piece.global_position + Vector3(randf() * 0.6 - 0.3, 0.8 + 0.2 * i, randf() * 0.6 - 0.3))
+	var hung := piece.take_drying()
+	for id: StringName in hung.keys():
+		if player:
+			player.give_item(id, int(hung[id]))
+		else:
+			spawn_pickup(ItemStack.new(id, int(hung[id])), piece.global_position + Vector3(0, 1.0, 0))
 	for id: StringName in refund.keys():
 		if id == &"log":
 			for i in int(refund[id]):
@@ -2086,6 +2023,9 @@ func level_ground(xform: Transform3D, half: Vector2, height: float) -> void:
 	var iz1 := clampi(int(ceil((o.z + reach + HALF) / BAKE_CELL)), 0, BAKE_N - 1)
 	var inv := xform.affine_inverse()
 	var changed := false
+	var dig := get_node_or_null("GroundDig") as GroundDig
+	if _relief_owner == null:
+		_relief_owner = self
 	for iz in range(iz0, iz1 + 1):
 		for ix in range(ix0, ix1 + 1):
 			var wx := -HALF + ix * BAKE_CELL
@@ -2099,6 +2039,8 @@ func level_ground(xform: Transform3D, half: Vector2, height: float) -> void:
 			var target := height if dist <= hard else lerpf(height, _bake[iz * BAKE_N + ix], (dist - hard) / feather)
 			var i := iz * BAKE_N + ix
 			if absf(_bake[i] - target) > 0.004:
+				if not _natural.has(i):
+					_natural[i] = dig._sample(i, true) if dig else _bake[i]  # under a hole: the ground before it
 				_bake[i] = target
 				changed = true
 	if changed:
@@ -2109,10 +2051,48 @@ func _sync_heightmap(at: Vector3) -> void:
 	var body := get_node_or_null("TerrainBody") as StaticBody3D
 	if body:
 		for c in body.get_children():
-			if c is CollisionShape3D and (c as CollisionShape3D).shape is HeightMapShape3D:
-				((c as CollisionShape3D).shape as HeightMapShape3D).map_data = _bake.duplicate()
+			if not c.has_meta(&"tile"):
+				continue
+			var t: Vector2i = c.get_meta(&"tile")
+			var side := SOLID_CELLS * BAKE_CELL
+			if Rect2(Vector2(t) * side - Vector2.ONE * HALF, Vector2.ONE * side).grow(24.0).has_point(Vector2(at.x, at.z)):
+				((c as CollisionShape3D).shape as HeightMapShape3D).map_data = _solid_tile(t.x, t.y)
 	if terrain_lod:
 		terrain_lod.rebuild_around(at)
+	if meadow_grass:
+		meadow_grass.reground()
+
+
+## Was the ground dug or levelled anywhere since the world was laid out?
+func ground_changed() -> bool:
+	return not _natural.is_empty() or GroundDig.disturbed
+
+
+## The ground round `spots` moved by moved(x, z) metres: plants, snow and what lies there go with it.
+func settle_life(spots: Array[Vector2], moved: Callable) -> void:
+	const REACH := 3.2   # a step of the bake reaches one cell out
+	if spots.is_empty():
+		return
+	var about := Rect2(spots[0], Vector2.ZERO)
+	for s in spots:
+		about = about.expand(s)
+	about = about.grow(REACH)
+	for n: Variant in _nodes.values():
+		if not is_instance_valid(n) or not n is ResourceNode or n is TreeNode or not (n as Node).is_inside_tree():
+			continue
+		var rn := n as ResourceNode
+		var p := rn.global_position
+		var flat := Vector2(p.x, p.z)
+		if not about.has_point(flat) or not spots.any(func(s: Vector2) -> bool: return s.distance_to(flat) < REACH):
+			continue
+		rn.global_position.y += float(moved.call(p.x, p.z))
+		if GroundDig.in_hole(p.x, p.z, 1.3):
+			rn.dig_out()
+	var veg := get_node_or_null("Vegetation") as Vegetation
+	if veg:
+		veg.settle(spots, REACH, moved)
+	if snow:
+		snow.reground(spots)
 
 
 ## Remove plants, trees, animals and people standing on a finished building's footprint.
@@ -2281,10 +2261,7 @@ func collect_save() -> Dictionary:
 		structures.append({"type": String(s.get("structure_type")), "id": s.get("structure_id"),
 			"pos": [o.x, o.y, o.z], "yaw": s.global_rotation.y, "state": state})
 	return {
-		"layout_version": Layout.VERSION,
-		"divide_revision": Divide.REVISION,
-		"northern_range_revision": NorthernRange.REVISION,
-		"river_bend_revision": RiverBend.REVISION,
+		"layout_version": Layout.VERSION, "relief": Relief.REV,
 		"snow": snow.save_state() if snow else {},
 		"time_hours": day_night.time_hours, "day": day_night.day, "journal": journal.duplicate(),
 		"days_done": days_done.duplicate(), "camp_left": camp_left,
@@ -2296,30 +2273,11 @@ func collect_save() -> Dictionary:
 		"court_services": Camps.Layout.COURTS.keys() if camps else [],
 		"weather": weather.save_state(), "carcasses": wildlife.save_state(), "wildlife": wildlife.save_director(),
 		"factions": factions.save_state() if factions else {}, "npcs": camps.save_state() if camps else {},
+		"raids": raids.save_state() if raids else {},
 		"caves": cave_system.save_state() if cave_system else {},
-		"campaign": campaign.save_state() if campaign else {},
-		"missions": missions.save_state() if missions else {},
-		"chapter": chapter.save_state() if chapter else {},
-		"endings": endings.save_state() if endings else {},
+		"story": story.save_state() if story else {},
+		"events": get_node("WorldEvents").save_state() if has_node("WorldEvents") else {},
 	}
-
-
-func restored_position(pos: Vector3, data: Dictionary) -> Vector3:
-	if int(data.get("divide_revision", 0)) < Divide.REVISION:
-		pos = Divide.adjusted(pos)
-	if int(data.get("northern_range_revision", 0)) < NorthernRange.REVISION and NorthernRange.inside(pos.x, pos.z):
-		pos.y = maxf(pos.y, height_at(pos.x, pos.z))
-	if int(data.get("river_bend_revision", 0)) < RiverBend.REVISION and pos.y > -4.0:
-		for river: Dictionary in Layout.data.rivers:
-			var bend: RiverBend = bends.get(river.name)
-			if not bend or pos.z < bend.start_z(river):
-				continue
-			var width := 24.0 * absf(bend.scale_x)
-			if not bend.western and bend.weight(pos.z) > 0.0:
-				width = RiverBend.VALLEY_RADIUS
-			if absf(pos.x - Layout.river_x(river, pos.z)) < width:
-				pos.y = maxf(pos.y, height_at(pos.x, pos.z))
-	return pos
 
 
 func apply_save(d: Dictionary) -> void:
@@ -2340,6 +2298,8 @@ func apply_save(d: Dictionary) -> void:
 	for id: Variant in d.get("days_done", []):
 		days_done.append(str(id))
 	camp_left = bool(d.get("camp_left", false))
+	if raids:
+		raids.load_state(d.get("raids", {}))  # after the clock
 	journal.clear()
 	if current and d.has("map_fog"):
 		var raw := Marshalls.base64_to_raw(str(d.map_fog)).decompress(MapData.fog_len(), FileAccess.COMPRESSION_DEFLATE)
@@ -2362,14 +2322,9 @@ func apply_save(d: Dictionary) -> void:
 	for p in pickups_root.get_children():
 		pickups_root.remove_child(p)  # detach now so restored nodes keep their names
 		p.queue_free()
-	var old_heights := PackedFloat32Array()
-	if not current and (not d.get("structures", []).is_empty() or not d.get("pickups", []).is_empty()):
-		var old_bake := FileAccess.get_file_as_bytes("res://assets/terrain/terrain_height.bin")
-		old_heights = old_bake.decompress(BAKE_N * BAKE_N * 4, FileAccess.COMPRESSION_DEFLATE).to_float32_array()
 	for p: Dictionary in d.get("pickups", []):
 		if bool(p.get("log", false)):
 			var lp := _vec(p.pos)
-			lp = restored_position(lp, d) if current else _relocate_legacy_point(lp, old_heights)
 			var r: Array = p.get("rot", [0, 0, 0, 1])
 			var q := Quaternion(float(r[0]), float(r[1]), float(r[2]), float(r[3])).normalized() if r.size() == 4 else Quaternion.IDENTITY
 			spawn_log(Transform3D(Basis(q), lp), StringName(str(p.get("species", ""))))
@@ -2377,7 +2332,7 @@ func apply_save(d: Dictionary) -> void:
 		var st := ItemStack.from_dict(p.item)
 		if ItemDB.get_item(st.id):
 			var pos := _vec(p.pos)
-			spawn_pickup(st, restored_position(pos, d) if current else _relocate_legacy_point(pos, old_heights))
+			spawn_pickup(st, pos)
 	for s in structures_root.get_children():
 		if not current and _layout_structure(String(s.name)):
 			continue
@@ -2390,20 +2345,16 @@ func apply_save(d: Dictionary) -> void:
 			continue
 		var pos := _vec(s.pos)
 		var xf := Transform3D(Basis(Vector3.UP, float(s.get("yaw", 0.0))),
-			restored_position(pos, d) if current else _relocate_legacy_point(pos, old_heights))
+			pos)
 		spawn_structure(StringName(str(s.type)), xf, s.get("state", {}), id)
 	if camps and current:
 		camps.build_regional_bases(d.get("regional_bases", []))
 		camps.build_city_services(d.get("city_services", []))
 		camps.build_court_services(d.get("court_services", []))
-	if campaign:
-		campaign.load_state(d.get("campaign", {}))
-	if missions:
-		missions.load_state(d.get("missions", {}))
-	if chapter:
-		chapter.load_state(d.get("chapter", {}))
-	if endings:
-		endings.load_state(d.get("endings", {}))
+	if story:
+		story.load_state(d.get("story", {}))
+	if has_node("WorldEvents"):
+		get_node("WorldEvents").load_state(d.get("events", {}))
 	if is_inside_tree():
 		for n in get_tree().get_nodes_in_group("building"):
 			if n is BuildingPiece and (n as BuildingPiece).built:
@@ -2417,19 +2368,6 @@ func uses_current_layout(save: Dictionary) -> bool:
 static func _layout_structure(id: String) -> bool:
 	return id.begins_with("camp_") or id.begins_with("base_") or id.begins_with("city_") \
 		or id.begins_with("player_camp_")
-
-
-func _relocate_legacy_point(pos: Vector3, old_heights: PackedFloat32Array) -> Vector3:
-	var at := Vector2(pos.x, pos.z)
-	var lift := 0.12
-	if old_heights.size() == BAKE_N * BAKE_N:
-		var x := clampi(roundi((at.x + HALF) / BAKE_CELL), 0, BAKE_N - 1)
-		var z := clampi(roundi((at.y + HALF) / BAKE_CELL), 0, BAKE_N - 1)
-		lift = pos.y - old_heights[z * BAKE_N + x]
-	# Old player settlements near the original spawn move together to the new camp.
-	if at.length() < 280.0:
-		at += SPAWN
-	return Vector3(at.x, maxf(height_at(at.x, at.y), WATER_LEVEL) + lift, at.y)
 
 
 func get_node_by_save_id(id: String) -> Node:
@@ -2449,7 +2387,7 @@ static func _load_lakes() -> Array:
 	return out
 
 
-## Climate and ground cover read from the concept (tools/bake_reference_world.py bake_biomes): two 512² maps over
+## Climate and ground cover read from the concept (tools/bake_realm.py bake_biomes): two 512² maps over
 ## the whole baked square, shared with the shaders (global uniforms biome_a / biome_b, biome.gdshaderinc).
 const BIOME_A := Layout.TERRAIN_DIR + "biome_a.png"
 const BIOME_B := Layout.TERRAIN_DIR + "biome_b.png"

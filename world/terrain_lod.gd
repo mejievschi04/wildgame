@@ -94,7 +94,10 @@ func rebuild_around(at: Vector3) -> void:
 			_recent.erase(key)
 			if not _chunks.has(key):
 				continue
-			(_chunks[key] as MeshInstance3D).mesh = _chunk_mesh(key)
+			var side := CHUNK * ForestWorld.BAKE_CELL
+			var spot := Vector2(at.x, at.z) + Vector2.ONE * ForestWorld.HALF
+			if Rect2(Vector2(key) * side, Vector2.ONE * side).grow(24.0).has_point(spot):
+				(_chunks[key] as MeshInstance3D).mesh = _chunk_mesh(key)
 
 
 func _chunk_of(p: Vector3) -> Vector2i:

@@ -1,8 +1,8 @@
 class_name WorldEvents
 extends Node
-## Dynamic open-world events (story spec §7). They are not quests and not the campaign.
+## Dynamic open-world events . They are not quests and not the story.
 ## The clock starts them from the region they belong to, whether or not anyone is near.
-## Ion can step in, wait, leave, or come back later for what the event left behind.
+## The player can step in, wait, leave, or come back later for what the event left behind.
 ## A reload does not pay that leftover out twice.
 ##
 ## Categories: animal, nature, people, community, conflict, season.

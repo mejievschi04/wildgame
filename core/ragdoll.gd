@@ -86,6 +86,9 @@ var _root_bone := -1  # the body's root bone (hips / pelvis)
 var unscale: RagdollUnscale = null
 var fixed_positions: Array[Vector3] = []
 var length_modifier: SkeletonModifier3D = null
+## Bones with a body and no other such bone above them (the pelvis, and in some bought rigs the spine beside it): they
+## go where their bodies go, whatever the lengths say, or the carcass hangs at the height it stood at.
+var loose := {}
 ## Muscle tone (RagdollTone): per bone, the index of its parent's body (-1: none), how firmly it holds, and the angle
 ## to the parent it holds to.
 var tone_parent: PackedInt32Array = []
@@ -152,10 +155,17 @@ static func go_limp(skeleton: Skeleton3D, spec: Array, skip: PackedStringArray =
 		skeleton.add_child(fix)
 		skeleton.move_child(fix, r.sim.get_index() + 1)
 		r.unscale = fix
+	for b in r.bones:
+		var up := skeleton.get_bone_parent(skeleton.find_bone(b.bone_name))
+		while up >= 0 and not r.bones.any(func(o: PhysicalBone3D) -> bool: return skeleton.find_bone(o.bone_name) == up):
+			up = skeleton.get_bone_parent(up)
+		if up < 0:
+			r.loose[skeleton.find_bone(b.bone_name)] = true
 	if preserve_lengths:
 		var lengths := preload("res://core/ragdoll_bone_lengths.gd").new()
 		lengths.name = "RagdollBoneLengths"
 		lengths.local_positions = r.fixed_positions.duplicate()
+		lengths.loose = r.loose
 		skeleton.add_child(lengths)
 		var after := r.unscale.get_index() if r.unscale else r.sim.get_index()
 		skeleton.move_child(lengths, after + 1)
@@ -348,7 +358,7 @@ func _place(i: int, held: Dictionary, now: Dictionary) -> Transform3D:
 	var parent := _place(p, held, now) if p >= 0 else Transform3D.IDENTITY
 	if held.has(i):
 		var local := parent.affine_inverse() * (held[i] as Transform3D)
-		skel.set_bone_pose_position(i, fixed_positions[i] if p >= 0 and fixed_positions.size() == skel.get_bone_count() else local.origin)
+		skel.set_bone_pose_position(i, fixed_positions[i] if p >= 0 and not loose.has(i) and fixed_positions.size() == skel.get_bone_count() else local.origin)
 		skel.set_bone_pose_rotation(i, local.basis.get_rotation_quaternion())
 	now[i] = parent * skel.get_bone_pose(i)
 	return now[i]

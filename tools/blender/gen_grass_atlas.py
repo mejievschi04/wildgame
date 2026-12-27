@@ -52,7 +52,8 @@ def stroke(pts, w0, w1, c0, c1, col):
         reg[..., 3] = np.maximum(old, cov)
 
 
-def blade(col, base_x, height, lean, width, c0, c1, curl=0.0):
+def blade(col, base_x, height, lean, width, c0, c1, curl=0.0, tip_width=0.6):
+    # a stem that carries something keeps its width: a hair is lost in the mips and its flower floats
     pts = []
     segs = 9
     for i in range(segs + 1):
@@ -60,7 +61,7 @@ def blade(col, base_x, height, lean, width, c0, c1, curl=0.0):
         x = base_x + lean * height * (t ** 1.7) + curl * math.sin(t * 2.5) * 12
         y = H - 2 - height * (t - 0.12 * lean * lean * t * t)
         pts.append((x, y))
-    stroke(pts, width, 0.6, c0, c1, col)
+    stroke(pts, width, tip_width, c0, c1, col)
     return pts[-1]
 
 
@@ -103,7 +104,7 @@ clump(1, 200, 0.3, 0.65, GREEN)
 for _ in range(16):
     bx = CW * 1.5 + rng.normal(0, CW * 0.08)
     tip = blade(1, bx, rng.uniform(0.75, 0.97) * H, np.clip(rng.normal(0, 0.18), -0.35, 0.35), 3.0,
-                srgb((0.2, 0.3, 0.08)), srgb((0.55, 0.52, 0.25)))
+                srgb((0.2, 0.3, 0.08)), srgb((0.55, 0.52, 0.25)), tip_width=1.0)
     seed_head(1, tip[0], tip[1], srgb((0.48, 0.43, 0.27)), rng.uniform(16, 26))
 # 2: dry clump
 clump(2, 240, 0.3, 0.7, DRY + GREEN[:1])
@@ -112,8 +113,10 @@ clump(3, 200, 0.25, 0.6, GREEN)
 COLS = [srgb(c) for c in [(0.50, 0.28, 0.70), (0.58, 0.36, 0.78), (0.92, 0.92, 0.86), (0.95, 0.80, 0.18)]]
 for _ in range(14):
     bx = CW * 3.5 + rng.normal(0, CW * 0.12)
-    tip = blade(3, bx, rng.uniform(0.5, 0.9) * H, np.clip(rng.normal(0, 0.2), -0.4, 0.4), 2.6,
-                srgb((0.16, 0.28, 0.07)), srgb((0.24, 0.38, 0.1)))
+    hgt = rng.uniform(0.5, 0.9) * H
+    lean = np.clip(rng.normal(0, 0.2), -0.4, 0.4)
+    lean = np.clip(lean, (CW * 3 + 24 - bx) / hgt, (CW * 4 - 24 - bx) / hgt)   # the whole flower inside its column
+    tip = blade(3, bx, hgt, lean, 4.2, srgb((0.16, 0.28, 0.07)), srgb((0.27, 0.40, 0.12)), tip_width=2.6)
     c = COLS[rng.integers(0, len(COLS))]
     if c[2] > 0.6 and c[0] < 0.7:   # purple: a spike of small florets (sage / knapweed)
         for k in range(6):

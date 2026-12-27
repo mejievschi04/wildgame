@@ -14,6 +14,14 @@ const SPOTS: Array[Vector2] = [Vector2(-0.6, -0.3), Vector2(0.0, -0.3), Vector2(
 	Vector2(-0.6, 0.3), Vector2(0.0, 0.3), Vector2(0.6, 0.3)]
 const SOIL_Y := 0.27
 
+## Sheet (tools/blender/plant_cards.py), ripe height (m), how much of the sheet a young plant shows, growing and ripe tint.
+const LOOKS := {
+	&"grain": ["grain", 0.95, 0.6, Vector3(0.24, 0.4, 0.16), Vector3(0.4, 0.4, 0.29)],
+	&"carrot": ["carrot", 0.62, 0.45, Vector3(0.38, 0.42, 0.28), Vector3(0.42, 0.4, 0.27)],
+	&"flax": ["flax", 0.78, 0.7, Vector3(0.36, 0.42, 0.28), Vector3(0.48, 0.38, 0.24)],
+	&"herb": ["yarrow", 0.55, 0.6, Vector3(0.36, 0.42, 0.28), Vector3(0.42, 0.42, 0.32)],
+}
+
 static var _crops: Dictionary = {}
 
 var piece: BuildingPiece
@@ -181,75 +189,13 @@ func refresh() -> void:
 		c.queue_free()
 	if st < 0:
 		return
-	var m := BuildingVisuals.Acc.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(piece.structure_id) ^ hash(String(crop))
-	var g := smoothstep(0.0, 1.0, minf(progress, 1.0)) * 0.85 + 0.15  # overall size
+	var spots := PackedVector3Array()
 	for s: Vector2 in SPOTS:
-		var at := Vector3(s.x + rng.randf_range(-0.06, 0.06), SOIL_Y, s.y + rng.randf_range(-0.04, 0.04))
-		match crop:
-			&"grain": _grain(m, at, g, st, rng)
-			&"carrot": _carrot(m, at, g, st, rng)
-			&"flax": _flax(m, at, g, st, rng)
-			_: _herb(m, at, g, st, rng)
-	m.commit(_root)
-	for mi: MeshInstance3D in _root.find_children("*", "MeshInstance3D", true, false):
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-
-static func _mat(c: Color) -> Material:
-	return Graybox.mat(c, 0.85)
-
-
-static func _leaf_green(st: int) -> Color:
-	return Color(0.32, 0.5, 0.18) if st < 3 else Color(0.62, 0.55, 0.26)
-
-
-func _grain(m: BuildingVisuals.Acc, at: Vector3, g: float, st: int, rng: RandomNumberGenerator) -> void:
-	var stalk := _mat(_leaf_green(st))
-	var head := _mat(Color(0.82, 0.68, 0.32) if st == 3 else Color(0.5, 0.6, 0.25))
-	for i in 7:
-		var a := rng.randf() * TAU
-		var lean := Vector3(cos(a), 0, sin(a)) * rng.randf_range(0.03, 0.09) * g
-		var h := rng.randf_range(0.75, 1.0) * g * 0.95
-		var top := at + lean + Vector3(0, h, 0)
-		m.pole(0, stalk, at + lean * 0.2, top, 0.008, 0.006, 4, false)
-		if st >= 2:
-			var droop := lean.normalized() * 0.03 if st == 3 else Vector3.ZERO
-			m.pole(0, head, top - Vector3(0, 0.02, 0), top + Vector3(0, 0.09, 0) + droop, 0.016, 0.008, 5)
-
-
-func _carrot(m: BuildingVisuals.Acc, at: Vector3, g: float, st: int, rng: RandomNumberGenerator) -> void:
-	var leaf := _mat(Color(0.28, 0.52, 0.2) if st < 3 else Color(0.4, 0.5, 0.2))
-	for i in 8:
-		var a := TAU * i / 8.0 + rng.randf_range(-0.2, 0.2)
-		var tip := at + Vector3(cos(a) * 0.12 * g, rng.randf_range(0.22, 0.34) * g, sin(a) * 0.12 * g)
-		m.pole(0, leaf, at, tip, 0.012, 0.004, 4, false)
-		m.box(0, leaf, Transform3D(Basis.looking_at((tip - at).normalized(), Vector3.UP), at.lerp(tip, 0.7)), Vector3(0.05, 0.004, 0.08) * g)
-	if st == 3:
-		m.pole(0, _mat(Color(0.85, 0.45, 0.12)), at - Vector3(0, 0.03, 0), at + Vector3(0, 0.035, 0), 0.03, 0.028, 7)
-
-
-func _flax(m: BuildingVisuals.Acc, at: Vector3, g: float, st: int, rng: RandomNumberGenerator) -> void:
-	var stalk := _mat(Color(0.36, 0.5, 0.24) if st < 3 else Color(0.6, 0.5, 0.3))
-	var flower := _mat(Color(0.42, 0.55, 0.85) if st == 2 else Color(0.55, 0.45, 0.28))
-	for i in 9:
-		var off := Vector3(rng.randf_range(-0.09, 0.09), 0, rng.randf_range(-0.07, 0.07))
-		var top := at + off + Vector3(rng.randf_range(-0.03, 0.03), rng.randf_range(0.65, 0.8) * g, rng.randf_range(-0.03, 0.03))
-		m.pole(0, stalk, at + off, top, 0.006, 0.005, 4, false)
-		if st >= 2:
-			m.box(0, flower, Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)), top), Vector3(0.035, 0.01, 0.035))
-
-
-func _herb(m: BuildingVisuals.Acc, at: Vector3, g: float, st: int, rng: RandomNumberGenerator) -> void:
-	var stalk := _mat(Color(0.3, 0.46, 0.22))
-	var bloom := _mat(Color(0.92, 0.9, 0.82))
-	for i in 5:
-		var off := Vector3(rng.randf_range(-0.07, 0.07), 0, rng.randf_range(-0.07, 0.07))
-		var top := at + off + Vector3(0, rng.randf_range(0.35, 0.5) * g, 0)
-		m.pole(0, stalk, at + off * 0.3, top, 0.01, 0.007, 4, false)
-		for k in 3:  # feathery leaves up the stem
-			var y := at.lerp(top, 0.25 + k * 0.2)
-			m.box(0, stalk, Transform3D(Basis.from_euler(Vector3(0.3, rng.randf() * TAU, 0)), y), Vector3(0.09, 0.005, 0.02) * g)
-		if st >= 2:
-			m.box(0, bloom, Transform3D(Basis(), top + Vector3(0, 0.01, 0)), Vector3(0.09, 0.025, 0.09))
+		spots.append(Vector3(s.x + rng.randf_range(-0.06, 0.06), SOIL_Y, s.y + rng.randf_range(-0.04, 0.04)))
+	var look: Array = LOOKS.get(crop, LOOKS[&"herb"])
+	var mi := MeshInstance3D.new()
+	mi.mesh = WildPlants.crop(look[0], spots, float(look[1]) * [0.22, 0.5, 0.85, 1.0][st], [0.45, float(look[2]), 1.0, 1.0][st], look[3 if st < 3 else 4], rng)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_root.add_child(mi)

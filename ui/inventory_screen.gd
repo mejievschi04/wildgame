@@ -2,7 +2,7 @@ class_name InventoryScreen
 extends Control
 ## Inventory, crafting and the journal in one tabbed screen: a tab strip with a painted underline,
 ## a scraped hide (cave paintings and the vitals ring on its left), stone-slab cards on the right.
-## Build opens the build menu. Tribe is still a placeholder. Skills are spent here.
+## Build opens the build menu. Craft, skills and the tribe are pages of their own (craft_screen, skill_screen, tribe_screen).
 
 signal closed
 signal build_requested
@@ -17,6 +17,7 @@ const CRAFT_PAGE := 4
 var _tab_pages: Array[int] = [0, CRAFT_PAGE, -1, 2, 3, 1]
 var craft_page: CraftScreen
 var skill_page: SkillScreen
+var tribe_page: TribeScreen
 const SECTIONS := [["POUCH_WEAPONS", [&"weapon", &"tool", &"clothing"]], ["POUCH_FOOD", [&"food", &"drink"]],
 	["POUCH_MEDICAL", [&"medical"]], ["POUCH_CAMP", [&"placeable"]], ["POUCH_MATERIALS", [&"resource"]]]
 const CELL := 96.0
@@ -25,19 +26,30 @@ var _cell_px := CELL
 
 var _pouch: GridContainer
 var _space_label: Label
-var _selected_id: StringName = &""
-var _selected_hand := false
-var _selected_worn := false  # the clothing on the body is selected
+## What is selected: a slot of the bag, or one of HAND, WORN, NOTHING.
+const HAND := -1
+const WORN := -2
+const NOTHING := -3
+var _sel := NOTHING
+## The filled slots in the order they are shown, and where the selection was among them: when a stack is gone the
+## next one takes its place, so several can be thrown out in a row.
+var _order: Array[int] = []
+var _sel_pos := 0
+var _on_him: HBoxContainer
+var _sleep_btn: Button
+var _sleep_note: Label
+var _sleep_t := 0.0
+var _bag_box: HBoxContainer
 var _detail_title: Label
 var _detail_cat: Label
 var _detail_text: Label
 var _detail_icon: TextureRect
 var _detail_bars: VBoxContainer
 var _detail_buttons: HBoxContainer
-var _weight_label: Label
+var _count_label: Label
 var _vitals: VitalGauge.Ring
 var _journal_head: Label
-var _journal_list: VBoxContainer
+var _journal_list: GridContainer
 var _swatches: Dictionary = {}
 var _bar_inv: HBoxContainer
 var _bar_craft: HBoxContainer
@@ -77,7 +89,8 @@ func _ready() -> void:
 	_pages.append(_build_journal_page())
 	skill_page = SkillScreen.new()
 	_pages.append(skill_page)
-	_pages.append(_soon_page("tribe", "TAB_TRIBE"))
+	tribe_page = TribeScreen.new()
+	_pages.append(tribe_page)
 	craft_page = CraftScreen.new()
 	_pages.append(craft_page)
 	for p in _pages:
@@ -92,6 +105,7 @@ func bind(p: Player) -> void:
 	player = p
 	craft_page.bind(p)
 	skill_page.bind(p)
+	tribe_page.bind(p)
 	p.skills.changed.connect(func() -> void: _dirty = true)
 	p.inventory.changed.connect(func() -> void: _dirty = true)
 
@@ -100,6 +114,7 @@ func open(tab: int = 0) -> void:
 	_set_tab(tab)
 	_dirty = true
 	UITheme.show_animated(self, true)
+	Sfx.play(&"ui_open", null, -4.0)
 	await get_tree().process_frame
 	if _tab == 0:
 		var first := _pouch.find_children("*", "Button", true, false)
@@ -131,6 +146,8 @@ func _set_tab(i: int) -> void:
 		craft_page.shown()
 	if i == 2 and skill_page:
 		skill_page.shown()
+	if i == 3 and tribe_page:
+		tribe_page.shown()
 	_dirty = true
 
 
@@ -182,7 +199,7 @@ func _build_bar() -> HBoxContainer:
 	_bar_inv.add_theme_constant_override("separation", 40)
 	_bar_inv.add_child(UITheme.hint("@mouse_l", Loc.t("HINT_SELECT")))
 	_bar_inv.add_child(_bar_button("@mouse_r", Loc.t("INV_BAR_USE"), _primary_use))
-	_bar_inv.add_child(_bar_button("", Loc.t("INV_BAR_DROP"), _drop_selected))
+	_bar_inv.add_child(_bar_button(InputSetup.label(&"drop_item"), Loc.t("INV_BAR_DROP"), _drop_selected))
 	bar.add_child(_bar_inv)
 	_bar_craft = HBoxContainer.new()
 	_bar_craft.add_theme_constant_override("separation", 40)
@@ -225,32 +242,51 @@ func _bar_button(key: String, text: String, cb: Callable) -> Button:
 		b.add_theme_constant_override("h_separation", 10)
 	elif key != "":
 		var cap := UITheme.keycap(key)
-		cap.position = Vector2(-cap.get_combined_minimum_size().x - 2, 6)
+		cap.position = Vector2(-cap.get_combined_minimum_size().x - 6, 6)
 		b.add_child(cap)
 	b.pressed.connect(cb)
 	b.pressed.connect(Sfx.ui_click)
 	return b
 
 
-func _drop_selected() -> void:
-	if _selected_worn:
-		player.drop_worn()
-		return
-	if _selected_hand:
-		player.drop_hand()
-		return
-	var i := _selected_slot()
-	if i >= 0:
-		player.drop_slot(i)
+## Throws out the selected stack, `count` pieces of it, or (every) all stacks of that kind.
+func _drop_selected(count := -1, every := false) -> void:
+	match _sel:
+		HAND: player.drop_hand()
+		WORN: player.drop_worn()
+		NOTHING: pass
+		_:
+			var st := player.inventory.get_slot(_sel)
+			if st == null:
+				return
+			var id := st.id
+			player.drop_slot(_sel, count)
+			while every and player.inventory.count_of(id) > 0:
+				player.drop_slot(player.inventory.first_slot_of(id))
+
+
+func _select(what: int) -> void:
+	_sel = what
+	_sel_pos = maxi(_order.find(what), 0)
+	_dirty = true
+
+
+## The cell under the mouse, or NOTHING.
+func _hovered() -> int:
+	for box: Container in [_pouch, _on_him]:
+		for c: Control in box.get_children():
+			if c.has_meta("slot") and not c.is_queued_for_deletion() and Rect2(Vector2.ZERO, c.size).has_point(c.get_local_mouse_position()):
+				return int(c.get_meta("slot"))
+	return NOTHING
 
 
 # ---------------------------------------------------------------- layout: inventory
 
 func _build_inventory_page() -> Control:
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 18)
+	h.add_theme_constant_override("separation", 26)
 	var sheet := PanelContainer.new()
-	sheet.add_theme_stylebox_override("panel", UITheme.hide_box(44.0))
+	sheet.add_theme_stylebox_override("panel", UITheme.hide_box(30.0))
 	sheet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(sheet)
 	var sh := HBoxContainer.new()
@@ -263,6 +299,16 @@ func _build_inventory_page() -> Control:
 	var art := _CaveArt.new()
 	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(art)
+	_on_him = HBoxContainer.new()
+	_on_him.add_theme_constant_override("separation", 8)
+	left.add_child(_on_him)
+	_sleep_btn = UITheme.button(Loc.t("ACT_SLEEP"), _sleep)
+	_sleep_btn.focus_mode = Control.FOCUS_NONE
+	left.add_child(_sleep_btn)
+	_sleep_note = UITheme.caption("", 14, Color(UITheme.BONE, 0.8), 400)
+	_sleep_note.custom_minimum_size = Vector2(196, 40)
+	_sleep_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(_sleep_note)
 	_vitals = VitalGauge.Ring.new()
 	_vitals.custom_minimum_size = Vector2(196, 196)
 	left.add_child(_vitals)
@@ -274,7 +320,7 @@ func _build_inventory_page() -> Control:
 	pscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	pscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	pscroll.resized.connect(func() -> void:
-		var px := clampf(floorf((pscroll.size.x - 5 * 10 - 4) / 6.0), 84.0, 132.0)
+		var px := clampf(floorf((pscroll.size.x - 5 * 10 - 30) / 6.0), 84.0, 132.0)
 		if absf(px - _cell_px) > 0.5:
 			_cell_px = px
 			_dirty = true)
@@ -286,37 +332,46 @@ func _build_inventory_page() -> Control:
 	_pouch.add_theme_constant_override("v_separation", 10)
 	pscroll.add_child(_pouch)
 	_space_label = UITheme.caption("", 17, Color(UITheme.BONE, 0.88), 400, 1)
-	mid.add_child(_space_label)
+	var foot := HBoxContainer.new()
+	foot.custom_minimum_size.y = 48
+	foot.add_theme_constant_override("separation", 28)
+	mid.add_child(foot)
+	_space_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.add_child(_space_label)
+	_bag_box = HBoxContainer.new()
+	_bag_box.add_theme_constant_override("separation", 12)
+	foot.add_child(_bag_box)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(420, 0)
-	card.add_theme_stylebox_override("panel", UITheme.slab_box(30.0))
+	card.custom_minimum_size = Vector2(452, 0)
+	card.add_theme_stylebox_override("panel", UITheme.slab_box(26.0))
 	h.add_child(card)
 	var detail := VBoxContainer.new()
-	detail.add_theme_constant_override("separation", 8)
+	detail.add_theme_constant_override("separation", 10)
 	card.add_child(detail)
-	_detail_title = UITheme.caption("", 32, UITheme.BONE_HI, 600, 1)
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", UITheme.cell_box(Color.WHITE, 8.0))
+	detail.add_child(frame)
+	_detail_icon = UITheme.picture(null, 190)
+	frame.add_child(_detail_icon)
+	_detail_title = UITheme.caption("", 29, UITheme.BONE_HI, 600, 1)
 	_detail_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	detail.add_child(_detail_title)
-	_detail_cat = UITheme.caption("", 18, UITheme.GOLD, 400, 1)
-	detail.add_child(_detail_cat)
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 10)
-	detail.add_child(top)
+	var under := HBoxContainer.new()
+	detail.add_child(under)
+	_detail_cat = UITheme.caption("", 16, UITheme.GOLD, 400, 1)
+	_detail_cat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	under.add_child(_detail_cat)
+	_count_label = UITheme.caption("", 16, Color(UITheme.BONE, 0.75), 400)
+	under.add_child(_count_label)
 	_detail_text = UITheme.label("", "SmallLabel")
 	_detail_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_detail_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_detail_text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_detail_text.add_theme_color_override("font_color", Color(UITheme.BONE, 0.88))
-	top.add_child(_detail_text)
-	_detail_icon = _big_icon(170)
-	top.add_child(_detail_icon)
-	detail.add_child(_rule())
+	detail.add_child(_detail_text)
+	detail.add_child(UITheme.paint_rule())
 	_detail_bars = VBoxContainer.new()
-	_detail_bars.add_theme_constant_override("separation", 12)
+	_detail_bars.add_theme_constant_override("separation", 10)
 	detail.add_child(_detail_bars)
-	_weight_label = UITheme.caption("", 16, UITheme.BONE, 500, 1)
-	detail.add_child(_weight_label)
 	var fill := Control.new()
 	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	detail.add_child(fill)
@@ -326,70 +381,25 @@ func _build_inventory_page() -> Control:
 	return h
 
 
-func _big_icon(px: int) -> TextureRect:
-	var t := TextureRect.new()
-	t.custom_minimum_size = Vector2(px, px)
-	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return t
-
-
-func _rule() -> TextureRect:
-	var r := TextureRect.new()
-	r.texture = UITheme.tex("Stroke")
-	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	r.stretch_mode = TextureRect.STRETCH_SCALE
-	r.custom_minimum_size.y = 4
-	r.modulate = Color(UITheme.BONE, 0.16)
-	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return r
-
-
-
-func _soon_page(icon_name: String, title_key: String) -> Control:
-	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UITheme.hide_box(64.0))
-	var center := CenterContainer.new()
-	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	panel.add_child(center)
-	var v := VBoxContainer.new()
-	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", 12)
-	center.add_child(v)
-	var ic := TextureRect.new()
-	ic.texture = UITheme.icon(icon_name, UITheme.GOLD_HI, 64)
-	ic.custom_minimum_size = Vector2(72, 72)
-	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	ic.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
-	v.add_child(ic)
-	var title := UITheme.caption(Loc.t(title_key).to_upper(), 34, UITheme.GOLD_HI, 600, 2)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(title)
-	v.add_child(_rule())
-	var l := UITheme.caption(Loc.t("TAB_SOON"), 20, Color(UITheme.BONE, 0.82), 400)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(l)
-	return panel
-
-
 func _build_journal_page() -> Control:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UITheme.hide_box(48.0))
+	panel.add_theme_stylebox_override("panel", UITheme.hide_box(34.0))
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
+	v.add_theme_constant_override("separation", 14)
 	panel.add_child(v)
-	v.add_child(UITheme.caption(Loc.t("TAB_JOURNAL").to_upper(), 30, UITheme.GOLD_HI, 600, 2))
+	var head := UITheme.page_head(v, Loc.t("TAB_JOURNAL"))
 	_journal_head = UITheme.caption("", 18, Color(UITheme.BONE, 0.8), 400)
-	v.add_child(_journal_head)
-	v.add_child(_rule())
+	_journal_head.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(_journal_head)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	v.add_child(scroll)
-	_journal_list = VBoxContainer.new()
+	_journal_list = GridContainer.new()
+	_journal_list.columns = 2
 	_journal_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_journal_list.add_theme_constant_override("separation", 4)
+	_journal_list.add_theme_constant_override("h_separation", 14)
+	_journal_list.add_theme_constant_override("v_separation", 14)
 	scroll.add_child(_journal_list)
 	return panel
 
@@ -402,6 +412,18 @@ func _process(_delta: float) -> void:
 	if _dirty:
 		_dirty = false
 		_refresh_all()
+	_sleep_t -= _delta
+	if _tab == 0 and _sleep_t <= 0.0:
+		_sleep_t = 0.5
+		_refresh_sleep()
+
+
+## Taken out at once, not at the end of the frame: old and new buttons side by side widened the card, the bag beside it
+## shrank, its cells changed size and asked for another refresh, and so on every frame. No click ever landed.
+static func _empty(box: Container) -> void:
+	for c in box.get_children():
+		box.remove_child(c)
+		c.queue_free()
 
 
 func _refresh_all() -> void:
@@ -426,73 +448,102 @@ func _swatch(c: Color) -> Texture2D:
 	return _swatches[c]
 
 
-## Groups the bag by item kind (all stacks of one item = one cell), ordered by category.
+## Whether he can lie down here, and if not, why.
+func _refresh_sleep() -> void:
+	var check := player.can_sleep()
+	_sleep_btn.disabled = not check.ok
+	_sleep_note.text = Loc.t("SLEEP_HERE", {"n": roundi(player.stats.rest)}) if check.ok else str(check.reason)
+	_sleep_note.add_theme_color_override("font_color", Color(UITheme.BONE, 0.8) if check.ok else UITheme.GOLD)
+
+
+func _sleep() -> void:
+	if player.can_sleep().ok:
+		close()
+		player.sleep_at(player)
+
+
+## One cell for every slot of the bag, so what is left of it is plain to see: the filled ones first, by category,
+## then the free ones, then a locked row for the next bag. The hand and the clothes have cells of their own.
 func _refresh_pouch() -> void:
 	var inv := player.inventory
-	for c in _pouch.get_children():
-		c.queue_free()
-	var totals := {}
-	var order: Array[StringName] = []
-	var used := 0
-	for st: ItemStack in inv.slots:
-		if st == null:
-			continue
-		used += 1
-		if not totals.has(st.id):
-			totals[st.id] = [0, 0]
-			order.append(st.id)
-		totals[st.id][0] += st.count
-		totals[st.id][1] = maxi(totals[st.id][1], st.durability)
-	_space_label.text = (Loc.t("POUCH_SPACE", {"n": used, "max": inv.size}) + "      "
-		+ Loc.t("WEIGHT_FMT", {"w": "%.1f" % inv.total_weight(), "max": "%.0f" % inv.max_weight}))
-	var cells: Array[Dictionary] = []
-	var hand := inv.hand
-	if hand:
-		cells.append({"id": hand.id, "count": 1, "dur": hand.durability, "hand": true})
-	var worn := inv.worn
-	if worn:
-		cells.append({"id": worn.id, "count": 1, "dur": worn.durability, "hand": false, "worn": true})
-	var sorted: Array[StringName] = []
+	for box: Container in [_pouch, _on_him, _bag_box]:
+		_empty(box)
+	_order.clear()
 	for sec: Array in SECTIONS:
-		for id in order:
-			if ItemDB.get_item(id).category in sec[1]:
-				sorted.append(id)
-	for id in sorted:
-		cells.append({"id": id, "count": totals[id][0], "dur": totals[id][1], "hand": false})
-	if _selected_id != &"" and not totals.has(_selected_id):
-		_selected_id = &""
-	if _selected_hand and hand == null:
-		_selected_hand = false
-	if _selected_worn and worn == null:
-		_selected_worn = false
-	if _selected_id == &"" and not _selected_hand and not _selected_worn:
-		if hand:
-			_selected_hand = true
-		elif not sorted.is_empty():
-			_selected_id = sorted[0]
-	var shown := maxi(cells.size(), 24)
-	while shown % 6 != 0:
-		shown += 1
-	while cells.size() < shown:
-		cells.append({})
-	for cell in cells:
-		if cell.is_empty():
-			_pouch.add_child(_empty_cell(_cell_px, false))
-		else:
-			_pouch.add_child(_item_cell(cell["id"], int(cell["count"]), int(cell["dur"]), bool(cell["hand"]), bool(cell.get("worn", false))))
+		var part: Array[int] = []
+		for i in inv.size:
+			if inv.get_slot(i) != null and inv.get_slot(i).get_data().category in sec[1]:
+				part.append(i)
+		part.sort_custom(func(a: int, b: int) -> bool:
+			var x := inv.get_slot(a)
+			var y := inv.get_slot(b)
+			return a < b if x.id == y.id else String(x.id) < String(y.id))
+		_order.append_array(part)
+	if (_sel == HAND and inv.hand == null) or (_sel == WORN and inv.worn == null) or (_sel >= 0 and inv.get_slot(_sel) == null):
+		_sel = NOTHING
+	if _sel == NOTHING:
+		if not _order.is_empty():
+			_sel = _order[mini(_sel_pos, _order.size() - 1)]
+		elif inv.hand:
+			_sel = HAND
+	if _sel >= 0:
+		_sel_pos = maxi(_order.find(_sel), 0)
+	var used := _order.size()
+	_space_label.text = Loc.t("POUCH_SPACE", {"n": used, "max": inv.size})
+	_space_label.add_theme_color_override("font_color", UITheme.BAD if used >= inv.size else Color(UITheme.BONE, 0.88))
+	for what: int in [HAND, WORN]:
+		var on_him := inv.hand if what == HAND else inv.worn
+		_on_him.add_child(_item_cell(on_him, what, 94.0) if on_him else _bare_cell("SLOT_HAND" if what == HAND else "SLOT_WORN"))
+	for i in _order:
+		_pouch.add_child(_item_cell(inv.get_slot(i), i, _cell_px))
+	for i in inv.size - used:
+		_pouch.add_child(_empty_cell(_cell_px, false))
+	var next := inv.next_bag()
+	if next.is_empty():
+		return
+	for i in int(next.size) - inv.size:
+		_pouch.add_child(_empty_cell(_cell_px, true))
+	_bag_box.add_child(UITheme.caption(Loc.t("BAG_NEXT", {"n": int(next.size)}), 16, UITheme.GOLD, 500))
+	for id: StringName in next.cost:
+		var have := inv.count_of(id)
+		var pic := UITheme.picture(_item_tex(id), 34)
+		pic.mouse_filter = Control.MOUSE_FILTER_STOP
+		pic.tooltip_text = ItemDB.get_item(id).display_name()
+		_bag_box.add_child(pic)
+		_bag_box.add_child(UITheme.caption("%d/%d" % [have, int(next.cost[id])], 16,
+			UITheme.GOOD if have >= int(next.cost[id]) else UITheme.BAD, 500))
+	var sew := UITheme.button(Loc.t("BAG_SEW"), func() -> void:
+		if player.inventory.enlarge():
+			Sfx.play(&"ui_craft", null, -4.0)
+			Events.toast(Loc.t("MSG_BAG", {"n": player.inventory.size}), &"good"))
+	sew.disabled = not inv.can_enlarge()
+	sew.focus_mode = Control.FOCUS_NONE
+	_bag_box.add_child(sew)
 
 
-func _item_cell(id: StringName, count: int, dur: int, hand: bool, worn := false) -> Button:
-	var on := (hand and _selected_hand) or (worn and _selected_worn) 		or (not hand and not worn and not _selected_hand and not _selected_worn and id == _selected_id)
-	var d := ItemDB.get_item(id)
+## An empty place on the body, with its name.
+func _bare_cell(key: String) -> Control:
+	var c := _empty_cell(94.0, false)
+	var l := UITheme.caption(Loc.t(key), 14, Color(UITheme.BONE, 0.45), 400)
+	l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	c.add_child(l)
+	return c
+
+
+func _item_cell(st: ItemStack, what: int, px: float) -> Button:
+	var d := st.get_data()
+	var dur := st.durability
 	var tag := ""
-	if hand:
+	if what == HAND:
 		tag = Loc.t("SLOT_HAND")
-	elif worn:
+	elif what == WORN:
 		tag = Loc.t("SLOT_WORN")
-	elif count > 1:
-		tag = "x%d" % count
-	var b := _cell_button(_item_tex(id), _cell_px, on, tag)
+	elif st.count > 1:
+		tag = "x%d" % st.count
+	var b := _cell_button(_item_tex(st.id), px, what == _sel, tag)
+	b.set_meta("slot", what)
 	if d.has_durability() and d.max_durability > 0:
 		b.tooltip_text = "%s  %d%%" % [d.display_name(), roundi(100.0 * dur / d.max_durability)]
 		var wear := _Wear.new()
@@ -506,16 +557,11 @@ func _item_cell(id: StringName, count: int, dur: int, hand: bool, worn := false)
 	else:
 		b.tooltip_text = d.display_name()
 	b.pressed.connect(func() -> void:
-		_selected_hand = hand
-		_selected_worn = worn
-		_selected_id = &"" if hand or worn else id
-		Sfx.ui_click()
-		_dirty = true)
+		_select(what)
+		Sfx.ui_click())
 	b.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and (ev.button_index == MOUSE_BUTTON_RIGHT or ev.double_click):
-			_selected_hand = hand
-			_selected_worn = worn
-			_selected_id = &"" if hand or worn else id
+			_select(what)
 			_primary_use())
 	return b
 
@@ -588,8 +634,7 @@ func _empty_cell(px: float, locked: bool) -> Control:
 
 
 func _clear_bars() -> void:
-	for c in _detail_bars.get_children():
-		c.queue_free()
+	_empty(_detail_bars)
 
 
 func _fill_bars(st: ItemStack) -> void:
@@ -639,49 +684,32 @@ func _meter(icon_name: String, caption: String, value: String, frac: float) -> v
 	_detail_bars.add_child(h)
 
 
-## The bag slot holding the selected kind (the least worn stack for tools, any for the rest).
-func _selected_slot() -> int:
-	var inv := player.inventory
-	var best := -1
-	for i in inv.size:
-		var st := inv.get_slot(i)
-		if st != null and st.id == _selected_id and (best < 0 or st.durability > inv.get_slot(best).durability):
-			best = i
-	return best
-
-
 func _primary_use() -> void:
-	if _selected_worn:
-		player.inventory.take_off()
-		return
-	if _selected_hand:
-		player.inventory.unequip()
-		return
-	var i := _selected_slot()
-	if i < 0:
-		return
-	var st := player.inventory.get_slot(i)
-	player.use_slot(i)
-	if st.get_data().category == &"placeable":
-		close()
+	match _sel:
+		WORN: player.inventory.take_off()
+		HAND: player.inventory.unequip()
+		_:
+			var st := player.inventory.get_slot(_sel)
+			if st == null:
+				return
+			player.use_slot(_sel)
+			if st.get_data().category == &"placeable":
+				close()
 
 
 func _refresh_detail() -> void:
-	for c in _detail_buttons.get_children():
-		c.queue_free()
-	var st: ItemStack = null
-	if _selected_worn:
+	_empty(_detail_buttons)
+	var st: ItemStack = player.inventory.get_slot(_sel)
+	if _sel == WORN:
 		st = player.inventory.worn
-	elif _selected_hand:
+	elif _sel == HAND:
 		st = player.inventory.hand
-	elif _selected_id != &"":
-		st = player.inventory.get_slot(_selected_slot())
 	if st == null:
 		_detail_title.text = ""
 		_detail_cat.text = ""
 		_detail_text.text = Loc.t("HINT_SELECT_ITEM", {"key": InputSetup.label(&"weapon_wheel")})
 		_detail_icon.texture = null
-		_weight_label.text = ""
+		_count_label.text = ""
 		_clear_bars()
 		return
 	var d := st.get_data()
@@ -690,27 +718,35 @@ func _refresh_detail() -> void:
 	_detail_text.text = d.description()
 	_detail_icon.texture = _item_tex(d.id)
 	_fill_bars(st)
-	_weight_label.text = Loc.t("TIP_WEIGHT", {"v": "%.1f кг" % (d.weight * st.count)}).to_upper()
-	if _selected_worn:
-		_detail_buttons.add_child(UITheme.button(Loc.t("BTN_TAKE_OFF"), func() -> void: player.inventory.take_off()))
+	_count_label.text = "%d / %d" % [st.count, d.stack_limit()] if d.stack_limit() > 1 else ""
+	if _sel == WORN:
+		_detail_buttons.add_child(_act(Loc.t("BTN_TAKE_OFF"), func() -> void: player.inventory.take_off()))
 		_detail_buttons.add_child(UITheme.button(Loc.t("BTN_DROP"), func() -> void: player.drop_worn()))
 		return
-	if _selected_hand:
-		_detail_buttons.add_child(UITheme.button(Loc.t("BTN_UNEQUIP"), func() -> void: player.inventory.unequip()))
+	if _sel == HAND:
+		_detail_buttons.add_child(_act(Loc.t("BTN_UNEQUIP"), func() -> void: player.inventory.unequip()))
 		_detail_buttons.add_child(UITheme.button(Loc.t("BTN_DROP"), func() -> void: player.drop_hand()))
 		return
 	if d.is_consumable():
-		_detail_buttons.add_child(UITheme.button(Loc.t("BTN_USE_%s" % String(d.category).to_upper()), _primary_use))
+		_detail_buttons.add_child(_act(Loc.t("BTN_USE_%s" % String(d.category).to_upper()), _primary_use))
 	elif d.is_wearable():
-		_detail_buttons.add_child(UITheme.button(Loc.t("BTN_WEAR"), _primary_use))
+		_detail_buttons.add_child(_act(Loc.t("BTN_WEAR"), _primary_use))
 	elif d.is_equippable():
-		_detail_buttons.add_child(UITheme.button(Loc.t("BTN_EQUIP"), _primary_use))
+		_detail_buttons.add_child(_act(Loc.t("BTN_EQUIP"), _primary_use))
 	elif d.category == &"placeable":
-		_detail_buttons.add_child(UITheme.button(Loc.t("BTN_PLACE"), _primary_use))
-	_detail_buttons.add_child(UITheme.button(Loc.t("BTN_DROP"), func() -> void:
-		var i := _selected_slot()
-		if i >= 0:
-			player.drop_slot(i)))
+		_detail_buttons.add_child(_act(Loc.t("BTN_PLACE"), _primary_use))
+	if st.count > 1:
+		_detail_buttons.add_child(UITheme.button(Loc.t("BTN_DROP_ONE"), func() -> void: _drop_selected(1)))
+	_detail_buttons.add_child(UITheme.button(Loc.t("BTN_DROP"), func() -> void: _drop_selected()))
+
+
+## What a right click would do, as the one big button of the card.
+func _act(text: String, cb: Callable) -> Button:
+	var b := UITheme.main_button(text)
+	b.add_theme_font_size_override("font_size", 20)
+	b.pressed.connect(cb)
+	b.pressed.connect(Sfx.ui_click)
+	return b
 
 
 func _first_up(t: String) -> String:
@@ -734,13 +770,17 @@ func _refresh_journal() -> void:
 	var entries := player.world.journal.duplicate()
 	entries.reverse()
 	for key: String in entries:
-		var title := UITheme.caption(Loc.t(key + "_TITLE").to_upper(), 22, UITheme.GOLD_HI, 600, 1)
-		var body := UITheme.caption(Loc.t(key), 17, UITheme.BONE, 400)
+		var page := PanelContainer.new()
+		page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		page.add_theme_stylebox_override("panel", UITheme.cell_box(Color.WHITE, 16.0))
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 6)
+		page.add_child(v)
+		v.add_child(UITheme.caption(Loc.t(key + "_TITLE"), 20, UITheme.GOLD_HI, 600, 1))
+		var body := UITheme.label(Loc.t(key), "SmallLabel")
 		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		body.custom_minimum_size.x = 860
-		_journal_list.add_child(title)
-		_journal_list.add_child(body)
-		_journal_list.add_child(_rule())
+		v.add_child(body)
+		_journal_list.add_child(page)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -769,6 +809,12 @@ func _input(event: InputEvent) -> void:
 	elif event.is_action_pressed("interact"):
 		_cycle_tab(1)
 		get_viewport().set_input_as_handled()
+	elif _tab == 0 and event.is_action_pressed("drop_item"):  # what the mouse points at, or else what is selected
+		var at := _hovered()
+		if at != NOTHING:
+			_select(at)
+		_drop_selected(-1, event is InputEventWithModifiers and (event as InputEventWithModifiers).shift_pressed)
+		get_viewport().set_input_as_handled()
 
 
 # ---------------------------------------------------------------- drawn pieces
@@ -795,7 +841,7 @@ class _Shade extends Control:
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
-		draw_rect(r, Color(UITheme.INK, 0.75))
+		draw_rect(r, Color(UITheme.INK, 0.8))
 		draw_texture_rect(_top, r, false)
 		draw_texture_rect(_bot, r, false)
 		draw_texture_rect(UITheme.tex("Grain"), r, true, Color(1, 1, 1, 0.025))

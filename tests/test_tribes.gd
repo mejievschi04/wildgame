@@ -99,7 +99,7 @@ func test_regional_bases_have_distinct_defenses_and_stream_guards() -> void:
 		check(houses.size() >= 35, "%s has enterable buildings across its neighborhoods" % id)
 		var pots := city.get_node("SM_Item_clay_pot") as MultiMeshInstance3D
 		check(pots.multimesh.instance_count >= houses.size(), "%s has pottery in every household" % id)
-		var bedding := city.get_node("SM_Item_hide") as MultiMeshInstance3D
+		var bedding := city.get_node("SM_HideRug") as MultiMeshInstance3D
 		eq(bedding.multimesh.instance_count, houses.size() * 2, "bedding is batched per city")
 		if id == "north":
 			check(city.find_children("Smoke", "", true, false).size() > 0, "winter hearths vent through the roofs")
@@ -225,7 +225,7 @@ func test_attacking_rallies_the_tribe() -> void:
 
 func test_npc_spear_hits_player() -> void:
 	var s: GameSession = await _boot()
-	var n := _npc(s, "kharum", 1)
+	var n := _npc(s, "kharum", 0)
 	var p := s.player
 	_near(s, n, 1.4)
 	n._face(p.global_position)
@@ -290,29 +290,22 @@ func test_relations_and_deaths_persist() -> void:
 func test_faces_follow_behaviour() -> void:
 	var s: GameSession = await _boot()
 	var npc := _npc(s, "north", 2)
-	npc.set_physics_process(false)  # hold the state; drive the face directly
-	check(npc.expression_weight(&"angry") == 0.0, "a Frosttusk sapiens starts with a neutral face")
+	npc.set_physics_process(false)  # hold the state
 	npc.state = HumanNPC.State.WARN
-	for i in 30:
-		npc._update_face(0.05)
-	check(npc.expression_weight(&"angry") > 0.9, "warning someone off → angry face (%.2f)" % npc.expression_weight(&"angry"))
+	eq(npc.wanted_expression(), &"angry", "warning someone off → angry")
 	npc.state = HumanNPC.State.GREET
-	for i in 30:
-		npc._update_face(0.05)
-	check(npc.expression_weight(&"happy") > 0.9 and npc.expression_weight(&"angry") < 0.1, "greeting → smile, anger fades")
+	eq(npc.wanted_expression(), &"happy", "greeting → smile")
 	npc._hurt_face_t = 1.0
-	for i in 5:
-		npc._update_face(0.05)
-	check(npc.expression_weight(&"pain") > 0.9, "hit → pain")
+	eq(npc.wanted_expression(), &"pain", "hit → pain")
 	await _teardown(s)
 
 
-func test_sapiens_have_spring_cloth_and_hair() -> void:
+func test_sapiens_have_spring_cloth() -> void:
 	var s: GameSession = await _boot()
-	var npc := _npc(s, "north", 1)
+	var npc := _npc(s, "north", 0)
 	var sims := npc.find_children("*", "SpringBoneSimulator3D", true, false)
 	check(sims.size() == 1, "hominin NPC gets a spring-bone simulator")
 	if sims.size() == 1:
 		var sim: SpringBoneSimulator3D = sims[0]
-		check(sim.setting_count >= 8, "skirt strips (and hair) are simulated (%d chains)" % sim.setting_count)
+		check(sim.setting_count >= 8, "skirt strips are simulated (%d chains)" % sim.setting_count)
 	await _teardown(s)

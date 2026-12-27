@@ -4,7 +4,7 @@ extends StaticBody3D
 ## who come on one lose their nerve: a burning one turns a war party back before it closes in; a cold one only
 ## shakes them (Raids._effigy_dread). It never rots (the smoke and the hide wrapped round it), and it burns
 ## for half a day once lit with a torch; then it is a charred frame that can be lit again.
-## PLACEHOLDER graybox: stakes, crossbar, the wrapped body, a ring of skulls-as-stones at the foot.
+## PLACEHOLDER graybox: stakes, crossbar, a ring of skulls-as-stones at the foot; the man on it is himself (DeadBody).
 
 const BURN_DAYS := 0.5
 const DREAD_RADIUS := 45.0
@@ -15,6 +15,13 @@ var burn_left := 0.0  # in-game seconds of fire left
 var charred := false
 var _fire: FireFX
 var _body: Node3D
+var look := {}
+
+
+func pre_setup(state: Dictionary) -> void:
+	look = (state.get("look", {}) as Dictionary).duplicate(true)
+	if look.is_empty():
+		look = {"variant": "GREY1", "faction": str(state.get("faction", ""))}
 
 
 func _ready() -> void:
@@ -32,14 +39,13 @@ func _ready() -> void:
 		var b := Graybox.part_mat(self, Graybox.cylinder(0.035, 0.045, 1.3, 6), stake, d * 0.35 + Vector3.UP * 0.5)
 		b.rotation = Vector3(0, -a, 0)
 		b.rotate_object_local(Vector3.FORWARD, deg_to_rad(28.0))
-	_body = Node3D.new()
-	_body.name = "Body"
-	add_child(_body)
-	var skin := Graybox.tex("Leather", Color(0.62, 0.48, 0.38), 1.4)
-	Graybox.part_mat(_body, Graybox.cylinder(0.2, 0.17, 1.0, 10), skin, Vector3(0, 1.75, 0.1))
-	Graybox.part_mat(_body, Graybox.sphere(0.14, 10), skin, Vector3(0, 2.42, 0.12))
-	for x in [-0.5, 0.5]:
-		Graybox.part_mat(_body, Graybox.cylinder(0.06, 0.05, 0.75, 6), skin, Vector3(x, 2.25, 0.1), Vector3(0, 0, 90))
+	if look.is_empty():
+		pre_setup({})
+	var man := DeadBody.build(look)
+	_body = man
+	add_child(man)
+	man.crucify()
+	man.position = Vector3(0, 0.92, 0.17)
 	for i in 7:
 		var a := TAU * i / 7.0
 		Graybox.part_mat(self, Graybox.sphere(0.11, 6), Graybox.tex("Rock", Color(0.92, 0.88, 0.8), 1.0),
@@ -117,7 +123,7 @@ func _apply() -> void:
 
 
 func save_state() -> Dictionary:
-	return {"burn": burn_left, "charred": charred}
+	return {"burn": burn_left, "charred": charred, "look": look}
 
 
 func load_state(d: Dictionary) -> void:

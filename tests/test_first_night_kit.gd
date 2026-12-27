@@ -22,10 +22,10 @@ func test_open_night_limits_lists() -> void:
 
 
 func test_lists_the_first_night_set() -> void:
-	eq(FirstNightKit.RECIPES, RECIPES, "the recipes the HUD and the opening missions ask for")
+	eq(FirstNightKit.RECIPES, RECIPES, "the recipes the HUD and the opening asks for")
 	eq(FirstNightKit.RECIPES[0], &"stone_axe", "stone axe is first")
 	eq(FirstNightKit.RECIPES[1], &"bandage", "bandage is second")
-	eq(FirstNightKit.PIECES, PIECES, "the pieces the HUD and the opening missions ask for")
+	eq(FirstNightKit.PIECES, PIECES, "the pieces the HUD and the opening asks for")
 	eq(FirstNightKit.PIECES[0], &"campfire", "campfire is first")
 	eq(FirstNightKit.PIECES[1], &"canopy", "canopy is second")
 

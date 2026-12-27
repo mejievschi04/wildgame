@@ -1,14 +1,14 @@
 class_name FirstNight
 extends Node
-## One evening at player_camp, from 18:00 through sunrise on day 2.
-## The same evening is the campaign's opening: its three signal fires across the river.
+## One evening at player_camp, from 16:00 through sunrise on day 2.
+## The same evening is the opening of the story (Story, quest "white").
 ## The night is won at 05:30, when day is 2 and is_night() is false, the player is alive, and the canopy he built is up.
-## The campaign's own shelters do not count. Midnight is still night, so it is not the win.
+## Midnight is still night, so it is not the win.
 ## The player's death loses the night. Hunger at zero is not death.
 
 
-## Two hours before sunset. Night, and the wolf, begin after 20:30.
-const START_HOUR := DayNight.SUNSET - 2.0
+## Four hours before sunset. Night, and the wolf, begin after 20:30.
+const START_HOUR := DayNight.SUNSET - 4.0
 
 
 var _session: GameSession
@@ -137,7 +137,7 @@ func _alive_for_dawn() -> bool:
 	return living
 
 
-## The shelter is a canopy Atek placed. The campaign's hideout and later shelters are not this night's win.
+## The shelter is a canopy the player placed.
 func _shelter_stands() -> bool:
 	if _camp == null or _session == null or _session.world == null:
 		return false

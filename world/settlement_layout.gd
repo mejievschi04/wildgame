@@ -3,6 +3,8 @@ extends RefCounted
 ## surrounding interactive fires, supplies and people keep their normal save IDs.
 
 const Detail := preload("res://world/settlement_detail.gd")
+# (loaded late: the ledges read this layout)
+static var Ledges: GDScript = load("res://world/settlement_ledges.gd")
 
 const PLANS := {
 	# the Ruins of Arun (C3): an empty old city in its sandy basin, nobody's banner over it
@@ -170,7 +172,7 @@ static func build(world: ForestWorld, city: Node3D, id: String, center: Vector2,
 	if id in ["aruun", "varkai"]:
 		_perimeter(world, city, center, radius(id) - 7.0, id == "aruun", plan.style)
 	var tower_offset: Vector2 = {
-		"aruun": Vector2(10, -23), "varkai": Vector2(21, 7),
+		"aruun": Vector2(10, -23), "varkai": Vector2(27, 8.5),
 		"kharum": Vector2(15, -15), "north": Vector2(9, -19),
 	}[id]
 	if id != "aruun":   # the ruins keep no lookout
@@ -178,6 +180,7 @@ static func build(world: ForestWorld, city: Node3D, id: String, center: Vector2,
 	if id in ["kharum", "north"]:
 		Detail.gate(world, city, center + Vector2(keep_radius + 1.3, 0.0),
 			plan.style, PI * 0.5, 4.5)
+	Ledges.dress(world, city, id, plan.style)
 	return posts
 
 
@@ -189,6 +192,8 @@ static func _build_neighborhoods(world: ForestWorld, city: Node3D, id: String, c
 	if mountain:
 		_road(roads, world, center + Vector2(-63, -44), center + Vector2(65, -44), 5.2)
 		_road(roads, world, center + Vector2.UP * (keep + 3.6), center + Vector2(0, -44), 4.8)
+		for end: float in [-1.0, 1.0]:
+			_road(roads, world, center + Vector2(64 * end, -44), center + Vector2(92 * end, -38), 4.4)
 	else:
 		for i in 40:
 			var a := center + Vector2.from_angle(TAU * i / 40.0) * avenue
@@ -196,7 +201,7 @@ static func _build_neighborhoods(world: ForestWorld, city: Node3D, id: String, c
 			_road(roads, world, a, b, 4.8)
 		for direction: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN]:
 			var start := center + direction * (keep + 3.6)
-			_road(roads, world, start, center + direction * (radius(id) if id == "varkai" else avenue), 4.5)
+			_road(roads, world, start, center + direction * radius(id), 4.5)
 	for row: Array in COURTS[id]:
 		var block := Node3D.new()
 		block.name = row[0]

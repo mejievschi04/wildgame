@@ -60,7 +60,8 @@ void fragment(){
 	NORMAL_MAP_DEPTH = mix(0.34,0.12,pressed);
 	float crystals = smoothstep(0.48,0.67,micro.g);
 	float luminance = dot(texture(snow_albedo,vec3(wp.xz*0.22,5)).rgb,vec3(0.299,0.587,0.114));
-	ALBEDO = mix(vec3(0.9,0.93,0.97),vec3(0.58,0.68,0.77),pressed)
+	// the same white as the terrain's snow (terrain.gdshader), or the blanket ends in a bright rim
+	ALBEDO = mix(vec3(0.6,0.645,0.7),vec3(0.42,0.49,0.56),pressed)
 			* clamp(0.82+(luminance-0.6)*0.5,0.75,1.0)*mix(1.0,0.58,cloud_shadow(wp));
 	AO = 1.0-0.24*pressed;
 	ROUGHNESS = clamp(0.89-0.17*pressed-0.09*crystals,0.54,0.93);

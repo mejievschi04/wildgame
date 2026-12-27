@@ -633,7 +633,7 @@ func _process(delta: float) -> void:
 
 func _update_label() -> void:
 	var t := "BEAST ARENA  (%s, 1-9 0 - = match, R restart, Q/E turn, wheel zoom, Space slow-mo)\n" \
-		% ("F9 step in and fight yourself, O rocks, Esc menu" if _empty else "F9 close, O rocks")
+		% ("ENTER = RING: YOU AGAINST PEOPLE, F9 step in yourself, O rocks, Esc menu" if _empty else "F9 close, O rocks")
 	for i in matches.size():
 		t += ("> " if i == match_i else "   ") + "%d  %s\n" % [i + 1, matches[i].name]
 	if result != "":

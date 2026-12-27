@@ -1,7 +1,6 @@
 class_name Backdrop
 extends Node3D
-## The world's borders, beyond the playable map (out to ±EXTENT m): a high snowy range closes the north.
-## East, west and south stay low — the horizon there is open country, not a wall of peaks.
+## The world's borders, beyond the terrain (out to ±EXTENT m): the ranges that shut the realm in go on to the horizon.
 ## The relief is baked offline with hydraulic erosion (tools/gen_backdrop.py → assets/textures/backdrop): height
 ## above the map's edge, water flow, sediment, normals and AO. At start-up a worker thread turns it into one mesh
 ## (40 m cells near the map, coarser further out) standing on the terrain's edge heights, plus an absolute-height
@@ -100,12 +99,12 @@ func _masks(x: float, z: float) -> Color:
 	return Color(smoothstep(0.45, 0.95, nz), smoothstep(0.45, 0.95, -nz), _range_keep(x, z), 1.0)
 
 
-## How much of the baked border relief stays. The northern arc keeps its range; every other horizon
-## drops to a low rise so peaks are not the skyline from every camp.
+## How much of the baked border relief stays: ranges behind the ranges on every side, highest in the north, where the
+## cold comes from. The realm has no open horizon.
 func _range_keep(x: float, z: float) -> float:
 	var cheb := maxf(absf(x), absf(z))
 	var nz := -z / maxf(cheb, 1.0)
-	return lerpf(0.035, 0.68, smoothstep(0.25, 0.78, nz))
+	return lerpf(0.42, 0.68, smoothstep(0.25, 0.78, nz))
 
 
 ## Carry the playable slope into the foothills, then let the distant range take

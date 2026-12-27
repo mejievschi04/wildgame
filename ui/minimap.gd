@@ -2,9 +2,10 @@ class_name Minimap
 extends Control
 ## Circular radar, north-up like Red Dead: the land stays put, the arrow turns with you.
 ## The face is a round cut of the world map: the same painter (map_relief.gdshader) on the same atlas, with the
-## same signs (MapMarkers, MapIcons), so what is learnt on one is read on the other.
+## same signs (MapMarkers, MapIcons), so what is learnt on one is read on the other. Over them RadarSense puts what is
+## close by: enemies red, strangers bone, friends green, beasts as paws, and pictures of what can be gathered.
 
-const SPAN_METRES := 960.0  # diameter of the radar; about a kilometre, so the valley reads
+const SPAN_METRES := 150.0  # diameter of the radar: what is round him, a bow shot each way. The valley is on the big map
 const DIAMETER := 168.0
 const REFRESH := 1.5        # seconds between two readings of the signs
 const SIGN := 0.6           # the map's signs, scaled to the dial
@@ -24,6 +25,7 @@ var _chrome_t := 0.0
 var _signs_t := 0.0
 var _signs: Array[Dictionary] = []
 var _center := Vector2(0.5, 0.5)
+var sense := RadarSense.new()
 
 
 static func chevron(dir: Vector2, length: float) -> PackedVector2Array:
@@ -87,14 +89,16 @@ func _process(delta: float) -> void:
 	if _signs_t <= 0.0 and is_visible_in_tree():
 		_signs_t = REFRESH
 		_read_signs()
+	if is_visible_in_tree():
+		sense.update(player, delta)
 	_chrome_t -= delta
 	var yaw := player.global_rotation.y
 	var turned := absf(wrapf(yaw - _sent_yaw, -PI, PI)) > 0.01
-	var stepped := _center.distance_squared_to(_chrome_center) > 6.0e-8
+	var stepped := _center.distance_squared_to(_chrome_center) > 1.5e-9
 	if turned or stepped or _chrome_t <= 0.0:
 		_sent_yaw = yaw
 		_chrome_center = _center
-		_chrome_t = 0.4
+		_chrome_t = 0.1 if not sense.creatures.is_empty() else 0.4
 		_chrome.queue_redraw()
 
 
@@ -159,12 +163,63 @@ func _draw_marks(c: Vector2, rad: float) -> void:
 		if out and m.kind != "objective":
 			continue
 		MapIcons.draw(_chrome, m.icon, _on_dial(at, c, rad), MapIcons.size_of(m.kind) * SIGN, m.color, 0.75 if out else 1.0)
+	_draw_things(c, rad)
+	_draw_creatures(c, rad)
 	var waypoint := player.world.waypoint
 	if waypoint == Vector3.INF:
 		return
 	var wp := _on_dial(_to_local(waypoint.x, waypoint.z), c, rad)
 	_chrome.draw_dashed_line(c, wp, Color(UITheme.BONE_HI, 0.6), 1.3, 6.0, true, true)
 	MapIcons.draw(_chrome, "waypoint", wp, MapIcons.size_of("waypoint") * SIGN)
+
+
+## What can be gathered: its picture on a dark disc.
+func _draw_things(c: Vector2, rad: float) -> void:
+	for t: Array in sense.things:
+		var at := _to_local(t[0].x, t[0].y)
+		if at.distance_to(c) > rad - 11.0:
+			continue
+		_chrome.draw_circle(at, 7.6, Color(0.07, 0.05, 0.035, 0.78))
+		_chrome.draw_arc(at, 7.6, 0, TAU, 20, Color(UITheme.BONE, 0.42), 1.0, true)
+		var tex := AssetLib.item_icon(t[1])
+		if tex:
+			_chrome.draw_texture_rect(tex, Rect2(at - Vector2.ONE * 6.2, Vector2.ONE * 12.4), false)
+
+
+const SIDES := {RadarSense.FOE: Color("e2402c"), RadarSense.STRANGER: Color("e9ddc2"), RadarSense.FRIEND: Color("8fc65a"),
+	RadarSense.BEAST: Color("e39a35"), RadarSense.PREY: Color("cbb58d")}
+
+func _draw_creatures(c: Vector2, rad: float) -> void:
+	for e: Array in sense.creatures:
+		if not is_instance_valid(e[0]) or not (e[0] as Node3D).is_inside_tree():
+			continue
+		var body := e[0] as Node3D
+		var p := body.global_position
+		var at := _to_local(p.x, p.z)
+		var out := at.distance_to(c) > rad - 9.0
+		if out and not e[2]:
+			continue   # only who is after you is held on the rim
+		at = c + (at - c).limit_length(rad - 9.0)
+		var ink: Color = SIDES[e[1]]
+		if e[2]:
+			var beat := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.009)
+			_chrome.draw_arc(at, 7.0 + 2.5 * beat, 0, TAU, 22, Color(ink, 0.75 - 0.4 * beat), 1.6, true)
+		if body is Animal:
+			_paw(at, 1.0 if e[1] != RadarSense.PREY else 0.8, ink)
+		else:   # a man: a spearhead turned the way he looks
+			var fwd := body.global_transform.basis.z
+			var dir := Vector2(fwd.x, fwd.z).normalized()
+			var side := Vector2(-dir.y, dir.x)
+			var blade := PackedVector2Array([at + dir * 6.4, at + side * 3.9 - dir * 1.0, at - dir * 4.2, at - side * 3.9 - dir * 1.0])
+			_chrome.draw_colored_polygon(blade, ink)
+			_chrome.draw_polyline(blade + PackedVector2Array([blade[0]]), Color(0.06, 0.04, 0.025), 1.3, true)
+
+
+func _paw(at: Vector2, s: float, ink: Color) -> void:
+	for pass_ink: Array in [[Color(0.06, 0.04, 0.025), 1.2], [ink, 0.0]]:
+		_chrome.draw_circle(at + Vector2(0, 1.8) * s, 3.1 * s + pass_ink[1], pass_ink[0])
+		for toe: Vector2 in [Vector2(-3.7, -1.5), Vector2(-1.3, -3.7), Vector2(1.3, -3.7), Vector2(3.7, -1.5)]:
+			_chrome.draw_circle(at + toe * s, 1.3 * s + pass_ink[1], pass_ink[0])
 
 
 static func _on_dial(at: Vector2, c: Vector2, rad: float) -> Vector2:

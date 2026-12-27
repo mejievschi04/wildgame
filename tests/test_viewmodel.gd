@@ -102,7 +102,7 @@ class ChopTarget extends StaticBody3D:
 	func on_hit(player: Player, _item: ItemData) -> bool:
 		var model := player._hand_visual.get_node("Model") as Node3D
 		directions.append(player.camera.global_basis.inverse() * (model.global_basis * Vector3.LEFT).normalized())
-		contacts.append(model.to_global(Player.AXE_EDGE).distance_to(player.ray.get_collision_point()))
+		contacts.append(model.to_global(Player.AXE_EDGE[player._hand_item_id]).distance_to(player.ray.get_collision_point()))
 		return true
 
 

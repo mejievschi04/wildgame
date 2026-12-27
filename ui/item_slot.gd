@@ -23,7 +23,7 @@ var _tex: TextureRect
 var _count: Label
 var _key: Label
 var _dur: ProgressBar
-var _last_sig := ""
+var _last_sig := "?"  # nothing drawn yet: an empty slot has to be drawn as well
 var _over := false
 
 
@@ -136,7 +136,6 @@ static func describe(s: ItemStack) -> String:
 	var d := s.get_data()
 	var lines := PackedStringArray([d.display_name(), d.description(), ""])
 	lines.append(Loc.t("TIP_CATEGORY", {"v": Loc.t("CAT_%s" % String(d.category).to_upper())}))
-	lines.append(Loc.t("TIP_WEIGHT", {"v": "%.2f" % (d.weight * s.count)}))
 	if d.has_durability():
 		lines.append(Loc.t("TIP_DURABILITY", {"v": s.durability, "max": d.max_durability}))
 	if d.food > 0.0 or d.water > 0.0:

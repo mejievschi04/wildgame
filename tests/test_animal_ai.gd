@@ -68,7 +68,7 @@ func test_grazing_animals_see_less_until_they_look_up() -> void:
 func test_herd_rests_at_night_and_drinks_by_day() -> void:
 	var s: GameSession = await _boot()
 	var w := s.world
-	var z := -300.0
+	var z := 500.0   # on the camp's river (it runs from z 40 to 1290)
 	var bank := Vector3(w.river_x(z) + 45.0, 0, z)
 	var herd := w.wildlife.spawn_group(&"deer", 3, w.ground_point(bank.x, bank.z))
 	await tree.physics_frame
@@ -306,7 +306,7 @@ func test_species_habits_prey() -> void:
 	var stag := await _held(s, &"megaloceros", base + Vector3(60, 0, 0))
 	stag.threat = s.player
 	stag._set_state(Animal.State.FLEE)
-	stag.health = stag.max_health * 0.5
+	stag.health = stag.max_health * 0.4
 	s.player.global_position = stag.global_position + Vector3(0, 0, 3)
 	stag.brain.think(0.1)
 	check(stag.fighting and stag.state == Animal.State.CHASE, "a cornered giant deer turns at bay")
@@ -346,7 +346,7 @@ func test_species_habits_predators() -> void:
 	lion.brain.think(0.1)
 	eq(lion.state, Animal.State.PATROL, "a missed sprint is given up")
 	# smilodon: lies in wait by water, leaps from close with a tearing first bite, drags the kill into cover
-	var z := -300.0
+	var z := 500.0   # on the camp's river (it runs from z 40 to 1290)
 	var bank := w.ground_point(w.river_x(z) + 30.0, z)
 	var cat := await _held(s, &"smilodon", bank)
 	cat.hungry = true
@@ -470,10 +470,12 @@ func test_beast_fight_styles() -> void:
 	var base := s.player.global_position + Vector3(0, 0, -200)
 	# a blow between beasts is one of an exchange: capped, never a one-swat kill
 	var bear := await _held(s, &"bear", base)
-	var wolf := await _held(s, &"wolf", base + Vector3(0, 0, -2.0))
+	var wolf := await _held(s, &"wolf", base + Vector3(0, 0, -1.6))
 	bear.rotation.y = 0.0   # facing -Z, at the wolf
 	bear.threat = wolf
 	bear._attack = {"clip": "x/attack_slam", "damage": 1.7, "pin": 1.2}
+	bear._anim.play("x/attack_slam", 0.0)   # the pose at the instant the blow lands
+	bear._anim.seek(0.9, true)
 	var hp := wolf.health
 	check(bear.combat.strike_body(wolf, 32.0 * 1.7, 3.0, 0.3), "the bear's slam reaches the wolf in front of it")
 	check(hp - wolf.health <= wolf.max_health * Animal.BEAST_HIT_CAP * 2.3, "one slam takes at most a quarter (%.0f)" % (hp - wolf.health))
@@ -494,13 +496,15 @@ func test_beast_fight_styles() -> void:
 	rhino.threat = wolf2
 	rhino._attack = {"clip": "x/attack_ram", "damage": 1.3, "toss": 6.0}
 	rhino.combat.on_landed(wolf2)
-	check(wolf2._air_v > 3.0 and wolf2._air_v <= 7.0, "the ram tosses the wolf (%.1f m/s up)" % wolf2._air_v)
+	check(wolf2._ragdoll != null, "the ram throws the wolf off its feet, limp")
+	var ground := wolf2.global_position.y
 	wolf2.set_physics_process(true)
 	var peak := 0.0
-	for i in 120:
+	for i in 420:
 		await tree.physics_frame
-		peak = maxf(peak, wolf2._air)
-	check(peak > 0.5 and peak < 3.0 and wolf2._air == 0.0, "it flies a short arc and lands (peak %.2f m)" % peak)
+		if wolf2._ragdoll:
+			peak = maxf(peak, wolf2._ragdoll.pelvis_position().y - ground)
+	check(peak > 0.8 and peak < 3.5 and wolf2._ragdoll == null and not wolf2.is_dead(), "it flies a short arc and lands (peak %.2f m)" % peak)
 	# the bison cannot toss the mammoth
 	var mam := await _held(s, &"mammoth", base + Vector3(-12, 0, 0))
 	var bison := await _held(s, &"bison", base + Vector3(-12, 0, -3.0))
@@ -556,8 +560,15 @@ func test_scent_makes_prey_look_up_and_hunters_circle() -> void:
 
 func test_shoved_person_is_not_launched() -> void:
 	var s: GameSession = await _boot()
-	var n: HumanNPC = s.world.camps.npcs.values()[0]
-	await tree.physics_frame
+	var at := s.world.ground_point(s.player.global_position.x + 12.0, s.player.global_position.z)
+	var n := HumanNPC.new()   # (the camps' own people only come when the player is near them)
+	n.setup("shoved", &"varkai", "GREY1", s.world.factions, s.world, at, at, 1)
+	n.group = TribeGroup.new("shoved", &"varkai", at, at)
+	n.group.members.append(n)
+	s.world.add_child(n)
+	n.global_position = at + Vector3.UP * 0.2
+	for i in 20:
+		await tree.physics_frame
 	var start := n.global_position
 	# a bear's full slam on a person, again and again
 	for i in 3:

@@ -4,9 +4,12 @@ extends Node
 const MENU_SCENE := "res://scenes/main_menu.tscn"
 const GAME_SCENE := "res://scenes/game.tscn"
 const ARENA_SCENE := "res://scenes/arena.tscn"
+const RING_SCENE := "res://scenes/fight_ring.tscn"
 
 ## Save data the next GameSession applies on _ready (empty = new game).
 var pending_save: Dictionary = {}
+## The new game begins with the night of the raid (game/opening.gd). Scenes run straight from tests begin after it.
+var opening := false
 var current_slot := "slot1"
 var _loading: LoadingScreen
 
@@ -15,6 +18,7 @@ func new_game() -> void:
 	if _loading:
 		return
 	pending_save = {}
+	opening = true
 	_enter_game()
 
 
@@ -24,6 +28,14 @@ func enter_arena() -> void:
 		return
 	pending_save = {}
 	_enter_game(ARENA_SCENE)
+
+
+## DEV: the palisade ring, where the player fights people (from the arena: Enter).
+func enter_ring() -> void:
+	if _loading:
+		return
+	pending_save = {}
+	_enter_game(RING_SCENE)
 
 
 func continue_game() -> bool:
@@ -43,6 +55,10 @@ func load_slot(slot: String) -> bool:
 		current_slot = slot
 	_enter_game()
 	return true
+
+
+func is_loading() -> bool:
+	return _loading != null
 
 
 func to_main_menu() -> void:

@@ -1,0 +1,165 @@
+{
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "SM_Item_calcite",
+   "mesh": 0
+  }
+ ],
+ "materials": [
+  {
+   "name": "M_Item_calcite",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0,
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   },
+   "normalTexture": {
+    "index": 1
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "name": "T_Item_set_crystals_color",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_set_crystals_color.jpg"
+  },
+  {
+   "name": "T_Item_set_crystals_normal",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_set_crystals_normal.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "T_Item_set_crystals_rm",
+   "uri": "textures/T_Item_set_crystals_rm.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SM_Item_calcite",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 40480,
+   "uri": "SM_Item_calcite.bin"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 815,
+   "type": "VEC3",
+   "min": [
+    -0.05735469609498978,
+    0.0,
+    -0.07000000029802322
+   ],
+   "max": [
+    0.05735469609498978,
+    0.1284327358007431,
+    0.07000000029802322
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 815,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 815,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 3600,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 9780,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 9780,
+   "byteLength": 9780,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 19560,
+   "byteLength": 6520,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 26080,
+   "byteLength": 14400,
+   "target": 34963
+  }
+ ],
+ "asset": {
+  "version": "2.0",
+  "generator": "WILDBOUND rig_tripo_people.py",
+  "extras": {
+   "bin": "a82ade060fba748d420b4b6541a29e65"
+  }
+ }
+}

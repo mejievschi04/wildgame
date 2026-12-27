@@ -1,12 +1,15 @@
 class_name CraftScreen
 extends Control
-## The craft page of the inventory screen. Same hide and the same vitals ring, with the recipe on a stone card.
-## A click starts the selected recipe. The bar runs for craft_time, then one batch is made.
+## The craft page of the inventory screen. On the hide: the kinds of work, and the recipes as cards that show with small
+## pictures what goes in and what is short. On the stone: the chosen one, everything it needs in one list (things, tool,
+## place), how many to make, and the button. A click starts it; the bar runs for craft_time, then one batch is made,
+## and the next until the number asked for is done.
 
 const MARKS := {
 	&"tools": "tools", &"weapons": "arms", &"food": "food",
-	&"medical": "hand", &"camp": "fire", &"materials": "materials",
+	&"medical": "health", &"camp": "fire", &"materials": "materials",
 }
+const COLUMNS := 2
 
 var player: Player
 var _group: StringName = &"tools"
@@ -14,6 +17,8 @@ var _selected: RecipeData
 var _dirty := true
 var _crafting := false
 var _craft_t := 0.0
+var _batches := 1  # how many times over the button makes the recipe
+var _left := 0     # of those, still to do
 var _craft_bar: VitalGauge
 var _kit := FirstNightKit.new()
 var _group_buttons: Array[Button] = []
@@ -23,14 +28,14 @@ var _cat: Label
 var _desc: Label
 var _icon: TextureRect
 var _needs: VBoxContainer
-var _extra: RichTextLabel
-var _can: Label
 var _make: Button
 var _effects: VBoxContainer
-var _ring: VitalGauge.Ring
-var _state: Label
+var _less: Button
+var _more: Button
+var _count: Label
 var _swatches: Dictionary = {}
-var _state_sig := ""
+var _stations_sig := ""
+var _look_t := 0.0
 
 
 func _ready() -> void:
@@ -38,35 +43,24 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var h := HBoxContainer.new()
 	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	h.add_theme_constant_override("separation", 18)
+	h.add_theme_constant_override("separation", 26)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(h)
 	var sheet := PanelContainer.new()
 	sheet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sheet.add_theme_stylebox_override("panel", UITheme.hide_box(36.0))
+	sheet.add_theme_stylebox_override("panel", UITheme.hide_box(28.0))
 	h.add_child(sheet)
-	var sh := HBoxContainer.new()
-	sh.add_theme_constant_override("separation", 18)
-	sh.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sheet.add_child(sh)
-	var left := VBoxContainer.new()
-	left.custom_minimum_size.x = 210
-	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sh.add_child(left)
-	_ring = VitalGauge.Ring.new()
-	_ring.custom_minimum_size = Vector2(196, 168)
-	left.add_child(_ring)
-	_state = UITheme.caption("", 14, Color(UITheme.BONE, 0.78), 400)
-	_state.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left.add_child(_state)
-	left.add_child(_categories())
-	sh.add_child(_recipe_list())
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sheet.add_child(v)
+	v.add_child(_categories())
+	v.add_child(_recipe_list())
 	h.add_child(_detail())
 
 
 func bind(p: Player) -> void:
 	player = p
-	_ring.stats = p.stats
 	p.inventory.changed.connect(func() -> void: _dirty = true)
 
 
@@ -81,25 +75,18 @@ func shown() -> void:
 
 
 func _categories() -> Control:
-	var left := VBoxContainer.new()
-	left.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left.add_theme_constant_override("separation", 0)
-	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var strip := HBoxContainer.new()
+	strip.add_theme_constant_override("separation", 8)
 	for g: StringName in RecipeData.GROUPS:
 		var tb := Button.new()
-		tb.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		tb.focus_mode = Control.FOCUS_NONE
-		tb.custom_minimum_size.y = 36
-		tb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		tb.add_theme_constant_override("h_separation", 10)
-		tb.add_theme_font_override("font", UITheme.display_font(500, 1))
-		tb.add_theme_font_size_override("font_size", 16)
+		tb.custom_minimum_size.y = 46
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tb.set_meta("group", g)
 		tb.pressed.connect(_pick_group.bind(g))
 		tb.pressed.connect(Sfx.ui_click)
-		left.add_child(tb)
+		strip.add_child(tb)
 		_group_buttons.append(tb)
-	return left
+	return strip
 
 
 func _recipe_list() -> Control:
@@ -109,124 +96,107 @@ func _recipe_list() -> Control:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_list = VBoxContainer.new()
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_list.add_theme_constant_override("separation", 6)
+	_list.add_theme_constant_override("separation", 8)
 	scroll.add_child(_list)
 	return scroll
 
 
 func _detail() -> Control:
 	var card := PanelContainer.new()
-	card.custom_minimum_size.x = 400
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", UITheme.slab_box(28.0))
+	card.custom_minimum_size.x = 452
+	card.add_theme_stylebox_override("panel", UITheme.slab_box(24.0))
 	var detail := VBoxContainer.new()
-	detail.add_theme_constant_override("separation", 10)
+	detail.add_theme_constant_override("separation", 9)
 	card.add_child(detail)
 	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 14)
+	top.add_theme_constant_override("separation", 18)
 	detail.add_child(top)
-	var textcol := VBoxContainer.new()
-	textcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	textcol.add_theme_constant_override("separation", 6)
-	top.add_child(textcol)
-	_title = UITheme.caption("", 30, UITheme.BONE_HI, 600, 1)
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", UITheme.cell_box(Color.WHITE, 10.0))
+	frame.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_icon = UITheme.picture(null, 112)
+	frame.add_child(_icon)
+	top.add_child(frame)
+	var words := VBoxContainer.new()
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.add_theme_constant_override("separation", 4)
+	top.add_child(words)
+	_title = UITheme.caption("", 27, UITheme.BONE_HI, 600, 1)
 	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	textcol.add_child(_title)
-	_cat = UITheme.caption("", 16, UITheme.GOLD, 400, 1)
-	textcol.add_child(_cat)
+	words.add_child(_title)
+	_cat = UITheme.caption("", 15, UITheme.GOLD, 400, 1)
+	words.add_child(_cat)
 	_desc = UITheme.label("", "SmallLabel")
 	_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_desc.add_theme_color_override("font_color", Color(UITheme.BONE, 0.88))
-	textcol.add_child(_desc)
-	_icon = TextureRect.new()
-	_icon.custom_minimum_size = Vector2(112, 112)
-	_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.add_child(_icon)
-	detail.add_child(UITheme.caption(Loc.t("CRAFT_NEED").to_upper(), 15, UITheme.GOLD, 500, 1))
-	_needs = VBoxContainer.new()
-	_needs.add_theme_constant_override("separation", 6)
-	_needs.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	detail.add_child(_needs)
-	_extra = RichTextLabel.new()
-	_extra.bbcode_enabled = true
-	_extra.fit_content = true
-	_extra.scroll_active = false
-	_extra.add_theme_color_override("default_color", UITheme.BONE)
-	_extra.add_theme_font_size_override("normal_font_size", 16)
-	detail.add_child(_extra)
+	_desc.add_theme_color_override("font_color", Color(UITheme.BONE, 0.85))
+	detail.add_child(_desc)
 	_effects = VBoxContainer.new()
 	_effects.add_theme_constant_override("separation", 6)
 	detail.add_child(_effects)
-	_can = UITheme.caption("", 18, UITheme.GOOD, 600)
-	detail.add_child(_can)
-	_make = Button.new()
-	_make.custom_minimum_size = Vector2(0, 56)
-	_make.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_make.focus_mode = Control.FOCUS_ALL
-	var bone := Color("#E6D7B8")
-	_make.add_theme_stylebox_override("normal", UITheme.stroke_box(bone, 24.0, 10.0))
-	_make.add_theme_stylebox_override("hover", UITheme.stroke_box(Color("#F6EBD2"), 24.0, 10.0))
-	_make.add_theme_stylebox_override("pressed", UITheme.stroke_box(UITheme.GOLD, 24.0, 10.0))
-	_make.add_theme_stylebox_override("hover_pressed", UITheme.stroke_box(UITheme.GOLD, 24.0, 10.0))
-	_make.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	_make.add_theme_stylebox_override("disabled", UITheme.stroke_box(Color(0.42, 0.36, 0.28, 0.75), 24.0, 10.0))
-	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
-		_make.add_theme_color_override(c, UITheme.INK)
-	_make.add_theme_color_override("font_disabled_color", Color(UITheme.INK, 0.55))
-	_make.add_theme_font_override("font", UITheme.display_font(600, 2))
-	_make.add_theme_font_size_override("font_size", 24)
-	_make.button_down.connect(_start_craft)
+	detail.add_child(UITheme.paint_rule())
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	detail.add_child(scroll)
+	_needs = VBoxContainer.new()
+	_needs.add_theme_constant_override("separation", 6)
+	_needs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_needs)
 	_craft_bar = VitalGauge.new()
 	_craft_bar.show_icon = false
 	_craft_bar.fill = UITheme.GOLD
 	_craft_bar.custom_minimum_size = Vector2(0, 10)
-	_craft_bar.visible = false
+	_craft_bar.modulate.a = 0.0  # keeps its place, so nothing jumps when the work begins
 	detail.add_child(_craft_bar)
-	detail.add_child(_make)
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 8)
+	detail.add_child(foot)
+	_less = _step_button("−", -1)
+	foot.add_child(_less)
+	_count = UITheme.caption("1", 22, UITheme.BONE_HI, 600)
+	_count.custom_minimum_size.x = 34
+	_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	foot.add_child(_count)
+	_more = _step_button("+", 1)
+	foot.add_child(_more)
+	_make = UITheme.main_button("")
+	_make.button_down.connect(_start_craft)
+	foot.add_child(_make)
 	return card
+
+
+func _step_button(text: String, by: int) -> Button:
+	var b := UITheme.button(text, func() -> void:
+		_batches = clampi(_batches + by, 1, maxi(_can_make(_selected), 1) if _selected else 1)
+		_paint_make())
+	b.custom_minimum_size = Vector2(42, 50)
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 24)
+	return b
 
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree() or player == null:
 		_reset_craft()
 		return
-	_paint_state()
 	_advance_craft(delta)
+	_look_t -= delta
+	if _look_t <= 0.0:  # a fire that caught or went out beside him while the page is open
+		_look_t = 0.5
+		var near := str(_stations())
+		if near != _stations_sig:
+			_stations_sig = near
+			_dirty = true
 	if not _dirty:
 		return
 	_dirty = false
 	_refresh()
 
 
-func _paint_state() -> void:
-	var s := player.stats
-	var bits := 0
-	for i in HUD.CONDITION_KEYS.size():
-		if s.has_condition(HUD.CONDITION_KEYS[i]):
-			bits |= 1 << i
-	var sig := "%d|%d|%d|%d" % [roundi(s.rest), int(s.body_temp * 10.0), int(s.last_effective_temp), bits]
-	if sig == _state_sig:
-		return
-	_state_sig = sig
-	var parts := PackedStringArray(["%s %d" % [Loc.t("STAT_REST"), roundi(s.rest)]])
-	var feels_cold := s.last_effective_temp < 8.0
-	if s.body_temp < 36.5 or s.body_temp > 37.6 or feels_cold:
-		var temp_key := "HUD_COLD" if (s.body_temp < 37.0 or feels_cold) else "HUD_HOT"
-		parts.append(Loc.t(temp_key, {"t": "%.1f" % s.body_temp}))
-	var hurt := false
-	for c: StringName in HUD.CONDITION_KEYS:
-		if s.has_condition(c):
-			hurt = true
-			parts.append(Loc.t("COND_%s" % String(c).to_upper()))
-	_state.text = " · ".join(parts)
-	_state.add_theme_color_override("font_color", UITheme.BAD if hurt else Color(UITheme.BONE, 0.78))
-
-
 func _pick_group(g: StringName) -> void:
 	_group = g
 	_selected = null
+	_batches = 1
 	_cancel_craft()
 	_dirty = true
 
@@ -259,66 +229,101 @@ func _refresh() -> void:
 		var empty := UITheme.caption(Loc.t("CRAFT_EMPTY"), 18, Color(UITheme.BONE, 0.6), 400)
 		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_list.add_child(empty)
-	for r in shown:
-		_list.add_child(_row(r))
+	var ready := shown.filter(func(r: RecipeData) -> bool: return _can_make(r) > 0)
+	var short := shown.filter(func(r: RecipeData) -> bool: return _can_make(r) <= 0)
+	_section("CRAFT_READY", ready, UITheme.GOOD)
+	_section("CRAFT_SHORT", short, Color(UITheme.BONE, 0.6))
 	_refresh_detail()
 
 
+func _section(key: String, rows: Array, color: Color) -> void:
+	if rows.is_empty():
+		return
+	_list.add_child(UITheme.caption(Loc.t(key).to_upper(), 14, color, 500, 2))
+	var grid := GridContainer.new()
+	grid.columns = COLUMNS
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list.add_child(grid)
+	for r: RecipeData in rows:
+		grid.add_child(_row(r))
+	if rows.size() == 1:  # a lone card keeps the width of the others
+		var hole := Control.new()
+		hole.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(hole)
+
+
+## A recipe card: what comes out, and under its name what goes in, each with a mark of how much there is.
 func _row(r: RecipeData) -> Button:
 	var d := ItemDB.get_item(r.result)
 	var n := _can_make(r)
 	var on := _selected == r
 	var b := Button.new()
-	b.custom_minimum_size.y = 76
+	b.custom_minimum_size.y = 92
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.focus_mode = Control.FOCUS_NONE
-	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var box := UITheme.flat(Color("#273739"), UITheme.GOLD_HI, 1, 2, 12.0)
-	box.border_width_left = 4
-	var idle := UITheme.cell_box(Color(1, 1, 1, 0.72 if n > 0 else 0.4), 8.0)
-	b.add_theme_stylebox_override("normal", box if on else idle)
+	var box := UITheme.chosen_box()
+	b.add_theme_stylebox_override("normal", box if on else UITheme.cell_box(Color(1, 1, 1, 1.0 if n > 0 else 0.6)))
 	for state in ["hover", "pressed", "hover_pressed"]:
 		b.add_theme_stylebox_override(state, box if on else UITheme.cell_box(Color(1.2, 1.15, 1.0)))
-	b.add_theme_stylebox_override("focus", UITheme.rim_box(Color(UITheme.GOLD_HI, 0.6)))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	var h := HBoxContainer.new()
 	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	h.offset_left = 10
-	h.offset_right = -12
+	h.offset_left = 12
+	h.offset_right = -10
 	h.add_theme_constant_override("separation", 12)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(h)
-	var icon := TextureRect.new()
-	icon.custom_minimum_size = Vector2(58, 58)
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.texture = _item_tex(d.id)
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var icon := UITheme.picture(_item_tex(d.id), 70)
 	if n <= 0:
-		icon.modulate = Color(0.75, 0.7, 0.62, 0.55)
+		icon.modulate = Color(0.8, 0.76, 0.7, 0.6)
 	h.add_child(icon)
 	var v := VBoxContainer.new()
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", 2)
+	v.add_theme_constant_override("separation", 4)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(v)
 	var name := d.display_name()
 	if r.result_count > 1:
 		name += "  ×%d" % r.result_count
-	var nl := UITheme.caption(name, 19, UITheme.BONE_HI if n > 0 or on else Color(UITheme.BONE, 0.73), 600)
+	var nl := UITheme.caption(name, 18, UITheme.BONE_HI if n > 0 or on else Color(UITheme.BONE, 0.75), 600)
+	nl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(nl)
-	var sub := UITheme.caption(_need_line(r), 14, UITheme.GOOD if n > 0 else UITheme.BAD, 400)
-	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(sub)
-	if n > 0:
-		var badge := UITheme.caption("×%d" % n, 20, UITheme.GOLD_HI, 600)
-		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		h.add_child(badge)
+	var parts := HBoxContainer.new()
+	parts.add_theme_constant_override("separation", 10)
+	parts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(parts)
+	for id: StringName in r.ingredients:
+		parts.add_child(_part(_item_tex(id), "%d/%d" % [player.inventory.count_of(id), int(r.ingredients[id])],
+			player.inventory.count_of(id) >= int(r.ingredients[id])))
+	var check := Crafting.check(r, player.inventory, _stations())
+	if r.required_tag != &"" and not check.tool_ok:
+		parts.add_child(_part(UITheme.icon("tools", UITheme.BAD, 20), "", false))
+	if r.station != &"" and not check.station_ok:
+		parts.add_child(_part(UITheme.icon(_station_mark(r.station), UITheme.BAD, 20), "", false))
 	b.pressed.connect(_pick.bind(r))
 	b.pressed.connect(Sfx.ui_click)
 	b.gui_input.connect(_on_row_click.bind(r))
 	return b
+
+
+func _part(tex: Texture2D, text: String, ok: bool) -> Control:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 3)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(UITheme.picture(tex, 26 if text != "" else 20))
+	if text != "":
+		var l := UITheme.caption(text, 14, UITheme.GOOD if ok else UITheme.BAD, 500)
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(l)
+	return h
+
+
+func _station_mark(station: StringName) -> String:
+	return "fire" if station in [&"campfire", &"kiln"] else ("drying_rack" if station in [&"drying_rack", &"tanning_rack"] else "bench")
 
 
 func _on_row_click(ev: InputEvent, r: RecipeData) -> void:
@@ -330,15 +335,6 @@ func _on_row_click(ev: InputEvent, r: RecipeData) -> void:
 		_start_craft()
 
 
-func _need_line(r: RecipeData) -> String:
-	var parts: PackedStringArray = []
-	for id: StringName in r.ingredients.keys():
-		var need := int(r.ingredients[id])
-		var have := player.inventory.count_of(id)
-		parts.append("%s %d/%d" % [ItemDB.get_item(id).display_name(), have, need])
-	return " · ".join(parts)
-
-
 func _refresh_detail() -> void:
 	for c in _needs.get_children():
 		c.queue_free()
@@ -348,8 +344,6 @@ func _refresh_detail() -> void:
 		_cat.text = ""
 		_desc.text = Loc.t("HINT_SELECT_RECIPE")
 		_icon.texture = null
-		_extra.text = ""
-		_can.text = ""
 		_paint_make()
 		_fill_effects(null)
 		return
@@ -358,25 +352,49 @@ func _refresh_detail() -> void:
 	if r.result_count > 1:
 		name += "  ×%d" % r.result_count
 	_title.text = name
-	_cat.text = _first_up(Loc.t("CAT_%s" % String(d.category).to_upper()))
+	_cat.text = "%s  ·  %s" % [_first_up(Loc.t("CAT_%s" % String(d.category).to_upper())), Loc.t("CRAFT_TIME", {"s": String.num(r.craft_time, 1).trim_suffix(".0")})]
 	_desc.text = d.description()
 	_icon.texture = _item_tex(d.id)
+	_needs.add_child(UITheme.caption(Loc.t("CRAFT_NEED").to_upper(), 14, UITheme.GOLD, 500, 2))
 	for id: StringName in r.ingredients.keys():
 		_needs.add_child(_need_row(id, int(r.ingredients[id])))
 	var check := Crafting.check(r, player.inventory, _stations())
-	var lines := PackedStringArray()
+	if r.required_tag != &"" or r.station != &"":
+		_needs.add_child(UITheme.caption(Loc.t("CRAFT_WITH").to_upper(), 14, UITheme.GOLD, 500, 2))
 	if r.required_tag != &"":
-		lines.append("[color=%s]%s[/color]" % [UITheme.GOOD.to_html(false) if check.tool_ok else UITheme.BAD.to_html(false),
-			Loc.t("REQ_TOOL", {"tool": Loc.t("TAG_%s" % String(r.required_tag).to_upper())})])
+		var held := r.required_tag != &"tool_knife"
+		_needs.add_child(_condition_row("tools", _first_up(Loc.t("TAG_%s" % String(r.required_tag).to_upper())),
+			Loc.t("CRAFT_IN_HAND" if held else "CRAFT_IN_BAG"), check.tool_ok))
 	if r.station != &"":
-		lines.append("[color=%s]%s[/color]" % [UITheme.GOOD.to_html(false) if check.station_ok else UITheme.BAD.to_html(false),
-			Loc.t("REQ_STATION_%s" % String(r.station).to_upper())])
-	lines.append(Loc.t("CRAFT_TIME", {"s": r.craft_time}))
-	_extra.text = "\n".join(lines)
+		_needs.add_child(_condition_row(_station_mark(r.station), Loc.t("REQ_STATION_%s" % String(r.station).to_upper()), "", check.station_ok))
 	_fill_effects(d)
-	var n := _can_make(r)
-	_can.text = Loc.t("CRAFT_CAN", {"n": n}) if n > 0 else ""
 	_paint_make()
+
+
+func _mark(ok: bool) -> Control:
+	return UITheme.picture(UITheme.icon("check" if ok else "cross", UITheme.GOOD if ok else UITheme.BAD, 20), 22, true)
+
+
+## A tool to have or a place to stand at.
+func _condition_row(icon_name: String, text: String, sub: String, ok: bool) -> Control:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UITheme.cell_box(Color(1, 1, 1, 0.7), 8.0))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	p.add_child(row)
+	row.add_child(UITheme.picture(UITheme.icon(icon_name, UITheme.BONE if ok else UITheme.BAD, 26), 40, true))
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 0)
+	row.add_child(v)
+	var l := UITheme.caption(text, 16, UITheme.BONE if ok else UITheme.BAD, 500)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(l)
+	if sub != "":
+		v.add_child(UITheme.caption(sub, 13, Color(UITheme.BONE, 0.6), 400))
+	row.add_child(_mark(ok))
+	return p
 
 
 ## What the finished thing does to the body: a meal, a drink, a bandage.
@@ -425,35 +443,59 @@ func _effect_row(icon_name: String, caption: String, amount: float, color: Color
 	return row
 
 
+## One thing that goes in. If it can be made itself, a click opens its recipe.
 func _need_row(id: StringName, need: int) -> Control:
 	var have := player.inventory.count_of(id)
-	var d := ItemDB.get_item(id)
 	var ok := have >= need
+	var own := _recipe_for(id)
+	var b := Button.new()
+	b.custom_minimum_size.y = 54
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_stylebox_override("normal", UITheme.cell_box(Color(1, 1, 1, 0.9)))
+	for state in ["hover", "pressed", "hover_pressed"]:
+		b.add_theme_stylebox_override(state, UITheme.cell_box(Color(1.5, 1.3, 1.1) if own else Color(1, 1, 1, 0.9)))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.tooltip_text = ItemDB.get_item(id).description()
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	var icon := TextureRect.new()
-	icon.custom_minimum_size = Vector2(36, 36)
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.texture = _item_tex(id)
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(icon)
-	var name := UITheme.caption(d.display_name(), 16, UITheme.BONE if ok else UITheme.BAD, 500)
-	name.custom_minimum_size.x = 140
-	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(name)
-	var gauge := VitalGauge.new()
-	gauge.show_icon = false
-	gauge.fill = UITheme.GOOD if ok else UITheme.BAD
-	gauge.ratio = float(mini(have, need)) / float(maxi(need, 1))
-	gauge.custom_minimum_size = Vector2(110, 14)
-	gauge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(gauge)
-	var count := UITheme.caption("%d / %d" % [have, need], 16, UITheme.GOOD if ok else UITheme.BAD, 600)
-	count.custom_minimum_size.x = 64
-	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 8
+	row.offset_right = -8
+	row.add_theme_constant_override("separation", 12)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(row)
+	row.add_child(UITheme.picture(_item_tex(id), 42))
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 0)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(v)
+	var name := UITheme.caption(ItemDB.get_item(id).display_name(), 16, UITheme.BONE if ok else UITheme.BAD, 500)
+	name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(name)
+	if own:
+		var hint := UITheme.caption(Loc.t("CRAFT_OPEN"), 13, Color(UITheme.GOLD, 0.9), 400)
+		hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(hint)
+		b.pressed.connect(_open_recipe.bind(own))
+		b.pressed.connect(Sfx.ui_click)
+	var count := UITheme.caption("%d / %d" % [have, need], 18, UITheme.GOOD if ok else UITheme.BAD, 600)
+	count.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(count)
-	return row
+	row.add_child(_mark(ok))
+	return b
+
+
+func _recipe_for(id: StringName) -> RecipeData:
+	for r: RecipeData in ItemDB.all_recipes():
+		if r.result == id and _listed(r):
+			return r
+	return null
+
+
+func _open_recipe(r: RecipeData) -> void:
+	_group = _cat_of(r)
+	_pick(r)
 
 
 func _start_craft() -> void:
@@ -463,6 +505,7 @@ func _start_craft() -> void:
 		return
 	_crafting = true
 	_craft_t = 0.0
+	_left = _batches
 	_paint_make()
 
 
@@ -478,9 +521,23 @@ func _advance_craft(delta: float) -> void:
 	var need := maxf(_selected.craft_time, 0.05)
 	if _craft_t >= need:
 		_complete_one()
-		_crafting = false
+		_left -= 1
 		_craft_t = 0.0
+		_crafting = _left > 0 and _can_make(_selected) > 0
+		if not _crafting:
+			_batches = 1
 	_paint_make()
+
+
+## What the work sounds like: the hardest or loudest stuff in the recipe decides.
+static func _work_sound(r: RecipeData) -> StringName:
+	for kind: Array in [[&"craft_stone", ["stone", "flint", "obsidian", "bone", "copper"]], [&"craft_hide", ["hide", "leather", "fur"]],
+			[&"craft", ["wood", "stick", "plank", "bark"]]]:
+		for id: StringName in r.ingredients:
+			for part: String in kind[1]:
+				if String(id).contains(part):
+					return kind[0]
+	return &"craft_fiber"
 
 
 func _complete_one() -> void:
@@ -492,7 +549,7 @@ func _complete_one() -> void:
 	if not res.ok:
 		_cancel_craft()
 		return
-	Sfx.play(&"craft", null, -3.0)
+	Sfx.play(_work_sound(r), null, -2.0)
 	Events.crafted.emit(r.id)
 	Events.item_gained.emit(r.result, r.result_count - int(res.leftover))
 	var extra := player.skills.craft_extra(r)
@@ -510,12 +567,13 @@ func _complete_one() -> void:
 func _cancel_craft() -> void:
 	_crafting = false
 	_craft_t = 0.0
+	_left = 0
 
 
 func _reset_craft() -> void:
 	_cancel_craft()
 	if _craft_bar:
-		_craft_bar.visible = false
+		_craft_bar.modulate.a = 0.0
 		_craft_bar.ratio = 0.0
 
 
@@ -523,23 +581,26 @@ func _paint_make() -> void:
 	if _make == null:
 		return
 	var n := _can_make(_selected) if _selected != null else 0
+	_batches = clampi(_batches, 1, maxi(n, 1))
 	_make.disabled = n <= 0 and not _crafting
-	var label := Loc.t("CRAFT_DO").to_upper()
+	_less.disabled = _crafting or _batches <= 1
+	_more.disabled = _crafting or _batches >= n
+	_count.text = str(_left if _crafting else _batches)
+	_count.modulate.a = 1.0 if n > 0 else 0.4
+	var label := Loc.t("CRAFT_DO" if n > 0 or _crafting else "CRAFT_CANT").to_upper()
+	var p := 0.0
 	if _crafting and _selected != null:
-		var p := clampf(_craft_t / maxf(_selected.craft_time, 0.05), 0.0, 1.0)
-		label = "%s  %d%%" % [label, roundi(p * 100.0)]
-		if _craft_bar:
-			_craft_bar.visible = true
-			_craft_bar.ratio = p
-	elif _craft_bar:
-		_craft_bar.visible = false
-		_craft_bar.ratio = 0.0
+		p = clampf(_craft_t / maxf(_selected.craft_time, 0.05), 0.0, 1.0)
+		label = "%d%%" % roundi(p * 100.0)
+	_craft_bar.modulate.a = 1.0 if _crafting else 0.0
+	_craft_bar.ratio = p
 	_make.text = label
 
 
 func _pick(r: RecipeData) -> void:
 	if _selected != r:
 		_cancel_craft()
+		_batches = 1
 	_selected = r
 	_dirty = true
 
@@ -550,23 +611,7 @@ func _paint_group(b: Button, on: bool) -> void:
 	for r: RecipeData in ItemDB.all_recipes():
 		if _listed(r) and _cat_of(r) == g and _can_make(r) > 0:
 			n += 1
-	b.text = Loc.t("CRAFT_CAT_%s" % String(g).to_upper()).to_upper()
-	if n > 0:
-		b.text += "   %d" % n
-	var idle := StyleBoxEmpty.new()
-	idle.content_margin_left = 16
-	idle.content_margin_right = 10
-	var sel := UITheme.stroke_box(UITheme.GOLD, 16.0, 6.0)
-	var hov := UITheme.stroke_box(Color(0, 0, 0, 0.45), 16.0, 6.0)
-	for state in ["normal", "pressed", "focus", "disabled", "hover_pressed"]:
-		b.add_theme_stylebox_override(state, sel if on else idle)
-	b.add_theme_stylebox_override("hover", sel if on else hov)
-	var ink := UITheme.INK if on else UITheme.BONE
-	b.add_theme_color_override("font_color", ink)
-	b.add_theme_color_override("font_hover_color", ink if on else UITheme.GOLD_HI)
-	b.add_theme_color_override("font_pressed_color", ink)
-	b.add_theme_color_override("font_focus_color", ink)
-	b.icon = UITheme.icon(str(MARKS.get(g, "dots")), ink, 22)
+	UITheme.paint_tab(b, str(MARKS.get(g, "dots")), Loc.t("CRAFT_CAT_%s" % String(g).to_upper()), on, n)
 
 
 func _group_has_any(g: StringName) -> bool:

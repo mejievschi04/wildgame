@@ -66,6 +66,9 @@ const SVG := {
 	"stamina": '<circle cx="15" cy="4.4" r="2.1" fill="C"/><path d="M5.5 11.2l4-3.4 4.2 1.4 2 4 3 1.2M9.5 7.8l-2 6.2 4 2.5-1 5M7.5 14l-3.4 5.5"/>',
 	"hunger": '<path d="M14.5 4.4c3 0 5.1 2.1 5.1 5 0 4-4.6 7.1-8.6 7.1-.9 0-1.7-.2-2.4-.6l-2.5 2.5a1.6 1.6 0 1 1-2.3 1.4 1.6 1.6 0 1 1 1.4-2.4l2.6-2.4c-.4-.7-.6-1.4-.6-2.2 0-4.2 3.6-8.4 7.3-8.4z" fill="C"/>',
 	"thirst": '<path d="M12 3c3 4.5 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 3-6.5 6-11z" fill="C"/>',
+	"bench": '<path d="M3 9.5h18v3H3z"/><path d="M6 12.5V20M18 12.5V20M6 16.5h12"/><path d="M8 9.5V6.5h4v3"/>',
+	"check": '<path d="M4.5 12.8l5 5L19.5 6.8" stroke-width="2.6"/>',
+	"cross": '<path d="M6 6l12 12M18 6L6 18" stroke-width="2.6"/>',
 	"lock": '<rect x="5" y="10.5" width="14" height="10" rx="2" fill="C"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
 	"tip": '<path d="M4 20L20 4M4 4l16 16"/><path d="M16.4 3.6h4v4M7.6 3.6h-4v4"/>',
 	# Input glyphs

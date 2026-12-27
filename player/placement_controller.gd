@@ -163,6 +163,6 @@ func _set_piece() -> void:
 	var on: Array[String] = []
 	if _deck_id != "":
 		on.append(_deck_id)
-	var piece: BuildingPiece = player.world.spawn_structure(&"piece", _xform, {"piece": String(structure), "built": true, "on": on})
+	var piece: BuildingPiece = player.world.spawn_structure(&"piece", _xform, {"piece": String(structure), "built": true, "kit": true, "on": on})
 	Events.toast(Loc.t("MSG_BUILT", {"name": piece.display_name()}), &"good")
 	Events.building_completed.emit(piece)

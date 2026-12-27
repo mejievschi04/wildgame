@@ -6,6 +6,7 @@ extends RefCounted
 
 const MAX_ATTACKERS := 1
 const SLOT_RADIUS := 4.4
+const FAN := 1.25  # rad between neighbours round the foe
 
 var id := ""
 var faction: StringName
@@ -66,7 +67,10 @@ func plan_hunt(day: int) -> Array:
 	if armed.size() < 2:
 		return []
 	hunt_day = day
-	hunters = armed.slice(0, 2)
+	# a club catches no deer: those who throw and shoot go first
+	hunters = armed.filter(func(n: HumanNPC) -> bool: return n.weapon != &"club") \
+		+ armed.filter(func(n: HumanNPC) -> bool: return n.weapon == &"club")
+	hunters = hunters.slice(0, 2)
 	return hunters
 
 
@@ -82,17 +86,35 @@ func slot_for(n: HumanNPC, foe: Node3D) -> Vector3:
 	if fighters.size() <= 1:
 		return foe.global_position + (n.global_position - foe.global_position).normalized() * SLOT_RADIUS
 	fighters.sort_custom(func(a: HumanNPC, b: HumanNPC) -> bool: return a.npc_id < b.npc_id)
+	# whoever is closing in is the front; the rest fan out from him, each to the side he already stands on
 	var lead: HumanNPC = fighters[0]
-	var base := lead.global_position - foe.global_position
-	var a0 := atan2(base.x, base.z)
-	var k := fighters.find(n)
-	var spread := TAU / float(fighters.size())
-	var a := a0 + spread * k
+	for m: Variant in _tokens.get(foe.get_instance_id(), []):
+		if is_instance_valid(m) and m in fighters:
+			lead = m
+	var a0 := _bearing(lead, foe)
+	var a := a0
+	if n != lead:
+		var mine := angle_difference(a0, _bearing(n, foe))
+		var rank := 1
+		for m: HumanNPC in fighters:
+			if m == n or m == lead:
+				continue
+			var other := angle_difference(a0, _bearing(m, foe))
+			if (other >= 0.0) == (mine >= 0.0) and (absf(other) < absf(mine) or (absf(other) == absf(mine) and m.npc_id < n.npc_id)):
+				rank += 1
+		a += minf(FAN, TAU / float(fighters.size())) * rank * (1.0 if mine >= 0.0 else -1.0)
 	return foe.global_position + Vector3(sin(a), 0.0, cos(a)) * SLOT_RADIUS
 
 
+func _bearing(n: Node3D, foe: Node3D) -> float:
+	var d := n.global_position - foe.global_position
+	return atan2(d.x, d.z)
+
+
+## Those who close with `foe` (archers keep their own distance and take no slot).
 func fighters_on(foe: Node3D) -> Array:
-	return living().filter(func(m: HumanNPC) -> bool: return m.state == HumanNPC.State.COMBAT and m.foe == foe)
+	return living().filter(func(m: HumanNPC) -> bool:
+		return m.state == HumanNPC.State.COMBAT and m.foe == foe and m.weapon != &"bow")
 
 
 ## Only MAX_ATTACKERS close in at once; the rest hold their slot. Tokens are released after an attack.
@@ -120,7 +142,7 @@ func release_attack(n: HumanNPC) -> void:
 func should_retreat(foe: Node3D) -> bool:
 	var total := 0
 	var hurt := 0
-	for m: HumanNPC in members:
+	for m: Variant in members:  # a body carried off is freed and still listed
 		if not is_instance_valid(m) or m.foe != foe:
 			continue
 		total += 1

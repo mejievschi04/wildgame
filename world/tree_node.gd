@@ -1593,7 +1593,7 @@ func on_hit(player: Node, item: ItemData) -> bool:
 		var crown := _crown_point()
 		_dust(crown, true)
 		Sfx.play(&"rustle", crown, 2.0)
-		Sfx.play(&"axe_chop", crown, -4.0)
+		Sfx.play(&"branch_break", crown, 0.0)
 		if limbed():
 			_crown_collapse()
 			_drop_branches()

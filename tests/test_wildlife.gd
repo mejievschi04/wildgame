@@ -558,9 +558,14 @@ func test_carcass_keeps_the_killing_blow_and_lies_along_the_slope() -> void:
 	await tree.physics_frame
 	deer.take_damage(1000.0, s.player, deer.global_position + Vector3.UP)
 	check(deer.is_dead(), "killed")
-	var p0 := deer.global_position
+	# it goes limp (ragdoll) and falls on with the blow; once still, the carcass is laid where the body came to rest
+	var p0 := deer._ragdoll.pelvis_position()
 	deer.hit_impulse(HitPhysics.projectile_impulse(1.8, 24.0), Vector3(1, 0, 0))
-	await _run(1.5)
+	for i in 9:
+		await _run(1.0)
+		if deer._ragdoll == null:
+			break
+	check(deer._ragdoll == null, "the limp body came to rest")
 	check(deer.global_position.x - p0.x > 0.2, "the carcass slid on with the spear's momentum (%.2f m)" % (deer.global_position.x - p0.x))
 	check(deer._push_v.length() < 0.05, "and came to rest")
 	var n := HitPhysics.ground_normal(s.world, deer.global_position.x, deer.global_position.z)
@@ -635,6 +640,53 @@ func test_arrows_stick_in_trees_animals_and_people() -> void:
 			"the arrow is stuck in the %s" % pair[1])
 	check(is_instance_valid(a2) and a2._host != null, "the arrow in the deer rides on its bones")
 	check(is_instance_valid(a3) and a3._host != null, "the arrow in the person rides on their bones")
+	await _teardown(s)
+
+
+func test_arrows_fall_with_the_dead_and_the_body_stays_himself() -> void:
+	var s: GameSession = await _boot()
+	var p := s.player
+	var n := HumanNPC.new()
+	var at := s.world.ground_point(p.global_position.x + 4.0, p.global_position.z)
+	n.setup("shot_man", &"varkai", "GREY2", s.world.factions, s.world, at, at + Vector3.UP * 0.1, 7)
+	n.armed = false
+	s.world.add_child(n)
+	await _run(0.3)
+	var chest := n.global_position + Vector3.UP * 1.25
+	var a := _shoot_arrow(s, chest + Vector3(0, 0.1, 5), chest)
+	a.break_chance = 0.0
+	var shin := n.global_position + Vector3(0.1, 0.6, 0)
+	var low := _shoot_arrow(s, shin + Vector3(0, 0.1, 5), shin)
+	low.break_chance = 0.0
+	await _run(0.5)
+	check(a._host != null, "the arrow is in him")
+	if low._host is Skeleton3D:
+		check((low._host as Skeleton3D).get_bone_name(low._host_bone) != "Root", "in the flesh, not in the rig's root")
+	if not n.is_dead():
+		n.die(true)
+	await _run(4.0)
+	var top := a.global_position.y - s.world.height_at(a.global_position.x, a.global_position.z)
+	check(top < 0.95, "it went down with him (%.2f m up)" % top)
+	if low._host is Skeleton3D:
+		var sk := low._host as Skeleton3D
+		var bone := (sk.global_transform * low._bone_now).origin
+		check((low.global_transform * Vector3(0, 0, low._tip)).distance_to(bone) < 0.6, "and the one in his leg stayed in the leg")
+	n.looted = true
+	n.perform_interaction(p, &"alt_interact")
+	eq(str((p.carried_body.look as Dictionary).variant), "GREY2", "the same man is on the shoulder")
+	await _run(2.0)
+	check(not is_instance_valid(a) or (a._host == null and not a.freeze), "the arrow dropped out of him")
+	if is_instance_valid(a):
+		top = a.global_position.y - s.world.height_at(a.global_position.x, a.global_position.z)
+		check(top < 0.4, "and lies on the ground (%.2f m up)" % top)
+	var b := p.drop_body()
+	await _run(0.3)
+	eq(str(b.look.variant), "GREY2", "and the same man is set down")
+	check(not (b.save_state().look as Dictionary).has("pose") and b.body.is_falling(), "saving while he falls does not stop him in the air")
+	await _run(6.5)
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(b.save_state()))
+	var again := s.world.spawn_structure(&"body", b.global_transform, saved) as BodyBundle
+	check(again.body.middle().distance_to(b.body.middle()) < 0.1, "a loaded body lies as it lay (%s, was %s, falling %s, lift %s/%s)" % [again.body.middle(), b.body.middle(), b.body.is_falling(), again.body.position.y, b.body.position.y])
 	await _teardown(s)
 
 

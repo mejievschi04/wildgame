@@ -15,6 +15,10 @@ static var SHOULDER := Vector3(0.22, -0.6, 0.0)
 static var POLE := Vector3(0.6, -1.0, 0.3)
 ## The arm never quite straightens (a locked elbow reads as stiff).
 const MAX_REACH := 0.985
+## The upper arm's share of the hand's roll.
+const UPPER_ROLL := 0.4
+## The furthest the wrist bends out of line with the forearm (radians).
+const MAX_BEND := 0.87
 
 ## Off: the arm keeps its rest pose (straight behind the hand); the ViewmodelTestLab's --lab-ik=0.
 static var enabled := true
@@ -28,6 +32,9 @@ var _lu := 0.0
 var _lf := 0.0
 var _rest_u: Transform3D
 var _rest_l: Transform3D
+## The hand's turn against the forearm in the pose the arm was sculpted in: the one the skin is not twisted in.
+var _straight := Basis.IDENTITY
+var _bound := false
 
 
 ## Adds the IK to a built hand (an instance of HandModels.HAND_PATH). Returns null for a hand with no upper arm.
@@ -83,18 +90,55 @@ func _process_modification() -> void:
 	var reach := (_lu + _lf) * MAX_REACH
 	if s.distance_to(w) > reach:
 		s = w + (s - w).normalized() * reach
+	if not _bound:
+		_read_straight(sk)
+	# no wrist bends further than a man's: past that the elbow comes round behind the hand, the shoulder after it
+	var open := hand.basis.orthonormalized() * _straight.inverse()
+	var back := -open.y  # the bones run along their Y: from the wrist down a forearm in line with the hand
+	var bend := back.angle_to(e - w)
+	if bend > MAX_BEND:
+		var axis := back.cross(e - w)
+		if axis.length() > 1e-6:
+			e = w + back.rotated(axis.normalized(), MAX_BEND) * _lf
+			s = e + (s - e).normalized() * _lu
 	var u0 := (_rest_l.origin - _rest_u.origin).normalized()
 	var u1 := (e - s).normalized()
 	var upper := Transform3D(Basis(Quaternion(u0, u1)) * _rest_u.basis, s)
 	var f0 := (sk.get_bone_global_rest(_hand).origin - _rest_l.origin).normalized()
 	var f1 := (w - e).normalized()
 	var lower := Transform3D(Basis(Quaternion(f0, f1)) * _rest_l.basis, e)
+	# The forearm turns with the hand, as its two bones do: kept at its own roll, all of the turn was wrung out of the
+	# few centimetres of the wrist. The upper arm takes a part of it.
+	var roll := _twist(open * lower.basis.orthonormalized().inverse(), f1)
+	lower.basis = Basis(f1, roll) * lower.basis
+	upper.basis = Basis(u1, roll * UPPER_ROLL) * upper.basis
 	# local poses down the chain (the hand's global pose, and so the fist on the handle, is kept exactly)
 	var up_parent := sk.get_bone_parent(_upper)
 	var base := sk.get_bone_global_rest(up_parent) if up_parent >= 0 else Transform3D.IDENTITY
 	_set_local(sk, _upper, base.affine_inverse() * upper)
 	_set_local(sk, _lower, upper.affine_inverse() * lower)
 	_set_local(sk, _hand, lower.affine_inverse() * hand)
+
+
+## How far a turn goes round `axis` (radians, -PI..PI).
+static func _twist(turn: Basis, axis: Vector3) -> float:
+	var q := turn.orthonormalized().get_rotation_quaternion()
+	return wrapf(2.0 * atan2(Vector3(q.x, q.y, q.z).dot(axis), q.w), -PI, PI)
+
+
+func _read_straight(sk: Skeleton3D) -> void:
+	_bound = true
+	for mi: MeshInstance3D in sk.get_parent().find_children("*", "MeshInstance3D", true, false):
+		if mi.skin == null:
+			continue
+		var at := {}
+		for i in mi.skin.get_bind_count():
+			var bone := mi.skin.get_bind_bone(i)
+			at[String(mi.skin.get_bind_name(i)) if bone < 0 else sk.get_bone_name(bone)] = mi.skin.get_bind_pose(i)
+		if at.has("lowerarm_r") and at.has("hand_r"):
+			var fore := (at["lowerarm_r"] as Transform3D).affine_inverse().basis.orthonormalized()
+			_straight = fore.inverse() * (at["hand_r"] as Transform3D).affine_inverse().basis.orthonormalized()
+			return
 
 
 static func _set_local(sk: Skeleton3D, bone: int, t: Transform3D) -> void:

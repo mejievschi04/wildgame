@@ -5,10 +5,10 @@
 [resource]
 script = ExtResource("1_ivxr5")
 item_id = &"sickle"
-grip_position = Vector3(0.05, 0.16, 0.28)
-handle_direction = Vector3(-0.151, 0.956, -0.252)
-forearm_direction = Vector3(0.93, -0.223, -0.291)
-handle_roll = 0.0
+grip_position = Vector3(0.0200, 0.0500, 0.0800)
+handle_direction = Vector3(-0.2872, 0.9577, 0.0171)
+forearm_direction = Vector3(0.0060, -0.6546, 0.7560)
+handle_roll = -127.45
 light_move = &"slash"
 heavy_move = &"slash"
 mass = 0.5

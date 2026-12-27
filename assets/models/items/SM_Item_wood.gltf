@@ -1,160 +1,153 @@
 {
-	"asset":{
-		"generator":"Khronos glTF Blender I/O v5.3.43",
-		"version":"2.0"
-	},
-	"scene":0,
-	"scenes":[
-		{
-			"name":"Scene",
-			"nodes":[
-				0
-			]
-		}
-	],
-	"nodes":[
-		{
-			"mesh":0,
-			"name":"SM_Item_wood"
-		}
-	],
-	"materials":[
-		{
-			"doubleSided":true,
-			"name":"M_PineBark",
-			"normalTexture":{
-				"index":0
-			},
-			"pbrMetallicRoughness":{
-				"baseColorTexture":{
-					"index":1
-				},
-				"metallicFactor":0,
-				"metallicRoughnessTexture":{
-					"index":2
-				}
-			}
-		}
-	],
-	"meshes":[
-		{
-			"name":"tube",
-			"primitives":[
-				{
-					"attributes":{
-						"POSITION":0,
-						"NORMAL":1,
-						"TEXCOORD_0":2
-					},
-					"indices":3,
-					"material":0
-				}
-			]
-		}
-	],
-	"textures":[
-		{
-			"sampler":0,
-			"source":0
-		},
-		{
-			"sampler":0,
-			"source":1
-		},
-		{
-			"sampler":0,
-			"source":2
-		}
-	],
-	"images":[
-		{
-			"mimeType":"image/jpeg",
-			"name":"knotted_pine_bark_nor_gl_2k",
-			"uri":"textures/knotted_pine_bark_nor_gl_2k.jpg"
-		},
-		{
-			"mimeType":"image/jpeg",
-			"name":"knotted_pine_bark_diff_2k",
-			"uri":"textures/knotted_pine_bark_diff_2k.jpg"
-		},
-		{
-			"mimeType":"image/png",
-			"name":"knotted_pine_bark_arm_2k",
-			"uri":"textures/knotted_pine_bark_arm_2k.png"
-		}
-	],
-	"accessors":[
-		{
-			"bufferView":0,
-			"componentType":5126,
-			"count":50,
-			"max":[
-				0.09000000357627869,
-				0.18000000715255737,
-				0.44999998807907104
-			],
-			"min":[
-				-0.09000000357627869,
-				0,
-				-3.934025105678529e-09
-			],
-			"type":"VEC3"
-		},
-		{
-			"bufferView":1,
-			"componentType":5126,
-			"count":50,
-			"type":"VEC3"
-		},
-		{
-			"bufferView":2,
-			"componentType":5126,
-			"count":50,
-			"type":"VEC2"
-		},
-		{
-			"bufferView":3,
-			"componentType":5123,
-			"count":132,
-			"type":"SCALAR"
-		}
-	],
-	"bufferViews":[
-		{
-			"buffer":0,
-			"byteLength":600,
-			"byteOffset":0,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":600,
-			"byteOffset":600,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":400,
-			"byteOffset":1200,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":264,
-			"byteOffset":1600,
-			"target":34963
-		}
-	],
-	"samplers":[
-		{
-			"magFilter":9729,
-			"minFilter":9987
-		}
-	],
-	"buffers":[
-		{
-			"byteLength":1864,
-			"uri":"SM_Item_wood.bin"
-		}
-	]
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "SM_Item_wood",
+   "mesh": 0
+  }
+ ],
+ "materials": [
+  {
+   "name": "M_Item_wood",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.85
+   },
+   "normalTexture": {
+    "index": 1
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "name": "T_Item_set_hides_color",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_set_hides_color.jpg"
+  },
+  {
+   "name": "T_Item_set_hides_normal",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_set_hides_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SM_Item_wood",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 57008,
+   "uri": "SM_Item_wood.bin"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1219,
+   "type": "VEC3",
+   "min": [
+    -0.14618660509586334,
+    0.0,
+    -0.20999999344348907
+   ],
+   "max": [
+    0.14618660509586334,
+    0.23704774677753448,
+    0.20999999344348907
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1219,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1219,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 4500,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 14628,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 14628,
+   "byteLength": 14628,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 29256,
+   "byteLength": 9752,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 39008,
+   "byteLength": 18000,
+   "target": 34963
+  }
+ ],
+ "asset": {
+  "version": "2.0",
+  "generator": "WILDBOUND rig_tripo_people.py",
+  "extras": {
+   "bin": "10b894daee0f48fdf6fce833d9971882"
+  }
+ }
 }

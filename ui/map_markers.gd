@@ -107,8 +107,8 @@ static func _passes(w: ForestWorld, out: Array[Dictionary]) -> void:
 
 
 static func _falls(w: ForestWorld, out: Array[Dictionary]) -> void:
-	for falls: Waterfall in w.waterfalls + [w.crossing_falls]:
-		if falls and walked(w, _flat(falls.lip)):
+	for falls: Waterfall in w.waterfalls:
+		if walked(w, _flat(falls.lip)):
 			_add(out, "falls_%d" % falls.get_index(), "falls", _flat(falls.lip), Loc.t("MAP_FALLS"), Loc.t("MAP_FALLS_DESC"), {"min_zoom": 1.5})
 
 
@@ -181,30 +181,12 @@ static func _shelters(w: ForestWorld, out: Array[Dictionary]) -> void:
 # ---------------------------------------------------------------- what he is after
 
 static func _objectives(w: ForestWorld, out: Array[Dictionary]) -> void:
-	if w.missions:
-		for id: String in w.missions.IDS:
-			if w.missions.state_of(id) != w.missions.TAKEN:
-				continue
-			var spot: Vector2 = w.missions.asker_flat()
-			match id:
-				"hunt": spot = w.missions.hunt_flat()
-				"scout": spot = _flat(w.missions.scout_at())
-				"help": spot = w.missions.help_flat()
-			var journal: String = w.missions.JOURNAL[id]
-			_objective(w, out, "errand_" + id, spot, Loc.t(journal + "_TITLE"), Loc.t(journal), id == "hunt")
-		for row: Dictionary in w.missions.SIDES:
-			var id: String = row.id
-			if w.missions.side_state(id) != w.missions.TAKEN:
-				continue
-			_objective(w, out, id, w.missions.side_place(id), Loc.t(w.missions.side_title_key(id)),
-				Loc.t(w.missions.side_journal(id)), row.has("site"))
 	var story := HUD.story_line(w)
 	if story == "":
 		return
-	var chapter_speaks: bool = w.chapter != null and w.chapter.hud_line() != ""
-	var at: Vector2 = w.chapter.objective_spot() if chapter_speaks else (w.campaign.objective_spot() if w.campaign else Vector2.INF)
+	var at := w.story.spot()
 	if at.is_finite():
-		_objective(w, out, "story", at, story, "", not walked(w, at))
+		_objective(w, out, "story", at, story, Loc.t("JOURNAL_ST_%s" % w.story.quest().id.to_upper()), not walked(w, at))
 
 
 ## A spot he still has to find is drawn as a stretch of land to search, off its centre, so the map does not find it for him.

@@ -42,6 +42,8 @@ var wear := WEAR
 var drag := 0.0009
 ## Below this impact speed (along the shaft) nothing is pierced, it just bounces off.
 var stick_speed := 9.0
+const AT_PLAYER := 0.5
+const AT_PLAYER_MAX := 24.0
 ## Chance the projectile is destroyed when it hits each material (arrows snap; spears only wear).
 var break_chance := 0.0
 var stone_break_chance := 0.0
@@ -69,6 +71,13 @@ var _exclude: Array[RID] = []
 var _host: Node3D
 var _host_bone := -1
 var _rel := Transform3D.IDENTITY
+## The bone as the body really stands or lies: a Skeleton3D shows the finished pose (ragdoll, flinch, look-at) only
+## while it updates, at any other time it answers with the clip's (a dead man would still be standing).
+var _bone_now := Transform3D.IDENTITY
+var _bone_frame := -10
+var _stuck_at := Transform3D.IDENTITY
+var _seated := false
+var _riding := false  # stuck in something that can move or go away (a freed _host reads as null)
 var _wobble_t := -1.0
 var _wobble_axis := Vector3.RIGHT
 var _wobble_amp := 0.0
@@ -122,7 +131,7 @@ func _physics_process(delta: float) -> void:
 		_trail = null
 	if flying:
 		_fly(delta)
-	elif _host != null:
+	elif _riding:
 		_follow_host(delta)
 	elif not freeze:
 		_settle(delta)
@@ -336,7 +345,7 @@ func _glance_off_shaft(point: Vector3, normal: Vector3) -> void:
 	flying = false
 	var speed := _vel.length()
 	var dir := _vel / maxf(speed, 0.001)
-	Sfx.play(&"stone_knock", point, -3.0, 0.2)
+	Sfx.play(&"parry", point, 0.0, 0.12)
 	if _wear_out(&"wood"):
 		return
 	_ricochet(point, normal, dir, speed, &"wood")
@@ -345,11 +354,13 @@ func _glance_off_shaft(point: Vector3, normal: Vector3) -> void:
 ## Flown through: people of the thrower's own band (the spear flies past them), and on the soft layer everything
 ## but bodies: pickups (other arrows), bushes, reeds, unbuilt blueprints.
 func _passes_through(body: Node) -> bool:
+	if body is Player and (body as Player).spectating:
+		return true
 	if body is HumanNPC and thrower is HumanNPC and not (body as HumanNPC).is_dead():
 		return (body as HumanNPC).faction == (thrower as HumanNPC).faction
 	if body is CollisionObject3D and (body as CollisionObject3D).collision_layer & 1 == 0 \
 			and (body as CollisionObject3D).collision_layer & Animal.LAYER_CREATURE == 0:
-		return not (body is Animal or body is HumanNPC)
+		return not (body is Animal or body is HumanNPC or body.is_in_group("player"))
 	return false
 
 
@@ -372,22 +383,24 @@ func _impact(body: Node, point: Vector3, normal: Vector3) -> void:
 		elif body is Animal:
 			(body as Animal).take_damage(dmg, thrower, point, data)
 		elif body.has_method("take_hit"):
-			body.take_hit(dmg, &"human", 0.5, point - dir * 3.0, thrower)
+			# the player: a spear that would drop a deer must not end him from across a clearing. No attacker is named:
+			# a parry knocks it aside, it does not stagger the thrower twelve metres off
+			body.take_hit(minf(dmg * AT_PLAYER, AT_PLAYER_MAX), &"human", 0.5, point - dir * 3.0)
 		if is_instance_valid(body) and body.has_method("hit_impulse"):
 			body.hit_impulse(HitPhysics.projectile_impulse(mass, speed), dir)
 		if special and is_instance_valid(body) and not _is_dead_body(body) and not (_in_water and stack.id == &"arrow_fire"):
 			var effect := preload("res://world/arrow_effect.gd").new()
 			effect.configure(stack.id, thrower)
 			body.add_child(effect)
-		Sfx.play(&"chop", point, -4.0)
+		Sfx.play(&"hit_stab", point, 1.0)
 	elif mat == &"flesh":
-		Sfx.play(&"chop", point, -8.0)
+		Sfx.play(&"hit_stab", point, -4.0)
 	elif mat == &"wood":
-		Sfx.play(&"axe_chop", point, -10.0, 0.15)
+		Sfx.play(&"arrow_wood", point, 0.0, 0.1, 1.0 if mass < 0.3 else 0.8)
 	elif mat == &"stone":
 		Sfx.play(&"stone_knock", point, -6.0, 0.2)
 	else:
-		Sfx.play(&"step_grass", point, -6.0, 0.2)
+		Sfx.play(&"arrow_ground" if mass < 0.3 else &"spear_ground", point, 0.0, 0.1)
 	if stack.id == &"arrow_fire" and not _in_water:
 		StructureFire.ignite(body)
 	if special:
@@ -453,8 +466,13 @@ func _stick(body: Node, at: Vector3, dir: Vector3, point: Vector3) -> void:
 		if skel:
 			_host = skel
 			_host_bone = _nearest_bone(skel, point)
+			_stuck_at = global_transform
+			_seated = false
+			_bone_frame = -10
+			skel.skeleton_updated.connect(_on_host_posed)
 	if body is StaticBody3D and body.get_class() == "StaticBody3D" and not (body is ResourceNode):
 		_host = null  # the ground and rocks never move: no need to follow
+	_riding = _host != null
 	_rel = _host_xf().affine_inverse() * global_transform if _host else Transform3D.IDENTITY
 	var side := dir.cross(Vector3.UP if absf(dir.y) < 0.9 else Vector3.RIGHT).normalized()
 	_wobble_axis = side.rotated(dir, randf() * TAU)
@@ -482,13 +500,13 @@ func _nearest_bone(skel: Skeleton3D, point: Vector3) -> int:
 	var best_d := INF
 	var xf := skel.global_transform
 	for i in skel.get_bone_count():
-		if skel.get_bone_name(i).begins_with("ik_"):
+		if not _is_flesh(skel, i):
 			continue
 		var o := xf * skel.get_bone_global_pose(i).origin
 		var bone := i
 		var d := o.distance_squared_to(point)
 		var p := skel.get_bone_parent(i)
-		if p >= 0 and not skel.get_bone_name(p).begins_with("ik_"):
+		if p >= 0 and _is_flesh(skel, p):
 			var c := Geometry3D.get_closest_point_to_segment(point, xf * skel.get_bone_global_pose(p).origin, o)
 			if c.distance_squared_to(point) < d:
 				d = c.distance_squared_to(point)
@@ -499,19 +517,57 @@ func _nearest_bone(skel: Skeleton3D, point: Vector3) -> int:
 	return best
 
 
+## Not the helpers of the rig: the people's "Root" stands on the ground under them and stays there when they fall.
+static func _is_flesh(skel: Skeleton3D, bone: int) -> bool:
+	var n := skel.get_bone_name(bone)
+	return not n.begins_with("ik_") and n.to_lower() != "root"
+
+
+func _on_host_posed() -> void:
+	var skel := _host as Skeleton3D if is_instance_valid(_host) else null
+	if skel == null or _host_bone < 0:
+		return
+	if not _seated:  # the first finished pose since it struck: that is the body it is in
+		_seated = true
+		_host_bone = _nearest_bone(skel, _stuck_at * Vector3(0, 0, _tip))
+		_rel = (skel.global_transform * _upright(skel.get_bone_global_pose(_host_bone))).affine_inverse() * _stuck_at
+	var pose := skel.get_bone_global_pose(_host_bone)
+	if pose.basis.x.length() < 0.002:  # that limb was cut off (SeveredBones)
+		_let_go.call_deferred()
+		return
+	_bone_now = _upright(pose)
+	_bone_frame = Engine.get_process_frames()
+
+
+static func _upright(pose: Transform3D) -> Transform3D:
+	return Transform3D(pose.basis.orthonormalized(), pose.origin)
+
+
+## Out of what held it: it tips over as it drops (straight down it would stay standing on its point).
+func _let_go() -> void:
+	if not _riding:
+		return
+	if is_inside_tree():
+		var w := _world()
+		if w:  # it may have been pinned under the body
+			global_position.y = maxf(global_position.y, w.ground_point(global_position.x, global_position.z).y + 0.1)
+	var a := randf() * TAU
+	_release(Vector3(0.0, 0.4, 0.0), Vector3(cos(a), 0.0, sin(a)) * 3.0)
+
+
 func _host_xf() -> Transform3D:
 	if _host_bone >= 0:
 		var skel := _host as Skeleton3D
-		var bone := skel.get_bone_global_pose(_host_bone)
-		return skel.global_transform * Transform3D(bone.basis.orthonormalized(), bone.origin)
+		if Engine.get_process_frames() - _bone_frame > 3:  # no longer updating: the pose it holds is the finished one
+			return skel.global_transform * _upright(skel.get_bone_global_pose(_host_bone))
+		return skel.global_transform * _bone_now
 	return _host.global_transform
 
 
 func _follow_host(delta: float) -> void:
 	if not is_instance_valid(_host) or not _host.is_inside_tree():
 		# what it was stuck in is gone (butchered, despawned): it drops
-		_host = null
-		_release(Vector3.ZERO, Vector3.ZERO)
+		_let_go()
 		return
 	var xf := _host_xf() * _rel
 	global_transform = _wobble(xf, delta)
@@ -554,7 +610,10 @@ func _ricochet(point: Vector3, normal: Vector3, dir: Vector3, speed: float, mat:
 
 func _release(vel: Vector3, spin: Vector3) -> void:
 	flying = false
+	if is_instance_valid(_host) and _host is Skeleton3D and (_host as Skeleton3D).skeleton_updated.is_connected(_on_host_posed):
+		(_host as Skeleton3D).skeleton_updated.disconnect(_on_host_posed)
 	_host = null
+	_riding = false
 	_wobble_t = -1.0
 	collision_layer = 4
 	collision_mask = 1

@@ -63,6 +63,8 @@ about 60 s per model. It reuses the rig, clips and severable parts from `gen_hum
   pass is the follow-up.
 
 ## Hominin races — step 2: Neanderthal (2026-11-23)
+> Superseded 2026-12-26: these bodies were replaced by sculpted ones, see TASK 06 in `GRAFICA_AAA.md`.
+
 `gen_hominins.py -- NeanderthalM NeanderthalF`. Short, very robust, barrel chest (macros + torso/neck morphs); heavy brow
 ridge, sloping forehead, long low skull, broad projecting nose and midface, weak chin. Lighter skin, reddish-brown hair,
 full beard, red-ochre smear on the cheekbones (no white paint). Heavier furs per the concept: the mantle drops lower and

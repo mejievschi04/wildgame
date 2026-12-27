@@ -35,7 +35,7 @@ _H = None
 
 def load_heights():
     global _H
-    raw = zlib.decompress(open(os.path.join(ROOT, "assets/terrain/world_layout/height.bin"), "rb").read())
+    raw = zlib.decompress(open(os.path.join(ROOT, "assets/terrain/realm/height.bin"), "rb").read())
     _H = np.frombuffer(raw, dtype=np.float32).reshape(BAKE_N, BAKE_N)
 
 

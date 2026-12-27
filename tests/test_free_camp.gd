@@ -167,12 +167,6 @@ func test_a_free_camp_on_dry_ground_is_home() -> void:
 	var s: GameSession = await _boot()
 	var w := s.world
 	var p := s.player
-	w.campaign.ford = "held"
-	var post: Vector3 = w.campaign.respawn_at()
-	check(post != Vector3.INF, "a held ford is still a place he can come to")
-	check(s.respawn_spot().distance_to(post) < 0.25, "with no bed of his own, the post is home")
-	w.campaign.ford = ""
-
 	var wet := _wet_bank(w)
 	check(wet != Vector3.INF, "a wet bank stands above the water")
 	if wet != Vector3.INF:
@@ -223,11 +217,8 @@ func test_a_free_camp_on_dry_ground_is_home() -> void:
 	check(w.day_night.time_hours >= 6.0 and w.day_night.time_hours < 8.0, "he slept through to morning")
 	check(_perform(fire, p, &"take") and p.inventory.count_of(&"meat_cooked") >= 1, "the meat cooked while he slept")
 
-	w.campaign.ford = "held"
-	post = w.campaign.respawn_at()
 	var home: Vector3 = s.respawn_spot()
-	check(home.distance_to(bed.global_position) < 1.0, "death names the bed, while the ford is still held")
-	check(home.distance_to(post) > 30.0, "the ford does not take the bed's place")
+	check(home.distance_to(bed.global_position) < 1.0, "death names the bed")
 	var fell := w.ground_point(at.x + 80.0, at.z + 40.0)
 	p.teleport_to(fell + Vector3.UP * 0.4)
 	p.stats.damage(500.0, &"wolf")
@@ -235,9 +226,7 @@ func test_a_free_camp_on_dry_ground_is_home() -> void:
 	s.respawn()
 	check(not p.dead, "he comes to")
 	check(p.global_position.distance_to(home) < 1.0, "he comes to at the bed")
-	check(p.global_position.distance_to(post) > 30.0, "he does not come to at the ford")
 	check(p.global_position.distance_to(w.spawn_position()) > 30.0, "he does not come to at the start")
 	eq(store.storage.count_of(&"stick"), 4, "the store still holds what he left")
 	check(is_instance_valid(fire) and is_instance_valid(bed), "the camp is still standing")
-	w.campaign.ford = ""
 	await _teardown(s)

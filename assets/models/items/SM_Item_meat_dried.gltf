@@ -1,208 +1,153 @@
 {
-	"asset":{
-		"generator":"Khronos glTF Blender I/O v5.3.43",
-		"version":"2.0"
-	},
-	"extensionsUsed":[
-		"KHR_texture_transform"
-	],
-	"extensionsRequired":[
-		"KHR_texture_transform"
-	],
-	"scene":0,
-	"scenes":[
-		{
-			"name":"Scene",
-			"nodes":[
-				0
-			]
-		}
-	],
-	"nodes":[
-		{
-			"mesh":0,
-			"name":"SM_Item_meat_dried"
-		}
-	],
-	"materials":[
-		{
-			"doubleSided":true,
-			"name":"M_Jerky",
-			"normalTexture":{
-				"extensions":{
-					"KHR_texture_transform":{
-						"offset":[
-							0,
-							-2
-						],
-						"scale":[
-							3,
-							3
-						]
-					}
-				},
-				"index":0
-			},
-			"pbrMetallicRoughness":{
-				"baseColorFactor":[
-					0.6000000238418579,
-					0.30000001192092896,
-					0.20000000298023224,
-					1
-				],
-				"baseColorTexture":{
-					"extensions":{
-						"KHR_texture_transform":{
-							"offset":[
-								0,
-								-2
-							],
-							"scale":[
-								3,
-								3
-							]
-						}
-					},
-					"index":1
-				},
-				"metallicFactor":0,
-				"metallicRoughnessTexture":{
-					"extensions":{
-						"KHR_texture_transform":{
-							"offset":[
-								0,
-								-2
-							],
-							"scale":[
-								3,
-								3
-							]
-						}
-					},
-					"index":2
-				}
-			}
-		}
-	],
-	"meshes":[
-		{
-			"name":"hull",
-			"primitives":[
-				{
-					"attributes":{
-						"POSITION":0,
-						"NORMAL":1,
-						"TEXCOORD_0":2
-					},
-					"indices":3,
-					"material":0
-				}
-			]
-		}
-	],
-	"textures":[
-		{
-			"sampler":0,
-			"source":0
-		},
-		{
-			"sampler":0,
-			"source":1
-		},
-		{
-			"sampler":0,
-			"source":2
-		}
-	],
-	"images":[
-		{
-			"mimeType":"image/jpeg",
-			"name":"brown_leather_nor_gl_1k",
-			"uri":"textures/brown_leather_nor_gl_1k.jpg"
-		},
-		{
-			"mimeType":"image/jpeg",
-			"name":"brown_leather_diff_1k",
-			"uri":"textures/brown_leather_diff_1k.jpg"
-		},
-		{
-			"mimeType":"image/png",
-			"name":"brown_leather_arm_1k",
-			"uri":"textures/brown_leather_arm_1k.png"
-		}
-	],
-	"accessors":[
-		{
-			"bufferView":0,
-			"componentType":5126,
-			"count":252,
-			"max":[
-				0.10083480179309845,
-				0.011090870946645737,
-				0.03454834967851639
-			],
-			"min":[
-				-0.10730162262916565,
-				0.0010790158994495869,
-				-0.03351004421710968
-			],
-			"type":"VEC3"
-		},
-		{
-			"bufferView":1,
-			"componentType":5126,
-			"count":252,
-			"type":"VEC3"
-		},
-		{
-			"bufferView":2,
-			"componentType":5126,
-			"count":252,
-			"type":"VEC2"
-		},
-		{
-			"bufferView":3,
-			"componentType":5123,
-			"count":252,
-			"type":"SCALAR"
-		}
-	],
-	"bufferViews":[
-		{
-			"buffer":0,
-			"byteLength":3024,
-			"byteOffset":0,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":3024,
-			"byteOffset":3024,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":2016,
-			"byteOffset":6048,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":504,
-			"byteOffset":8064,
-			"target":34963
-		}
-	],
-	"samplers":[
-		{
-			"magFilter":9729,
-			"minFilter":9987
-		}
-	],
-	"buffers":[
-		{
-			"byteLength":8568,
-			"uri":"SM_Item_meat_dried.bin"
-		}
-	]
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "SM_Item_meat_dried",
+   "mesh": 0
+  }
+ ],
+ "materials": [
+  {
+   "name": "M_Item_meat_dried",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.85
+   },
+   "normalTexture": {
+    "index": 1
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "name": "T_Item_set_meat_color",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_set_meat_color.jpg"
+  },
+  {
+   "name": "T_Item_set_meat_normal",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_set_meat_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SM_Item_meat_dried",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 79872,
+   "uri": "SM_Item_meat_dried.bin"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1821,
+   "type": "VEC3",
+   "min": [
+    -0.10000000149011612,
+    0.0,
+    -0.05681653693318367
+   ],
+   "max": [
+    0.10000000149011612,
+    0.05974719673395157,
+    0.05681653693318367
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1821,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1821,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 5400,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 21852,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 21852,
+   "byteLength": 21852,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 43704,
+   "byteLength": 14568,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 58272,
+   "byteLength": 21600,
+   "target": 34963
+  }
+ ],
+ "asset": {
+  "version": "2.0",
+  "generator": "WILDBOUND rig_tripo_people.py",
+  "extras": {
+   "bin": "c3c366a51ca985b789eb8209385716bb"
+  }
+ }
 }

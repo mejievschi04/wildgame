@@ -5,10 +5,10 @@
 [resource]
 script = ExtResource("1_onmqx")
 item_id = &"torch"
-grip_position = Vector3(0.04, 0.06, 0.14)
-handle_direction = Vector3(-0.48, 0.75, -0.45)
-forearm_direction = Vector3(0.922, -0.272, -0.277)
-handle_roll = 0.0
+grip_position = Vector3(0.0400, 0.0300, 0.0500)
+handle_direction = Vector3(-0.1298, 0.9883, -0.0795)
+forearm_direction = Vector3(-0.0887, -0.5688, 0.8177)
+handle_roll = -136.62
 item_scale = 0.95
 light_move = &"jab"
 heavy_move = &"jab"

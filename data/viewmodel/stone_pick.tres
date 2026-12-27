@@ -5,10 +5,10 @@
 [resource]
 script = ExtResource("1_pick")
 item_id = &"stone_pick"
-grip_position = Vector3(0.2, -0.06, 0.05)
-handle_direction = Vector3(-0.42, 0.74, -0.52)
-forearm_direction = Vector3(0.82, -0.52, -0.22)
-handle_roll = 180.0
+grip_position = Vector3(0.0800, 0.0500, 0.0500)
+handle_direction = Vector3(-0.3849, 0.9054, -0.1791)
+forearm_direction = Vector3(-0.1317, -0.5765, 0.8064)
+handle_roll = 12.22
 light_move = &"pick"
 heavy_move = &"pick_heavy"
 mass = 1.25

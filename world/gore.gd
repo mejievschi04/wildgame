@@ -11,6 +11,16 @@ static var _drop_mat: StandardMaterial3D
 static var _stains: Array = []  # [kind][variant] of Texture2D. 0 drip, 1 spatter, 2 pool.
 
 
+## Living bodies draw on their own visual layer: a pool or a footprint is a decal for the ground (layer 1), and without
+## this whoever lay in one came out painted red all over.
+const BODY_LAYER := 1 << 9
+
+
+static func own_layer(model: Node3D) -> void:
+	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		mi.layers = BODY_LAYER
+
+
 static func enabled() -> bool:
 	return bool(Settings.get_value("gameplay", "gore"))
 
@@ -307,7 +317,7 @@ static func _after(node: Node, seconds: float, cb: Callable) -> void:
 
 
 ## Flesh cap + pulsing spurt at a severed joint, following the (parent) bone.
-static func stump(skel: Skeleton3D, parent_bone: String, joint_local: Vector3, radius: float) -> void:
+static func stump(skel: Skeleton3D, parent_bone: String, joint_local: Vector3, radius: float, fresh := true) -> void:
 	var att := BoneAttachment3D.new()
 	att.bone_name = parent_bone
 	skel.add_child(att)
@@ -323,7 +333,7 @@ static func stump(skel: Skeleton3D, parent_bone: String, joint_local: Vector3, r
 	m.clearcoat_roughness = 0.25
 	cap.material_override = m
 	att.add_child(cap)
-	if enabled():
+	if fresh and enabled():
 		var spurt := burst(att, att.global_position, Vector3.UP, 8, 3.5)
 		if spurt:
 			spurt.position = joint_local

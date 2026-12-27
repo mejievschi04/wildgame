@@ -1,7 +1,7 @@
 extends TestCase
 ## In the water: he floats with his eyes over the surface, goes under when he means to, and comes back up.
 
-const Z := -1800.0
+const AT := Vector2(150.0, 90.0)  # the middle of the lake
 
 
 func _boot() -> GameSession:
@@ -10,7 +10,7 @@ func _boot() -> GameSession:
 	tree.root.add_child(s)
 	await _physics(5)
 	var w := s.world
-	s.player.global_position = Vector3(w.river_x(Z), ForestWorld.WATER_LEVEL - 1.2, Z)
+	s.player.global_position = Vector3(AT.x, ForestWorld.WATER_LEVEL - 1.2, AT.y)
 	s.player.velocity = Vector3.ZERO
 	s.player.head.rotation.x = 0.0
 	s.player.input_enabled = true
@@ -55,11 +55,11 @@ func test_the_surface_is_found_from_both_sides() -> void:
 	var s := await _boot()
 	await _physics(5)
 	var view: Underwater = s.world.find_children("*", "Underwater", true, false)[0]
-	var x := s.world.river_x(Z)
+	var x := AT.x
 	var top := ForestWorld.WATER_LEVEL + 0.025
-	check(absf(view.surface_at(Vector3(x, top - 0.8, Z)) - top) < 0.02, "from under the water")
-	check(absf(view.surface_at(Vector3(x, top + 0.2, Z)) - top) < 0.02, "from just over it")
-	check(is_nan(view.surface_at(Vector3(x, top + 2.0, Z))), "not from the air")
+	check(absf(view.surface_at(Vector3(x, top - 0.8, AT.y)) - top) < 0.02, "from under the water")
+	check(absf(view.surface_at(Vector3(x, top + 0.2, AT.y)) - top) < 0.02, "from just over it")
+	check(is_nan(view.surface_at(Vector3(x, top + 2.0, AT.y))), "not from the air")
 	s.queue_free()
 	await tree.process_frame
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

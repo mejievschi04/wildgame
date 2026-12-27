@@ -10,6 +10,7 @@ func _boot() -> GameSession:
 	for i in 4:
 		await tree.physics_frame
 	s.world.wildlife.enabled = false
+	s.world.story.active = false  # its opening keeps the raids away
 	s.world.raids.enabled = false  # the tests start raids themselves
 	s.world.day_night.time_hours = 23.0
 	return s
@@ -63,8 +64,9 @@ func test_war_party_approaches_stalks_attacks_and_withdraws() -> void:
 		_put(n, s, 40.0)
 	await _run(0.6)
 	eq(r.phase, &"stalk", "close by they stop to stalk")
+	# a spot moves behind a trunk up to 7 m from it
 	var spots := party.map(func(n: HumanNPC) -> float: return n._raid_goal.distance_to(p.global_position))
-	check(spots.all(func(d: float) -> bool: return d > 15.0 and d < 34.0), "stalking spots on a ring round the player (%s)" % [spots])
+	check(spots.all(func(d: float) -> bool: return d > 15.0 and d < Raids.STALK_RING.y + 8.5), "stalking spots on a ring round the player (%s)" % [spots])
 	await _run(4.0)
 	var keep := func(n: HumanNPC) -> bool:
 		return n.global_position.distance_to(p.global_position) > 10.0 and n.state != HumanNPC.State.COMBAT
@@ -193,4 +195,53 @@ func test_daylight_raids_are_occasional() -> void:
 	dn.time_hours = 21.5
 	await _run(0.6)
 	check(r.phase in [&"withdraw", &""], "nightfall does (%s)" % r.phase)  # still far off: already gone
+	await _teardown(s)
+
+
+func test_the_plan_is_saved() -> void:
+	var s: GameSession = await _boot()
+	var w := s.world
+	var r := w.raids
+	var dn := w.day_night
+	w.mark_day("fire")
+	w.mark_day("shelter")
+	dn.day = 6
+	dn.time_hours = 2.0
+	r._plan_night = r._night_key()
+	r._plan_hour = 3.25
+	r._plan_day = 6
+	r._day_hour = 11.5
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(w.collect_save()))
+	r.load_state({"night": -1, "night_hour": -1.0, "day": -1, "day_hour": -1.0})
+	w.apply_save(saved)
+	eq([r._plan_night, r._plan_hour, r._plan_day, r._day_hour], [5, 3.25, 6, 11.5], "the drawn night and day come back")
+	check(not r._launch_due(100.0), "the raid keeps its hour")
+	eq(r._plan_hour, 3.25, "and the night is not drawn again")
+
+	r._plan_hour = -1.0  # it came already, or the draw was a quiet night
+	saved = JSON.parse_string(JSON.stringify(w.collect_save()))
+	r._plan_night = -1
+	w.apply_save(saved)
+	check(not r._launch_due(100.0) and r._plan_hour < 0.0, "a spent night stays quiet after loading")
+
+	saved.erase("raids")
+	r._plan_night = -1
+	r._plan_hour = 1.0
+	w.apply_save(saved)
+	check(not r._launch_due(100.0) and not r.active(), "an old save brings no raid into the night under way")
+	dn.time_hours = 12.5
+	r.load_state({})
+	check(not r._launch_due(100.0) and r._plan_day == 6 and r._day_hour < 0.0, "nor into the day under way")
+	dn.time_hours = 23.0
+	r.load_state({})
+	check(not r._launch_due(100.0) and r._plan_night == 6 and r._plan_hour < 0.0, "nor before midnight")
+	dn.time_hours = 14.0
+	r.load_state({})
+	eq(r._plan_night, -1, "the night still ahead is drawn as usual")
+
+	dn.time_hours = 23.0
+	r.start(&"varkai", 2)
+	check(r.active(), "a party is on its way")
+	r.load_state(r.save_state())
+	check(not r.active() and r.party.is_empty(), "raiders do not outlive a load")
 	await _teardown(s)

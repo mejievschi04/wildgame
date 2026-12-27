@@ -28,6 +28,16 @@ func build(w: ForestWorld, river: RiverHead) -> void:
 		widths.append(8.0 - 1.4 * sin(t * PI) + 1.2 * t * t)
 	_water_mesh(_ribbon(fall, widths, across), 4.0, 1.0, lip.distance_to(foot), "Fall")
 	_build_spray(out)
+	var roar := AudioStreamPlayer3D.new()
+	roar.stream = Sfx.stream(&"waterfall_loop")
+	roar.bus = &"Ambience"
+	roar.unit_size = 26.0
+	roar.max_distance = 220.0
+	roar.attenuation_filter_cutoff_hz = 7000.0
+	roar.volume_db = 2.0
+	roar.autoplay = true
+	add_child(roar)
+	roar.position = foot + Vector3.UP * 2.0
 
 
 func _ribbon(points: PackedVector3Array, widths: PackedFloat32Array, across: Vector3) -> ArrayMesh:

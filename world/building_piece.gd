@@ -35,6 +35,8 @@ var max_health := 100.0
 var health := 100.0
 var supported_by: Array[String] = []
 var door_open := false
+## Set down finished out of a kit from the bag: it was paid for in the kit's own materials, not in `cost`.
+var from_kit := false
 var storage: Inventory
 var drying: Array = []  # [{id, t}]
 ## Rain catcher: clean water held in the hide (units; one fills a waterskin or slakes ~30 thirst).
@@ -57,12 +59,13 @@ var _stages_shown := -1  # construction stages currently shown as real material
 ## Called by ForestWorld.spawn_structure before the node enters the tree.
 func pre_setup(state: Dictionary) -> void:
 	piece_id = StringName(str(state.get("piece", "foundation")))
+	from_kit = bool(state.get("kit", false))
 	def = ItemDB.get_piece(piece_id)
 	tier = clampi(int(state.get("tier", 0)), 0, max_tier())
 	max_health = _tier_health()
 	health = max_health
 	if def.has("slots"):
-		storage = Inventory.new(int(def.slots), 9999.0)
+		storage = Inventory.new(int(def.slots))
 	if piece_id == &"garden_bed":
 		farm = FarmPlot.new(self)
 
@@ -330,6 +333,11 @@ func refund(ratio: float) -> Dictionary:
 		return delivered.duplicate()
 	var out := {}
 	var c := cost().duplicate()
+	var kit := ItemDB.get_recipe(StringName("%s_kit" % piece_id)) if from_kit else null
+	if kit:   # else six billets of wood would come back as three whole logs
+		c.clear()
+		for id: StringName in kit.ingredients.keys():
+			c[id] = int(kit.ingredients[id])
 	for t in range(1, tier + 1):  # upgrades are part of what the piece is made of
 		for k: String in (_tier_def(t).get("cost", {}) as Dictionary).keys():
 			c[StringName(k)] = int(c.get(StringName(k), 0)) + int(_tier_def(t).cost[k])
@@ -560,6 +568,17 @@ func set_door_open(open: bool) -> void:
 
 func _cure_time() -> float:
 	return 90.0 if piece_id == &"smoker" else DRY_TIME
+
+
+## Takes down everything that hangs here, cured or still raw: id -> count.
+func take_drying() -> Dictionary:
+	var out := {}
+	var made: StringName = &"meat_cooked" if piece_id == &"smoker" else &"meat_dried"
+	for d: Dictionary in drying:
+		var id: StringName = made if float(d.t) >= _cure_time() else StringName(str(d.id))
+		out[id] = int(out.get(id, 0)) + 1
+	drying.clear()
+	return out
 
 
 func _dry_ready_index() -> int:
@@ -1136,9 +1155,9 @@ func _trap_sound() -> void:
 		Sfx.play(&"tree_landing", at, -4.0)
 	elif piece_id in [&"snare", &"noose"]:
 		Sfx.play(&"rustle", at, -2.0)
-		Sfx.play(&"chop", at, -6.0)
+		Sfx.play(&"whoosh", at, -2.0)
 	else:
-		Sfx.play(&"chop", at, -3.0)
+		Sfx.play(&"branch_break", at, 0.0)
 
 
 func _trap_power(amount: float) -> float:
@@ -1174,6 +1193,8 @@ func save_state() -> Dictionary:
 		for id: StringName in upgrade_delivered.keys():
 			ud[String(id)] = upgrade_delivered[id]
 		out["upgrade_delivered"] = ud
+	if from_kit:
+		out["kit"] = true
 	if piece_id == &"rain_catcher":
 		out["water"] = water
 	if storage:
@@ -1185,6 +1206,7 @@ func save_state() -> Dictionary:
 
 func load_state(d: Dictionary) -> void:
 	built = bool(d.get("built", false))
+	from_kit = bool(d.get("kit", false))
 	var t := clampi(int(d.get("tier", tier)), 0, max_tier())
 	if t != tier:
 		tier = t

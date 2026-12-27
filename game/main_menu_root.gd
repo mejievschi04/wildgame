@@ -7,7 +7,10 @@ func _ready() -> void:
 	add_child(layer)
 	layer.add_child(MainMenu.new())
 	_bed(&"wind_loop", linear_to_db(0.22))
-	_bed(&"birds_loop", linear_to_db(0.14))
+	_bed(&"birds_loop", linear_to_db(0.26))
+	var music := Music.new()
+	add_child(music)
+	music.play_theme()
 	AutoShot.attach_if_requested(self)
 
 

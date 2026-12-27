@@ -59,7 +59,7 @@ func test_clan_are_neanderthals_with_new_clips() -> void:
 		check(n._anim.has_animation(clip), "Skyrang member has %s" % clip)
 	check(_npc(s, "north", 0)._anim.has_animation("life/sleep"), "Frosttusk sapiens also sleep")
 	eq(n._look_mods.size(), 2, "head and neck look-at modifiers")
-	check(n.find_children("*", "SpringBoneSimulator3D", true, false).size() == 1, "skirt and hair swing")
+	check(_npc(s, "north", 0).find_children("*", "SpringBoneSimulator3D", true, false).size() == 1, "the sapiens kilt swings")
 	await _teardown(s)
 
 
@@ -114,6 +114,36 @@ func test_camp_paths_go_around_the_fire() -> void:
 		closest = minf(closest, Vector2(q.x - g.home.x, q.z - g.home.z).length())
 	check(closest > 0.9, "the path keeps clear of the fire (%.2f m)" % closest)
 	check(nav.path(Vector3(1500, 0, 1500), Vector3(1510, 0, 1500)).is_empty(), "no path far from any camp")
+	await _teardown(s)
+
+
+## The dial shows who is near: an enemy red, a beast by its temper, and what can be gathered, but nothing taken.
+func test_radar_tells_who_and_what_is_near() -> void:
+	var s: GameSession = await _boot()
+	var n := _npc(s, "kharum")
+	s.player.global_position = n.global_position + Vector3(20, 0.5, 0)
+	var sense := RadarSense.new()
+	s.world.factions.relations[&"kharum"] = -90.0
+	sense._read_creatures(s.player)
+	var row: Array = sense.creatures.filter(func(e: Array) -> bool: return e[0] == n)
+	eq(row.size(), 1, "the guard is on the dial")
+	eq(row[0][1], RadarSense.FOE, "an enemy tribe is red")
+	s.world.factions.relations[&"kharum"] = 90.0
+	n.foe = null
+	eq(RadarSense.side_of(n, s.player), RadarSense.FRIEND, "a friendly tribe is not")
+	var wolf := _beast(s, &"wolf", s.player.global_position + Vector3(10, 0, 0))
+	sense._read_creatures(s.player)
+	check(sense.creatures.any(func(e: Array) -> bool: return e[0] == wolf and e[1] in [RadarSense.BEAST, RadarSense.FOE]), "the wolf is on the dial")
+	var flint := ResourceNode.new()
+	flint.setup("probe_flint", &"flint")
+	s.world.nodes_root.add_child(flint)
+	flint.global_position = s.player.global_position + Vector3(4, 0, 0)
+	for full: bool in [true, false]:
+		flint.remaining = 2 if full else 0
+		sense._pool = [flint]
+		sense._at = 0
+		sense._read_slice(s.player)
+		eq(sense.things.size(), 1 if full else 0, "flint is told while there is some")
 	await _teardown(s)
 
 
@@ -208,12 +238,80 @@ func test_spear_thrown_from_range() -> void:
 	p.global_position = s.world.ground_point(at.x, at.z) + Vector3.UP * 0.2
 	n._face(p.global_position)
 	n._engage(p)
-	eq(n.spears, 1, "armed people carry one throwing spear")
+	eq(n.weapon, &"spear", "the first of a band is a spearman")
+	eq(n.spears, 2, "he carries one to throw and one to fight with")
+	n.spears = 1
+	n._attack_cd = 0.0  # past his moment of surprise
+	p.velocity = Vector3.ZERO
 	for i in 70:
 		n._update_attack(1.0 / 60.0)
-	eq(n.spears, 0, "the spear was thrown at 9 m")
+	eq(n.spears, 1, "the last spear stays in the hand")
+	n.spears = 2
+	n._attack_cd = 0.0
+	for i in 70:
+		n._update_attack(1.0 / 60.0)
+	eq(n.spears, 1, "the spare was thrown at 9 m")
 	var flying := s.world.pickups_root.find_children("*", "ThrownSpear", true, false)
 	check(flying.size() >= 1, "a spear is in the air")
+	await _teardown(s)
+
+
+func test_a_band_is_spears_clubs_and_bows() -> void:
+	var s: GameSession = await _boot()
+	_ensure(s, "kharum")
+	var g: TribeGroup = s.world.camps.groups["base_kharum"]
+	var kinds := {}
+	for n: HumanNPC in g.members:
+		if n.armed:
+			kinds[n.weapon] = n
+	for w: StringName in HumanNPC.WEAPONS:
+		check(kinds.has(w), "someone carries a %s" % w)
+	var p := s.player
+	var archer: HumanNPC = kinds[&"bow"]
+	_hold(archer)
+	var at := archer.global_position + (archer.global_position - archer.home).normalized() * 9.0
+	p.global_position = s.world.ground_point(at.x, at.z) + Vector3.UP * 0.2
+	archer._face(p.global_position)
+	archer._engage(p)
+	var had := archer.arrows
+	archer._begin(&"shoot", p)
+	for i in 110:
+		archer._update_attack(1.0 / 60.0)
+	eq(archer.arrows, had - 1, "the archer shoots an arrow")
+	var clubman: HumanNPC = kinds[&"club"]
+	_hold(clubman)
+	at = clubman.global_position + clubman.global_transform.basis.z * 1.1
+	p.global_position = s.world.ground_point(at.x, at.z) + Vector3.UP * 0.1
+	clubman._face(p.global_position)
+	clubman._engage(p)
+	var hp: float = p.stats.health
+	clubman._begin(&"thrust", p)
+	for i in 60:
+		clubman._update_attack(1.0 / 60.0)
+	check(p.stats.health < hp - 10.0, "the club lands (%.0f → %.0f)" % [hp, p.stats.health])
+	await _teardown(s)
+
+
+func test_disarmed_man_runs_and_a_chief_does_not() -> void:
+	var s: GameSession = await _boot()
+	var n := _npc(s, "kharum", 0)
+	var p := s.player
+	var at := n.global_position + (n.global_position - n.home).normalized() * 3.0
+	p.global_position = s.world.ground_point(at.x, at.z) + Vector3.UP * 0.2
+	n._engage(p)
+	n._think_combat(p)
+	eq(n.state, HumanNPC.State.COMBAT, "with a spear in hand he fights")
+	n.spears = 0
+	n._think_combat(p)
+	eq(n.state, HumanNPC.State.FLEE, "with none left he runs instead of holding the others up")
+	n.load_state({"health": 80.0, "spears": 0})
+	eq(n.spears, 1, "a loaded man has a spear again")
+	near(n.health, 80.0, 0.01, "and keeps his wounds")
+	n.max_health = 190.0
+	n.health = 100.0
+	n._engage(p)
+	n.take_damage(40.0, p)
+	eq(n.state, HumanNPC.State.COMBAT, "a chief fights on at a third of his health")
 	await _teardown(s)
 
 
@@ -234,8 +332,9 @@ func test_attackers_share_tokens_and_slots() -> void:
 			granted += 1
 	eq(granted, TribeGroup.MAX_ATTACKERS, "only one closes in at once")
 	var slots: Array = []
-	for n: HumanNPC in fighters:
+	for n: HumanNPC in g.fighters_on(p):  # archers stand off and take no slot
 		slots.append(g.slot_for(n, p))
+	check(slots.size() >= 2, "several close in (%d)" % slots.size())
 	var min_gap := INF
 	for i in slots.size():
 		for j in range(i + 1, slots.size()):
@@ -327,14 +426,14 @@ func test_throw_clip_draws_the_spear_back_over_the_shoulder() -> void:
 	var hand := sk.find_bone("hand_r")
 	var head := sk.find_bone("head")
 	n._play("combat/throw", false, 0.0)
-	n._anim.seek(0.45, true)
+	n._anim.seek(n._release_t - 0.04, true)
 	sk.force_update_all_bone_transforms()
 	var h := sk.get_bone_global_pose(hand).origin
 	var top := sk.get_bone_global_pose(head).origin
 	print("THROW cocked hand=", h, " head=", top)
 	check(h.y > top.y - 0.15, "hand raised to head height when cocked (%.2f vs %.2f)" % [h.y, top.y])
 	check(h.z < top.z, "hand drawn back behind the head (z %.2f vs %.2f)" % [h.z, top.z])
-	n._anim.seek(0.9, true)
+	n._anim.seek(n._release_t + 0.12, true)
 	sk.force_update_all_bone_transforms()
 	var f := sk.get_bone_global_pose(hand).origin
 	print("THROW released hand=", f)

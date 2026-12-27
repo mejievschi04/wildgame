@@ -40,7 +40,16 @@ varying float v_jungle;   // 1: sample the jungle atlas (forest floor)
 varying float v_tundra;
 varying float v_hue;      // per clump: a little warmer or cooler green
 
+// The ground as it is now round the camera, where it was dug or levelled (MeadowGrass.reground).
+uniform sampler2D near_tex : filter_nearest;
+uniform ivec2 near_at = ivec2(-100000);
+uniform int near_n = 0;
+
 float th(int ix, int iz) {
+	ivec2 q = ivec2(ix, iz) - near_at;
+	if (q.x >= 0 && q.y >= 0 && q.x < near_n && q.y < near_n) {
+		return texelFetch(near_tex, q, 0).r;
+	}
 	return texelFetch(height_tex, ivec2(clamp(ix, 0, grid), clamp(iz, 0, grid)), 0).r;
 }
 
@@ -267,16 +276,20 @@ void fragment() {
 	NORMAL = v_up;
 	float top = 1.0 - UV.y;
 	// A clump grows out of one tussock: the painted blades end in a straight line across the whole card, which showed
-	// as a ruled edge on the ground. Round the foot off, raggedly.
+	// as a ruled edge on the ground. Round the foot off.
 	float side = abs(UV.x - 0.5) * 2.0;
-	if (top < 0.26 * side * side * (0.7 + 0.45 * sin(UV.x * 53.0 + v_tint * 90.0))) {
+	// The outer blades start higher, each at its own height and cut to a point: a smooth curve read as torn cardboard.
+	float bx = UV.x * 46.0 + v_tint * 31.0;
+	float blade = hash(vec2(floor(bx), floor(v_tint * 400.0)));
+	float point = abs(fract(bx) - 0.5) * 2.0;
+	if (top < side * (0.1 + 0.34 * side) * (0.35 + 1.0 * blade) + 0.1 * point * side) {
 		discard;
 	}
 	vec3 albedo = c.rgb * v_tint * (forest_floor ? vec3(1.4, 1.2, 1.0) : mix(vec3(0.86, 1.0, 1.05), vec3(1.05, 1.0, 0.85), v_dry * 0.6));
 	albedo = mix(albedo, vec3(dot(albedo, vec3(0.3, 0.59, 0.11))), 0.18);  // natural, not neon
 	albedo *= vec3(1.0 + 0.10 * v_hue, 1.0 + 0.02 * v_hue, 1.0 - 0.08 * v_hue);   // no two clumps the same green
 	albedo = mix(albedo, vec3(0.46, 0.40, 0.26), v_tundra * 0.72);  // dead straw, not a rusty meadow
-	ALBEDO = albedo * mix(0.6, 1.0, smoothstep(0.0, 0.45, top)) * mix(1.0, 0.58, v_cloud);  // self-shadowed base
+	ALBEDO = albedo * mix(0.74, 1.0, smoothstep(0.0, 0.45, top)) * mix(1.0, 0.58, v_cloud);  // self-shadowed base
 	ALBEDO *= mix(vec3(0.9, 0.9, 0.86), vec3(1.2, 1.1, 0.94), smoothstep(0.15, 0.92, top));
 	ROUGHNESS = 0.82;
 	SPECULAR = 0.08;  // a blade is matte; 0.3 mirrored the sky and read as plastic

@@ -1,11 +1,17 @@
 class_name Inventory
 extends RefCounted
-## Slot inventory + one hand (equipment) slot + simplified weight.
-## Weight never blocks pickup; it slows the carrier (see weight_factor()).
+## Slot inventory + one hand (equipment) slot. The number of slots is the only limit: what is carried never slows
+## anyone down. The player's bag is sewn bigger in steps (BAGS).
 
 signal changed
 
 const HOTBAR_SIZE := 6
+## What each bigger bag holds and what it is sewn from.
+const BAGS := [
+	{"size": 30, "cost": {&"hide": 2, &"rope": 1}},
+	{"size": 36, "cost": {&"leather": 3, &"sinew_cord": 2}},
+	{"size": 42, "cost": {&"leather": 4, &"leather_strips": 3, &"sinew_cord": 3}},
+]
 
 var size: int
 var slots: Array = []  # ItemStack or null
@@ -14,12 +20,13 @@ var hand: ItemStack = null
 var worn: ItemStack = null
 ## Perishable item id -> seconds the oldest carried piece of it has been going off (see spoil()).
 var ages: Dictionary = {}
-var max_weight: float
+## How many times the bag was made bigger (0 = the one he started with).
+var bag := 0
+var _first_size := 24
 
 
-func _init(p_size: int = 24, p_max_weight: float = 30.0) -> void:
+func _init(p_size: int = 24) -> void:
 	size = p_size
-	max_weight = p_max_weight
 	slots.resize(size)
 
 
@@ -146,26 +153,36 @@ func find_slot(predicate: Callable) -> int:
 	return -1
 
 
-func total_weight() -> float:
-	var w := hand.weight() if hand else 0.0
-	if worn:
-		w += worn.weight() * 0.5  # worn on the body it rides easier than in the pack
-	for s: ItemStack in slots:
-		if s != null:
-			w += s.weight()
-	return w
+## The next bigger bag ({size, cost}), empty when there is none.
+func next_bag() -> Dictionary:
+	return BAGS[bag] if bag < BAGS.size() else {}
 
 
-## 1.0 up to max_weight, then linearly down to 0.5 at 1.5 × max_weight.
-func weight_factor() -> float:
-	var ratio := total_weight() / max_weight
-	if ratio <= 1.0:
-		return 1.0
-	return clampf(1.0 - (ratio - 1.0), 0.5, 1.0)
+func can_enlarge() -> bool:
+	var next := next_bag()
+	return not next.is_empty() and next.cost.keys().all(func(id: StringName) -> bool: return count_of(id) >= int(next.cost[id]))
 
 
-func is_overweight() -> bool:
-	return total_weight() > max_weight
+## Sews the next bag from what is in this one.
+func enlarge() -> bool:
+	if not can_enlarge():
+		return false
+	var cost: Dictionary = next_bag().cost
+	for id: StringName in cost:
+		remove_item(id, int(cost[id]))
+	_set_bag(bag + 1)
+	changed.emit()
+	return true
+
+
+func _set_bag(level: int) -> void:
+	if level == bag:
+		return
+	if bag == 0:
+		_first_size = size
+	bag = clampi(level, 0, BAGS.size())
+	size = int(BAGS[bag - 1].size) if bag > 0 else _first_size
+	slots.resize(size)
 
 
 func free_slots() -> int:
@@ -329,11 +346,12 @@ func to_dict() -> Dictionary:
 	var arr: Array = []
 	for s: ItemStack in slots:
 		arr.append(s.to_dict() if s != null else null)
-	return {"slots": arr, "hand": hand.to_dict() if hand else null, "worn": worn.to_dict() if worn else null,
+	return {"bag": bag, "slots": arr, "hand": hand.to_dict() if hand else null, "worn": worn.to_dict() if worn else null,
 		"ages": ages.duplicate()}
 
 
 func from_dict(d: Dictionary) -> void:
+	_set_bag(int(d.get("bag", 0)))
 	slots.clear()
 	slots.resize(size)
 	var arr: Array = d.get("slots", [])

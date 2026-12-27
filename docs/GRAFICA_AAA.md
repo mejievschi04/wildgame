@@ -307,21 +307,23 @@ Toate rig-urile au oase pentru coadă, urechi, picioare și maxilar, plus 7–10
 
 ### TASK 06: oameni
 
-**Problema:** cele două clanuri neanderthaliene (Kharum și Varkai) foloseau același corp și aceleași haine.
+Corpurile sunt sculptate (generate în Tripo) și puse pe scheletul lui `SK_Human_SapiensM`, cu toate clipurile lui:
 
-**Soluția:** fiecare trib are acum propria vestimentație (`FACTION_LOOK` în `human_npc.gd`):
+| Model | Cine |
+|---|---|
+| `SapiensM` | Борг, nordicii; foaia `white`: Хольм |
+| `SapiensF` | Сейа, nordicele (foaia `second`) |
+| `NeanderthalM`, `NeanderthalF` | Kharum, Тихий, Ирса |
+| `Grey` | Cenușiii (varkai) |
+| `Chief` | Кормящий |
+| `Ura`, `Nua` | Ура, Нуа |
 
-- **Kharum:** piei gri-maronii, curele vopsite cu ocru roșu.
-- **Varkai:** piei afumate, curele negre de cărbune.
-- **Nordicii:** piei și blănuri decolorate de soare și ger.
+- `tools/blender/rig_tripo_people.py`: exportul brut din `art_source/tripo/` (în afara git) → corp de 16–22 mii de
+  triunghiuri, greutăți, clipuri, părți tăiate, texturi. Articulațiile fiecărui corp sunt în tabelul `PEOPLE`.
+- `tools/blender/paint_people.py`: a doua foaie (alt păr, alte piei), ca un trib să nu fie o singură față.
+- `HumanNPC.BODY_STYLES` alege model, scară, nuanță și foaie. Materialele sunt partajate între cei îmbrăcați la fel.
 
-Materialele vopsite sunt partajate între NPC-urile îmbrăcate la fel, nu duplicate pentru fiecare.
-
-**Limitări de asset:**
-
-- Modelul NeanderthalM are 65 800 de triunghiuri și doar 8 animații, față de 27 la Sapiens; animațiile de luptă
-  lipsesc.
-- Fețele și mâinile NPC-urilor cer artă nouă.
+**Limitare:** fețele nu au forme de expresie (`expr_*`); `wanted_expression()` rămâne pentru corpuri care le vor avea.
 
 ### TASK 07: mâini și arme
 

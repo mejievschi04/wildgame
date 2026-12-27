@@ -3,6 +3,7 @@ extends GameSession
 ## DEV — the Beast Arena as its own scene (scenes/arena.tscn, main menu → «Арена»): an empty flat world
 ## (ArenaWorld), the player as a spectator and the arena open from the start. No saving, no autosave, no map.
 ##   F9   leave the spectator camera and step into the fight yourself (the fighters stay); F9 again to watch
+##   Enter  the fight ring (scenes/fight_ring.tscn): you against people
 ##   Esc  pause menu (→ main menu)
 
 
@@ -57,6 +58,11 @@ func _on_ui_closed() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if scene_file_path == Game.ARENA_SCENE and event is InputEventKey and event.pressed and not event.echo \
+			and event.keycode == KEY_ENTER and not is_ui_open():
+		get_viewport().set_input_as_handled()
+		Game.enter_ring()
+		return
 	var arena := get_node_or_null("/root/BeastArena")
 	if arena and arena.active:
 		if event.is_action_pressed("pause") and not is_ui_open():

@@ -1,118 +1,149 @@
 class_name WildPlants
 extends RefCounted
-## Procedural wild plants gathered by hand (resource_nodes.json): a stand of wild emmer, wild carrot with its
-## lace-white umbels, yarrow, blue-flowered flax, a reed bed with brown cattail heads, a wet clay bank.
-## One merged mesh per material (BuildingVisuals.Acc) so a whole meadow stays cheap.
+## Wild plants gathered by hand (resource_nodes.json): a stand of wild emmer, wild carrot with its lace-white
+## umbels, yarrow, blue-flowered flax, a reed bed with brown cattail heads, a wet clay bank.
+## Each plant is a pair of crossed cards cut from a sheet of four (tools/blender/plant_cards.py), one mesh per stand,
+## swaying with the rest of the foliage.
+
+# how many plants, the radius of the stand, the lowest and highest plant (m), how far the tops travel in the wind
+const STANDS := {
+	&"wild_grain": ["grain", 24, 0.55, 0.72, 1.0, 0.16],
+	&"wild_carrot": ["carrot", 9, 0.42, 0.6, 0.86, 0.09],
+	&"herbs": ["yarrow", 11, 0.38, 0.44, 0.66, 0.07],
+	&"flax": ["flax", 17, 0.5, 0.58, 0.82, 0.14],
+	&"reeds": ["reeds", 13, 0.55, 1.6, 2.3, 0.2],
+}
+const COLUMNS := 4
+
+static var _mats: Dictionary = {}
+static var _clay_mat: StandardMaterial3D
 
 
 static func build(kind: StringName, parent: Node3D, seed: int, s: float) -> void:
-	var m := BuildingVisuals.Acc.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
-	match kind:
-		&"wild_grain": _grain(m, rng, s)
-		&"wild_carrot": _carrot(m, rng, s)
-		&"herbs": _yarrow(m, rng, s)
-		&"flax": _flax(m, rng, s)
-		&"reeds": _reeds(m, rng, s)
-		&"clay": _clay(m, rng, s)
-	m.commit(parent)
-	for mi: MeshInstance3D in parent.find_children("*", "MeshInstance3D", true, false):
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if kind != &"clay" else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var mi := MeshInstance3D.new()
+	if kind == &"clay":
+		mi.mesh = _clay_bank(rng, s)
+	else:
+		mi.mesh = _stand(STANDS[kind], rng, s)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
 
 
-static func _mat(c: Color, rough: float = 0.85) -> Material:
-	return Graybox.mat(c, rough)
+## Plants of a garden bed (FarmPlot), a few at each spot. A young plant shows only the lower part of its sheet, before the
+## ears and the flowers; `tint` is what the season does to it.
+static func crop(sheet: String, spots: PackedVector3Array, height: float, shown: float, tint: Vector3, rng: RandomNumberGenerator) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(_material(sheet, height, 0.08 * height, tint))
+	for at in spots:
+		for i in 4:
+			var foot := at + Vector3(rng.randf_range(-0.1, 0.1), -0.02, rng.randf_range(-0.08, 0.08))
+			var h := height * rng.randf_range(0.82, 1.08)
+			var yaw := rng.randf() * PI
+			var lean := Vector3(rng.randf_range(-0.07, 0.07), 0, rng.randf_range(-0.07, 0.07)) * h
+			var column := rng.randi() % COLUMNS
+			for k in 2:
+				var side := Vector3(cos(yaw + k * PI * 0.5), 0, sin(yaw + k * PI * 0.5)) * h / shown / COLUMNS * 0.5
+				_card(st, foot, side, Vector3(lean.x, h, lean.z), column, i % 2 == 0, shown)
+	return st.commit()
 
 
-## Random point in a disc of radius r (denser towards the middle, like a real clump).
-static func _spot(rng: RandomNumberGenerator, r: float) -> Vector3:
-	var a := rng.randf() * TAU
-	var d := sqrt(rng.randf()) * r
-	return Vector3(cos(a) * d, 0, sin(a) * d)
+static func _material(sheet: String, height: float, sway: float, tint := Vector3(0.4, 0.4, 0.29)) -> ShaderMaterial:
+	var key := [sheet, height, tint]
+	if not _mats.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = AssetLib.FOLIAGE_SHADER
+		m.set_shader_parameter("albedo_tex", load("res://assets/textures/vegetation/T_Wild_%s_D.png" % sheet))
+		m.set_shader_parameter("alpha_cut", 0.32)
+		m.set_shader_parameter("upright", true)
+		m.set_shader_parameter("color_mul", tint)  # the sheets are painted in full light
+		m.set_shader_parameter("sway", sway)
+		m.set_shader_parameter("height_ref", height)
+		m.set_shader_parameter("backlight_color", Color(0.3, 0.32, 0.2))
+		_mats[key] = m
+	return _mats[key]
 
 
-static func _grain(m: BuildingVisuals.Acc, rng: RandomNumberGenerator, s: float) -> void:
-	var stalk := _mat(Color(0.62, 0.6, 0.3))
-	var green := _mat(Color(0.42, 0.52, 0.24))
-	var head := _mat(Color(0.82, 0.7, 0.38), 0.7)
-	for i in 46:
-		var base := _spot(rng, 0.55 * s)
-		var lean := Vector3(rng.randf_range(-0.08, 0.08), 0, rng.randf_range(-0.08, 0.08))
-		var top := base + lean + Vector3(0, rng.randf_range(0.6, 0.85) * s, 0)
-		m.pole(0, stalk if rng.randf() > 0.3 else green, base, top, 0.007, 0.005, 4, false)
-		var droop := (lean + Vector3(0.02, 0, 0)).normalized() * 0.04
-		m.pole(0, head, top - Vector3(0, 0.01, 0), top + Vector3(0, 0.1, 0) + droop, 0.015, 0.007, 5)
-		if i % 3 == 0:  # a blade of leaf low on the stem
-			var b := Basis.from_euler(Vector3(rng.randf_range(0.6, 1.0), rng.randf() * TAU, 0))
-			m.box(0, green, Transform3D(b, base.lerp(top, 0.25)), Vector3(0.015, 0.004, 0.22) * s)
+static func _stand(look: Array, rng: RandomNumberGenerator, s: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(_material(look[0], look[4], look[5]))
+	var count: int = look[1]
+	for i in count:
+		# a sunflower spread with some disorder: no two plants in one spot, no bare middle
+		var r := sqrt((i + 0.5) / count) * float(look[2]) * s * rng.randf_range(0.85, 1.12)
+		var a := i * 2.39996 + rng.randf_range(-0.35, 0.35)
+		var foot := Vector3(cos(a) * r, -0.03, sin(a) * r)
+		var h := rng.randf_range(look[3], look[4]) * s
+		var lean := (Vector3(foot.x, 0, foot.z) * 0.16 + Vector3(rng.randf_range(-0.05, 0.05), 0, rng.randf_range(-0.05, 0.05))) * h
+		var yaw := rng.randf() * PI
+		for k in 2:
+			var side := Vector3(cos(yaw + k * PI * 0.5), 0, sin(yaw + k * PI * 0.5)) * h / COLUMNS * 0.5
+			_card(st, foot, side, Vector3(lean.x, h, lean.z), rng.randi() % COLUMNS, rng.randf() < 0.5)
+	return st.commit()
 
 
-static func _carrot(m: BuildingVisuals.Acc, rng: RandomNumberGenerator, s: float) -> void:
-	var stem := _mat(Color(0.36, 0.5, 0.24))
-	var leaf := _mat(Color(0.3, 0.48, 0.2))
-	var lace := _mat(Color(0.93, 0.92, 0.86), 0.9)
-	for i in 6:
-		var base := _spot(rng, 0.4 * s)
-		for k in 7:  # feathery rosette
-			var a := TAU * k / 7.0 + rng.randf_range(-0.2, 0.2)
-			var tip := base + Vector3(cos(a) * 0.16, rng.randf_range(0.12, 0.22), sin(a) * 0.16) * s
-			m.box(0, leaf, Transform3D(Basis.looking_at((tip - base).normalized(), Vector3.UP), base.lerp(tip, 0.55)), Vector3(0.06, 0.004, 0.2) * s)
-		var top := base + Vector3(rng.randf_range(-0.05, 0.05), rng.randf_range(0.5, 0.75) * s, rng.randf_range(-0.05, 0.05))
-		m.pole(0, stem, base, top, 0.008, 0.006, 4, false)
-		m.pole(0, lace, top, top + Vector3(0, 0.025, 0), 0.07 * s, 0.075 * s, 9)  # flat white umbel
+## One upright card in three steps, so it can bend. Its normals look mostly up: a stand is lit as one soft clump.
+static func _card(st: SurfaceTool, foot: Vector3, side: Vector3, up: Vector3, column: int, mirrored: bool, shown := 1.0) -> void:
+	var u0 := (column + (1.0 if mirrored else 0.0)) / COLUMNS
+	var u1 := (column + (0.0 if mirrored else 1.0)) / COLUMNS
+	var out := Vector3(foot.x, 0, foot.z)
+	var n := (Vector3.UP + (out.normalized() * 0.5 if out.length() > 0.02 else Vector3.ZERO)).normalized()
+	for i in 3:
+		var t0 := i / 3.0
+		var t1 := (i + 1) / 3.0
+		var a := foot + Vector3(up.x * t0 * t0, up.y * t0, up.z * t0 * t0)
+		var b := foot + Vector3(up.x * t1 * t1, up.y * t1, up.z * t1 * t1)
+		for v: Array in [[a - side, u0, t0], [b - side, u0, t1], [b + side, u1, t1], [a - side, u0, t0], [b + side, u1, t1], [a + side, u1, t0]]:
+			st.set_normal(n)
+			st.set_uv(Vector2(v[1], 1.0 - v[2] * shown))
+			st.add_vertex(v[0])
 
 
-static func _yarrow(m: BuildingVisuals.Acc, rng: RandomNumberGenerator, s: float) -> void:
-	var stem := _mat(Color(0.34, 0.46, 0.25))
-	var bloom := _mat(Color(0.94, 0.82, 0.86), 0.9)
-	for i in 9:
-		var base := _spot(rng, 0.35 * s)
-		var top := base + Vector3(rng.randf_range(-0.04, 0.04), rng.randf_range(0.32, 0.5) * s, rng.randf_range(-0.04, 0.04))
-		m.pole(0, stem, base, top, 0.008, 0.006, 4, false)
-		for k in 3:
-			var at := base.lerp(top, 0.2 + k * 0.22)
-			m.box(0, stem, Transform3D(Basis.from_euler(Vector3(0.35, rng.randf() * TAU, 0)), at), Vector3(0.1, 0.005, 0.022) * s)
-		for k in 4:  # a flat-topped cluster of tiny florets
-			var o := Vector3(rng.randf_range(-0.035, 0.035), rng.randf_range(0.0, 0.015), rng.randf_range(-0.035, 0.035)) * s
-			m.box(0, bloom, Transform3D(Basis(), top + o), Vector3(0.04, 0.018, 0.04) * s)
-
-
-static func _flax(m: BuildingVisuals.Acc, rng: RandomNumberGenerator, s: float) -> void:
-	var stem := _mat(Color(0.4, 0.52, 0.28))
-	var blue := _mat(Color(0.45, 0.58, 0.9), 0.6)
-	for i in 34:
-		var base := _spot(rng, 0.5 * s)
-		var top := base + Vector3(rng.randf_range(-0.05, 0.05), rng.randf_range(0.55, 0.75) * s, rng.randf_range(-0.05, 0.05))
-		m.pole(0, stem, base, top, 0.005, 0.004, 4, false)
-		if rng.randf() < 0.7:
-			m.box(0, blue, Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)), top), Vector3(0.038, 0.008, 0.038) * s)
-
-
-static func _reeds(m: BuildingVisuals.Acc, rng: RandomNumberGenerator, s: float) -> void:
-	var stalk := _mat(Color(0.5, 0.55, 0.3))
-	var dry := _mat(Color(0.66, 0.6, 0.38))
-	var head := _mat(Color(0.36, 0.22, 0.12), 0.9)
-	for i in 30:
-		var base := _spot(rng, 0.55 * s)
-		var top := base + Vector3(rng.randf_range(-0.1, 0.1), rng.randf_range(1.3, 2.0) * s, rng.randf_range(-0.1, 0.1))
-		m.pole(0, stalk if rng.randf() > 0.35 else dry, base, top, 0.012, 0.006, 4, false)
-		if i % 3 == 0:  # cattail head
-			var h := base.lerp(top, 0.82)
-			m.pole(0, head, h, h + (top - base).normalized() * 0.18 * s, 0.025, 0.022, 6)
-		if i % 2 == 0:  # long arching leaf
-			var a := rng.randf() * TAU
-			var tip := base + Vector3(cos(a) * 0.35, rng.randf_range(0.7, 1.1), sin(a) * 0.35) * s
-			m.box(0, stalk, Transform3D(Basis.looking_at((tip - base).normalized(), Vector3.UP), base.lerp(tip, 0.5)),
-				Vector3(0.03, 0.005, base.distance_to(tip)))
-
-
-static func _clay(m: BuildingVisuals.Acc, rng: RandomNumberGenerator, s: float) -> void:
-	var clay := Graybox.tex("Mud", Color(0.78, 0.66, 0.56), 1.5)
-	var wet := Graybox.tex("Mud", Color(0.55, 0.46, 0.4), 1.5)
-	for i in 9:
-		var c := _spot(rng, 0.45 * s)
-		var b := Basis.from_euler(Vector3(rng.randf_range(-0.2, 0.2), rng.randf() * TAU, rng.randf_range(-0.2, 0.2)))
-		m.box(0, clay if i % 3 != 0 else wet, Transform3D(b, c + Vector3(0, 0.06, 0)),
-			Vector3(rng.randf_range(0.22, 0.4), rng.randf_range(0.08, 0.16), rng.randf_range(0.2, 0.35)) * s)
-	m.box(0, wet, Transform3D(Basis(), Vector3(0, 0.02, 0)), Vector3(1.0, 0.05, 0.9) * s)
+## A slumped bank of wet clay: a low mound with lumps, and a bite taken out of one side.
+static func _clay_bank(rng: RandomNumberGenerator, s: float) -> ArrayMesh:
+	if _clay_mat == null:
+		_clay_mat = (Graybox.tex("Mud", Color.WHITE, 1.1) as StandardMaterial3D).duplicate()
+		_clay_mat.albedo_texture = null   # the mud photo has moss in it; dug clay is bare
+		_clay_mat.vertex_color_use_as_albedo = true
+		_clay_mat.vertex_color_is_srgb = true
+		_clay_mat.roughness_texture = null
+		_clay_mat.roughness = 0.42
+		_clay_mat.metallic_specular = 0.45
+	var noise := FastNoiseLite.new()
+	noise.seed = rng.randi()
+	noise.frequency = 2.6
+	noise.fractal_octaves = 3
+	var bite := Vector2.from_angle(rng.randf() * TAU) * 0.42
+	const RINGS := 12
+	const SIDES := 32
+	var pts: Array[PackedVector3Array] = []
+	for i in RINGS + 1:
+		var row := PackedVector3Array()
+		for k in SIDES:
+			var a := TAU * k / SIDES
+			var d := Vector2.from_angle(a)
+			var t := float(i) / RINGS
+			var p := d * t * (0.62 + 0.13 * noise.get_noise_2d(d.x * 0.5 + 9.0, d.y * 0.5))
+			var h := 0.24 * pow(1.0 - t * t, 0.8) + noise.get_noise_2d(p.x, p.y) * 0.12 * (1.0 - t)
+			h -= 0.13 * smoothstep(0.32, 0.2, p.distance_to(bite)) * (1.0 - t * 0.5)
+			row.append(Vector3(p.x, maxf(h, 0.015) - 0.05 * t, p.y) * s)
+		pts.append(row)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(_clay_mat)
+	st.set_smooth_group(0)
+	for i in RINGS:
+		for k in SIDES:
+			var j := (k + 1) % SIDES
+			for v: Vector3 in [pts[i][k], pts[i + 1][k], pts[i + 1][j], pts[i][k], pts[i + 1][j], pts[i][j]]:
+				st.set_uv(Vector2(v.x, v.z))
+				var wet := clampf(0.5 + noise.get_noise_2d(v.x * 1.7 + 5.0, v.z * 1.7) * 1.1 - v.y * 1.2, 0.0, 1.0)
+				st.set_color(Color(0.47, 0.37, 0.27).lerp(Color(0.28, 0.21, 0.15), wet))
+				st.add_vertex(v)
+	st.index()
+	st.generate_normals()
+	st.generate_tangents()
+	return st.commit()

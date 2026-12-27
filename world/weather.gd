@@ -61,6 +61,7 @@ var _rain_far_mat: ParticleProcessMaterial
 var _flake_mat: ParticleProcessMaterial
 var _snow_near_mat: ParticleProcessMaterial
 var _rain_audio: AudioStreamPlayer
+var _thunder_t := 6.0
 var _damage_accum := 0.0
 var _clouds: NoiseTexture2D
 var _sent_wind := -1.0
@@ -136,6 +137,7 @@ func _process_work(delta: float) -> void:
 	_expose_t -= delta
 	_snow_t -= delta
 	_apply_visuals()
+	_roll_thunder(delta)
 
 
 ## Advances weather by simulated seconds (also used for sleep time-skips).
@@ -161,6 +163,16 @@ func simulate(seconds: float) -> void:
 		var soak := clampf(rain * 1.3, 0.0, 1.0)
 		ground_wet = move_toward(ground_wet, soak, step / (90.0 if soak > ground_wet else 260.0))
 		_storm_damage(step)
+
+
+## A storm speaks every half a minute or so: near and loud, or rolling away over the ridges.
+func _roll_thunder(delta: float) -> void:
+	if state != &"storm" or rain < 0.4 or world.day_night.underground > 0.6:
+		return
+	_thunder_t -= delta
+	if _thunder_t <= 0.0:
+		_thunder_t = randf_range(14.0, 42.0)
+		Sfx.play(&"thunder", null, randf_range(-13.0, -3.0) - (6.0 if _indoor else 0.0), 0.12)
 
 
 func _storm_damage(step: float) -> void:
@@ -262,12 +274,12 @@ func _build_rain() -> void:
 	var near := _volume(2200, 0.7, Vector3(8, 0.4, 8), 14.0, 19.0, 2.0, false)
 	_rain_fx = near.fx
 	_rain_mat = near.mat
-	_rain_fx.draw_pass_1 = _streak_mesh(Vector2(0.01, 1.35), 0.85)
+	_rain_fx.draw_pass_1 = _streak_mesh(Vector2(0.011, 1.1), 0.6)
 	add_child(_rain_fx)
-	var far := _volume(700, 1.05, Vector3(18, 0.5, 18), 12.0, 16.0, 3.0, false)
+	var far := _volume(1500, 1.05, Vector3(18, 0.5, 18), 12.0, 16.0, 3.0, false)
 	_rain_far = far.fx
 	_rain_far_mat = far.mat
-	_rain_far.draw_pass_1 = _streak_mesh(Vector2(0.014, 0.95), 0.5)
+	_rain_far.draw_pass_1 = _streak_mesh(Vector2(0.022, 1.15), 0.34)
 	add_child(_rain_far)
 	# Spray at the feet: the drops you can hear hitting the ground.
 	var splash := _volume(320, 0.32, Vector3(5.0, 0.1, 5.0), 0.6, 1.8, 50.0, false)
@@ -279,7 +291,7 @@ func _build_rain() -> void:
 	sm.scale_min = 0.4
 	sm.scale_max = 1.0
 	var disc := QuadMesh.new()
-	disc.size = Vector2(0.12, 0.12)
+	disc.size = Vector2(0.09, 0.045)
 	var splash_mat := ShaderMaterial.new()
 	splash_mat.shader = preload("res://world/shaders/rain_splash.gdshader")
 	disc.material = splash_mat
@@ -428,8 +440,10 @@ func _apply_visuals() -> void:
 		_splashes.amount_ratio = rain_amt
 	if _rain_audio.stream and (r > 0.05 or _rain_audio.playing):
 		if r > 0.05 and not _rain_audio.playing:
-			_rain_audio.play()
-		var loud := r * (0.1 if indoor else 0.34)
+			var here := (world.player as Node3D).global_position if world.player is Node3D else Vector3.ZERO
+			_rain_audio.stream = Sfx.stream(&"rain_leaves_loop" if ForestWorld.painted_forest_at(here.x, here.z) > 0.4 else &"rain_loop")
+			_rain_audio.play(randf() * 20.0)
+		var loud := r * (0.16 if indoor else 0.55)
 		_rain_audio.volume_db = linear_to_db(maxf(loud, 0.0001))
 		if r <= 0.05 and _rain_audio.playing:
 			_rain_audio.stop()

@@ -1,0 +1,48 @@
+[gd_resource type="Resource" script_class="AnimalSpeciesProfile" format=3]
+
+[ext_resource type="Script" path="res://core/animal_species_profile.gd" id="2_w5ygy"]
+
+[resource]
+script = ExtResource("2_w5ygy")
+id = &"hare"
+model = "res://assets/models/animals/SK_Hare.gltf"
+health = 12.0
+mass = 4.0
+radius = 0.1
+length = 0.4
+height = 0.35
+walk = 1.0
+run = 11.0
+turn = 6.0
+stability = 0.4
+skull = 4.0
+sight = 26.0
+hearing = 30.0
+smell = 24.0
+fov = 320.0
+bold = 0.1
+curious = 0.2
+aggressive = 0.0
+memory = 200.0
+habits = {
+"freeze": 2.0,
+"quiet": true,
+"zigzag": 0.8
+}
+run_cost = 9.0
+habitat = PackedStringArray("ossara", "tavren", "meyra", "kharum", "aruun", "steppe", "tundra")
+jungle = true
+tundra = true
+group = PackedInt32Array(1, 2)
+max_count = 3
+spawn_min = 40.0
+spawn_max = 80.0
+min_wild = 0.0
+respawn_h = 1.0
+track = "paw"
+track_scale = 0.4
+loot = {
+"bone": 1.0,
+"hide": 1.0,
+"meat_raw": 1.0
+}

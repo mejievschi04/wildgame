@@ -163,3 +163,10 @@ does not carry a node mix. Nails darker with grime under the free edge.
 * AnimationTree-based transitions (blows are still tweened poses, which already avoid snapping).
 * Separate viewmodel FOV (the viewmodel uses the world camera; `VIEW_Z_CLIP` keeps it over walls).
 * Visual pass at other aspect ratios (only 16:9 at FOV 80 was rendered).
+
+## The hero's arms (27 December 2026)
+
+`tools/blender/rig_fp_arm.py` puts the arms made in Tripo (`SM_FP_Arm_Hero`, `HeroHide`, `HeroBone`) on the skeleton of
+`SM_FP_Hand_R.gltf`, which stays as the source of the bones and clips. The grip is closed on a 17.5 mm haft finger by
+finger there. `HandModels.wear()` swaps the arms with the clothes (`PlayerBody.WORN_ARMS`). `ArmIK` turns the forearm
+with the hand; a hold whose handle is close to square with the real forearm keeps the wrist straight.

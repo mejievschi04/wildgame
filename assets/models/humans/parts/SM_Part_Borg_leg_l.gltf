@@ -1,0 +1,153 @@
+{
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "SM_Part_Borg_leg_l",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Part",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "M_Human_Borg_Body",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.88
+   },
+   "normalTexture": {
+    "index": 1
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "images": [
+  {
+   "name": "T_Human_Borg_body",
+   "mimeType": "image/jpeg",
+   "uri": "../textures/T_Human_Borg_body.jpg"
+  },
+  {
+   "name": "T_Human_Borg_normal",
+   "mimeType": "image/jpeg",
+   "uri": "../textures/T_Human_Borg_normal.jpg"
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 76960,
+   "uri": "SM_Part_Borg_leg_l.bin"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1508,
+   "type": "VEC3",
+   "min": [
+    -0.0037834791000932455,
+    -0.025108030065894127,
+    -0.14598548412322998
+   ],
+   "max": [
+    0.2004980742931366,
+    0.4764964282512665,
+    0.18257853388786316
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1508,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1508,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 7176,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 18096,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 18096,
+   "byteLength": 18096,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 36192,
+   "byteLength": 12064,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 48256,
+   "byteLength": 28704,
+   "target": 34963
+  }
+ ],
+ "asset": {
+  "version": "2.0",
+  "generator": "WILDBOUND rig_tripo_people.py",
+  "extras": {
+   "bin": "6d295f265bb8a6dc30e2c9557ef81bb7"
+  }
+ }
+}

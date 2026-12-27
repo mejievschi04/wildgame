@@ -269,7 +269,7 @@ func test_player_stands_on_the_cave_floor() -> void:
 	var cave := _cave(s)
 	var cs := s.world.cave_system
 	var w := s.world
-	cave.load_now()
+	await _go_to(s, cave)
 	var p := s.player
 	var route: Array = cave.meta.route
 	var bad: Array = []
@@ -283,8 +283,10 @@ func test_player_stands_on_the_cave_floor() -> void:
 		var f := cs.floor_at(feet + Vector3.UP * 0.5)
 		if is_nan(f):
 			f = w.height_at(feet.x, feet.z)  # out on the hillside in front of a mouth
+		if p.swimming and p.water_depth > 1.2:
+			continue  # the way goes through the lake here: he floats, as he should
 		if is_nan(f) or absf(feet.y - f) > 0.6 or feet.y < at.y - 1.0:
-			bad.append("%s→%s" % [at.snappedf(0.1), feet.snappedf(0.1)])
+			bad.append("%s→%s f %.2f floor %s swim %s depth %.2f" % [at.snappedf(0.1), feet.snappedf(0.1), f, p.is_on_floor(), p.swimming, p.water_depth])
 	check(bad.is_empty(), "the player stands where put on the route: %s" % [bad])
 	await _teardown(s)
 
@@ -468,7 +470,7 @@ func test_streams_in_and_out_repeatedly() -> void:
 func test_room_visibility() -> void:
 	var s := await _boot()
 	var cave := _cave(s)
-	cave.load_now()
+	await _go_to(s, cave)
 	cave.update_visibility(_in_room(cave, "sanctuary"))
 	check(cave.room_visible("sanctuary"), "the sanctuary is drawn from inside it")
 	check(not cave.room_visible("cavern"), "the cavern is not drawn from the sanctuary")
@@ -482,7 +484,7 @@ func test_room_visibility() -> void:
 func test_bear_den_fits_a_bear() -> void:
 	var s := await _boot()
 	var cave := _cave(s)
-	cave.load_now()
+	await _go_to(s, cave)
 	for i in 10:
 		await tree.physics_frame
 	var bears: Array = []
@@ -519,7 +521,7 @@ func test_save_keeps_the_cave() -> void:
 	check(cs.resident_gone("three_fires:bear"), "a killed bear stays dead")
 	var cave := _cave(s)
 	var before: Array = cave.meta.route.duplicate(true)
-	cave.load_now()
+	await _go_to(s, cave)
 	eq(cave.meta.route, before, "the cave is the same after loading again")
 	await _teardown(s)
 
@@ -570,7 +572,7 @@ func test_building_respects_the_rock() -> void:
 func test_foundation_sits_on_the_cave_floor() -> void:
 	var s := await _boot()
 	var cave := _cave(s)
-	cave.load_now()
+	await _go_to(s, cave)
 	await tree.physics_frame
 	var bc := s.player.build
 	bc.piece_id = &"foundation"
@@ -642,7 +644,7 @@ func test_den_owner_warns_and_gives_ground_to_fire() -> void:
 	var s := await _boot()
 	var cave := _cave(s)
 	var p := s.player
-	cave.load_now()
+	await _go_to(s, cave)
 	var bear: Animal = null
 	for i in 400:
 		await tree.physics_frame
@@ -697,7 +699,7 @@ func test_ochre_marks_the_way() -> void:
 	var cave := _cave(s)
 	var cs := s.world.cave_system
 	var p := s.player
-	cave.load_now()
+	await _go_to(s, cave)
 	await tree.physics_frame
 	await tree.physics_frame
 	# stand in the sanctuary, find a wall within reach
@@ -747,24 +749,13 @@ func test_mouths_cut_the_heightmap() -> void:
 	await _teardown(s)
 
 
-## Walk a standing player capsule across each outdoor seam in both directions,
+## Walk the player across each outdoor seam in both directions,
 ## including the approach where the terrain collision is still active.
 func test_walk_in_and_out_of_every_mouth() -> void:
 	var s := await _boot()
-	var body := CharacterBody3D.new()
-	body.collision_layer = 2
-	body.collision_mask = 1
-	body.floor_max_angle = deg_to_rad(50.0)
-	body.floor_snap_length = 0.1
-	var shape := CapsuleShape3D.new()
-	shape.radius = 0.35
-	shape.height = 1.8
-	Graybox.add_shape(body, shape, Vector3.UP * 0.9)
-	tree.root.add_child(body)
-	var terrain := s.world.get_node("TerrainBody") as StaticBody3D
+	var p := s.player
 	for cave in s.world.cave_system.caves:
 		await _go_to(s, cave)
-		await tree.physics_frame
 		var gaps := 0
 		for i in cave.rim_distance.size():
 			if cave.rim_distance[i] != UndergroundCave.CUT_CELLS + 1:
@@ -780,29 +771,21 @@ func test_walk_in_and_out_of_every_mouth() -> void:
 				continue  # a dead end underground
 			var inner := _v(route[1 if end == 0 else -2])
 			var tunnel := _v(route[2 if end == 0 else -3])
-			var direction := (inner - mouth).slide(Vector3.UP).normalized()
-			var outside := mouth - direction * 5.0
+			var outside := mouth - (inner - mouth).slide(Vector3.UP).normalized() * 5.0
 			outside.y = s.world.height_at(outside.x, outside.z)
-			body.global_position = outside + Vector3.UP * 0.15
-			var ghost := false
+			p.teleport_to(outside + Vector3.UP * 0.2)
+			for i in 20:
+				await tree.physics_frame
 			for target: Vector3 in [mouth, inner, tunnel, inner, mouth, outside]:
-				for step in 360:
-					var p := body.global_position
-					var delta := (target - p).slide(Vector3.UP)
-					if delta.length() < 0.24:
+				Input.action_press("move_forward")
+				for step in 400:
+					var delta := (target - p.global_position).slide(Vector3.UP)
+					if delta.length() < 0.4:
 						break
-					var cut := cave.terrain_ghost(p)
-					if cut != ghost:
-						if cut:
-							body.add_collision_exception_with(terrain)
-						else:
-							body.remove_collision_exception_with(terrain)
-						ghost = cut
-					body.velocity = delta.normalized() * 3.6 + Vector3.UP * (body.velocity.y - 0.35)
-					body.move_and_slide()
-				check(body.global_position.distance_to(target) < 0.85, "%s: walking to %s stopped at %s" % [cave.def.id, target, body.global_position])
-			body.remove_collision_exception_with(terrain)
-	body.queue_free()
+					p.rotation.y = atan2(-delta.x, -delta.z)
+					await tree.physics_frame
+				Input.action_release("move_forward")
+				check(p.global_position.distance_to(target) < 0.95, "%s: walking to %s stopped at %s" % [cave.def.id, target, p.global_position])
 	await _teardown(s)
 
 
@@ -840,7 +823,7 @@ func _mouths_cut_the_heightmap(s: GameSession, cave: UndergroundCave) -> void:
 func test_rooms_have_their_dark_and_mouths_their_daylight() -> void:
 	var s := await _boot()
 	var cave := _cave(s)
-	cave.load_now()
+	await _go_to(s, cave)
 	await tree.process_frame
 	for id: String in ["sanctuary", "den", "cavern", "junction"]:
 		var probe := cave.dressing.get_node_or_null("Dark_%s" % id) as ReflectionProbe
@@ -858,7 +841,7 @@ func test_eyes_adapt_to_dark_and_to_the_torch() -> void:
 	var cave := _cave(s)
 	var cs := s.world.cave_system
 	var p := s.player
-	cave.load_now()
+	await _go_to(s, cave)
 	s.world.day_night.time_hours = 13.0
 	var at := _in_room(cave, "sanctuary")
 	p.teleport_to(at + Vector3.DOWN * 1.1)
@@ -881,7 +864,7 @@ func test_eyes_adapt_to_dark_and_to_the_torch() -> void:
 func test_light_shaft_is_drawn_by_day() -> void:
 	var s := await _boot()
 	var cave := _cave(s)
-	cave.load_now()
+	await _go_to(s, cave)
 	s.world.day_night.time_hours = 13.0
 	for i in 30:
 		await tree.process_frame

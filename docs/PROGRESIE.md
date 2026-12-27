@@ -1,18 +1,30 @@
 # Progresia de la prima zi (contract)
 
+Povestea și capitolele vechi au fost scoase; cea de acum e în `LUMEA_SI_POVESTEA.md`.
+
 Ce era rupt:
 - Kitul primei nopți ascundea tot în afară de topor și bandaj, dar HUD-ul cerea cuțit de silex, jupuit și pat. O noapte pierdută lăsa listele ascunse pentru toată sesiunea.
-- Capitolele IV–VIII așteaptă `Chapter.note_step(id)`, pe care nu îl chema nimeni: povestea se oprea la MQ19.
-- Linia capitolului acoperea mereu pașii campaniei care au termen (semnalul, nopțile de apărare).
 - Cărbunele, cuprul, argintul, aurul, diamantul, calcitul și fildeșul nu intrau în nicio rețetă.
 
 ## 1. Prima noapte (`game/`)
 
-`FirstNightKit` permite tot ce cer HUD-ul și MQ01–MQ05:
+`FirstNightKit` permite tot ce cer HUD-ul și primul capitol:
 - rețete: `stone_axe`, `bandage`, `flint_knife`, `torch`, `spear`, `club`, `rope`, `meat_skewer`, `fish_skewer`
 - piese: `campfire`, `canopy`, `leaf_bed`
 
 Primele două din fiecare listă rămân pe loc. `FirstNight.limits_lists()` e adevărat doar până la răsăritul zilei 2, indiferent dacă noaptea a fost câștigată sau pierdută.
+
+### Primele 30 de minute
+
+| Minut | Ce se întâmplă | Unde |
+|---|---|---|
+| 0–1 | Noaptea atacului: jucătorul e la pământ, Серые o iau pe Нуа. `E` sare peste. Nu se salvează. | `game/opening.gd`, pornit de `Game.new_game()` |
+| 1–5 | Ora 16:00: Ура, toporul, focul | `data/story.json`, misiunea `white` |
+| 5–10 | Серый rănit: `spare` (spune unde e tabăra, minte în 40% din cazuri), `end` (lasă o bâtă), `flee` | `story.gd` `_on_judged` |
+| 10–20 | Noaptea: `spare` = lupul, `end` = 2 oameni, `flee` = 3 oameni | `story.gd` `_mind_first_night` |
+| 20–30 | Fumul de la apus, tabăra (3 oameni; 4 după `flee`; 5 dacă a mințit), Дар liber | misiunea `smoke`, `world/smoke_sign.gd` |
+
+Cât țin `white` și `smoke` (`Story.leads()`), lista de treburi din HUD tace și nu pornesc atacuri la întâmplare. După `smoke` șansa atacurilor scade la 60%. Дар e un `Companion` (`world/companion.gd`): urmează, luptă, cade fără să moară, e salvat în `story.mates`.
 
 ## 2. Obiecte, stații și rețete noi (`data/`, `locale/`)
 
@@ -46,28 +58,6 @@ Nod nou: `obsidian` (`tool_hammer`, dă `obsidian`).
 - `get_stations_near` întoarce și `workbench`, `tanning_rack`, `kiln`.
 - Cele trei piese au model, stadii de construcție și coliziune.
 - `obsidian` are înfățișare și câteva zăcăminte la care se poate ajunge.
-- `Chapter.hud_line()` întoarce `""` cât campania are un pas cu termen, ca HUD-ul să îl arate.
-- Pașii din capitolele IV–VIII se citesc din starea reală a lumii, în `world/chapter_steps.gd`:
-
-| Misiune | Pas → condiție |
-|---|---|
-| mq19 | `site`: un foc al jucătorului și 3 piese construite la cel mult 25 m de el |
-| mq20 | `homes`: 2 locuințe (hut, house, longhouse) |
-| mq21 | `craft`: banc de lucru construit; `tools`: o rețetă făcută la banc |
-| mq22 | `store`: ladă sau depozit; `keep`: uscătorie sau afumătoare |
-| mq23 | `fangs`: un prădător ucis sau 4 piese de gard în jurul taberei |
-| mq24 | `members`: oameni primiți în tabără; `grow`: 12 piese construite |
-| mq25 | `ridge`: jucătorul trece pe creasta munților |
-| mq26 | `mammoths`: ajunge lângă mamuți |
-| mq27 | `contact`: vorbește cu un om dintr-o facțiune |
-| mq28 | `marsh`: intră în mlaștină; `wild`: intră în tundră sau junglă |
-| mq29 | `obsidian`: are obsidian |
-| mq30 | `routes`: harta descoperită destul; `trade`: un schimb făcut |
-| mq31–mq36 | urmele, clanurile, apărarea și conflictul, din `factions`, `raids` și `campaign` |
-| mq37–mq42 | iarna: acoperișuri, pereți, hrană, turmă, lemne, foc, furtună, din piese, inventar și vreme |
-| mq43–mq48 | starea taberei, oamenii, relațiile, apoi `Endings` |
-
-Orice pas trebuie să poată fi făcut într-un joc normal, fără ordine ascunsă.
 
 ## 4. Săpat și spart piatra
 
@@ -76,7 +66,7 @@ Cerut de utilizator: se sapă cu o unealtă de săpat, nu cu un băț; piatra ar
 | Obiect | Etichete | Rețetă |
 |---|---|---|
 | `shovel` (lopată dintr-un omoplat) | `tool_dig`, `equippable` | bone 3, stick 1, rope 1; `tool_knife`; ziua 2 |
-| `stone_pick` (târnăcop de piatră) | `tool_pick`, `equippable`, `weapon` | stone 3, stick 1, rope 1; `tool_hammer`; ziua 2 |
+| `stone_pick` (târnăcop de piatră) | `tool_pick`, `equippable`, `weapon` | stone 2, stick 1, rope 1; `tool_hammer`; ziua 2 |
 | `copper_pick` (târnăcop de cupru) | `tool_pick`, `equippable`, `weapon` | copper_ingot 2, stick 1, leather_strips 1; stație `workbench` |
 
 - Pământul se sapă doar cu `tool_dig` (`GroundDig.action_for`). `digging_stick` rămâne pentru semănat, rădăcini și lut (`tool_hoe`); lopata ia și lutul.
@@ -85,3 +75,13 @@ Cerut de utilizator: se sapă cu o unealtă de săpat, nu cu un băț; piatra ar
 - Cu altă unealtă: lovitura sună a piatră, nu dă nimic și apare `NEED_TOOL_PICK`.
 - Chei: `ITEM_*`, `ITEM_*_DESC`, `NEED_TOOL_PICK`, `NEED_TOOL_DIG`, `ACT_HIT_ROCK`.
 - Modele: `SM_Item_shovel`, `SM_Item_stone_pick` (convenția `tools/blender/gen_items.py`). `copper_pick` ia forma celui de piatră, cu capul de cupru, prin `HandModels.COPPER_OF`.
+
+## Oameni cu treabă
+
+Cerut de utilizator: nimeni nu stă degeaba, iar dușmanii din drum sunt și ei prinși cu ceva.
+
+- **Ocupații** (`world/chore_pose.gd`, `ChorePose`): 16 feluri (`chop`, `knap`, `scrape`, `cut`, `pound`, `roast`, `sharpen`, `eat`, `warm`, `drink`, `dig`, `fish`, `pick`, `haul`, `watch`, `search`), fiecare cu unelte în mână, sunet și obiecte pe jos. Mâinile sunt mutate prin IK peste clipul de bază, ca la `BowPose`.
+- **Tabere** (`world/human_npc.gd`): cine șade, lucrează sau culege are o ocupație; paznicul din turn scrutează zarea. Un om ocupat observă mai greu (`BUSY`), iar arma stă lângă el.
+- **Oamenii din poveste**: câmpurile `chore` și `chore_seated` din `data/story.json`. Se opresc din lucru când vorbești cu ei.
+- **Cete întâlnite pe drum** (`world/bands.gd`, `Bands`): taie lemne, tranșează un cerb, stau la foc (uneori cu un prizonier), cară, pescuiesc, sapă sau se bat cu alt trib. Una singură odată, la 78–104 m în față, după 130 m de mers și 150 s de pauză; niciodată lângă casă, așezări, peșteri sau locul misiunii. Când unul te vede, lasă toți lucrul.
+- Un om nou în `Bands` primește treaba prin `errand`: o listă de opriri făcute cu `Bands.stop(at, face, chore, time, carry)`.

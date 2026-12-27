@@ -33,7 +33,7 @@ func _shards(s: GameSession) -> int:
 ## A chunk with rocks, found by walking the near flank of the Stone Spine.
 func _outcrops(s: GameSession) -> Vegetation.OutcropRocks:
 	var veg := s.world.find_children("*", "Vegetation", true, false)[0] as Vegetation
-	for at: Vector2 in [Vector2(-2150, -1250), Vector2(-1950, -850), Vector2(-2100, -300)]:
+	for at: Vector2 in [Vector2(769, 688), Vector2(722, 829), Vector2(-690, -330), Vector2(900, -300), Vector2(-300, -900)]:
 		s.player.teleport_to(s.world.ground_point(at.x, at.y) + Vector3.UP)
 		veg._stream_near(at)
 		for body: Node in veg.find_children("Outcrops", "StaticBody3D", true, false):
@@ -102,7 +102,7 @@ func test_a_boulder_cracks() -> void:
 		again.on_hit(p, ItemDB.get_item(&"copper_pick"))
 		blows += 1
 	eq(blows, 3, "copper needs half the blows")
-	check(p.inventory.count_of(&"stone") - stones >= 12 or p.inventory.is_overweight() or p.inventory.free_slots() == 0, "and takes all the stone")
+	check(p.inventory.count_of(&"stone") - stones >= 12 or p.inventory.free_slots() == 0, "and takes all the stone")
 	await tree.create_timer(6.5).timeout
 	eq(_shards(s), 0, "the shards are gone by themselves")
 	await _teardown(s)

@@ -37,6 +37,36 @@ const FOV := 210.0
 const HEARING := 24.0
 const ATTACK_MIN_RANGE := 1.25
 const ATTACK_RANGE := 1.9
+## Against a man: he stands off out of reach, and the thrust goes in on a lunging step.
+const LUNGE_RANGE := 2.7
+const LUNGE_SPEED := 3.4
+const LUNGE_STOP := 1.6    # m: the step ends with the point in the foe, not with the body
+const MEASURE := 2.9       # m: the distance kept between exchanges
+const MEASURE_SPENT := 3.9 # m: and when out of breath
+const COMBAT_ROOM := 1.6   # m: fighters keep room to use a spear beside one another
+const WIND_THRUST := 0.24  # breath one thrust costs; it comes back at WIND_BACK a second
+const WIND_BACK := 0.1
+## What an armed man fights with. A band is a mix: each member takes the next of these by his place in the group.
+const WEAPONS := [&"spear", &"club", &"bow"]
+## The club goes in close and lands on the overhead swing the same clip carries (combat/thrust is a sword blow).
+const CLUB_RANGE := 2.2
+const CLUB_STOP := 1.05
+const CLUB_MIN := 0.8      # closer than this he has no room to swing
+const CLUB_HEAD := 0.72    # m from the grip to the head (SM_Item_club at CLUB_SCALE)
+const CLUB_SCALE := 1.15
+const CLUB_DAMAGE := 24.0
+const CLUB_BREAKS := 18.0  # stamina a blocked club takes on top of the block itself
+## The archer: his distance, and the beats of a shot.
+const BOW_NEAR := 5.0
+const BOW_KEEP := 13.0
+const BOW_FAR := 22.0
+const SHOT_RAISE := 0.35
+const SHOT_DRAWN := 1.0
+const SHOT_LOOSE := 1.2
+const SHOT_END := 1.75
+const SHOT_PAUSE := 1.5
+const ARROW_SPEED := 32.0
+const BOLT_TIME := 2.2     # s: he runs from a man on top of him this long, then has to turn and stand
 const ATTACK_WINDUP := 0.56  # contact frame in bake_human_combat.py
 const ATTACK_COMMIT := 0.36
 const ATTACK_COOLDOWN := 1.8
@@ -44,10 +74,12 @@ const THROW_MIN := 6.0
 const THROW_MAX := 15.0
 const THROW_RELEASE := 0.68  # THROW_FRAME 17 / 25 fps
 ## Bodies with their own motion-captured clips (tools/blender/rig_sapiens_ual.py): [thrust hit, commit, throw release].
-const CLIP_TIMES := {"SapiensM": [0.43, 0.28, 0.28]}
+const CLIP_TIMES := [0.43, 0.28, 0.28]
+const HIP := 1.03  # hip height of SK_Human_SapiensM: its walk and run cover WALK and RUN
 ## Clips of the "combat" / "life" libraries that loop, when a body carries them as combat_* / life_*.
 const LOOPED := ["guard", "strafe_l", "strafe_r", "sleep", "work", "step"]
 const THROW_SPEED := 16.0
+const THROW_SCATTER := 0.03  # m off the mark for each metre of range
 const ARROW_QUIVER := 8
 const SPEAR_TIP := 1.31  # model origin is the grip, with the tip along +Y
 const SPEAR_BUTT := 0.6  # the shaft's butt end behind the grip (SM_Item_spear spans -0.6 … 1.31 on Y)
@@ -58,26 +90,37 @@ const WARN_TIME := 6.0
 const BEAST_SCAN := 0.5
 const HUNT_OUT := Vector2(50.0, 85.0)  # how far from camp the hunting ground lies
 const HUNT_TIME := 260.0
+## The builds: [model SK_Human_<..> (tools/blender/rig_tripo_people.py), scale, tint over the whole body, sheet other
+## than the model's own (T_Human_<model>_<..>.jpg, tools/blender/paint_people.py)].
 const BODY_STYLES := {
-	"M1": ["SapiensM", Vector3(1.02, 0.94, 1.00), Color("c6915d"), Color("bbb098"), ["Feather"]],
-	"M2": ["SapiensM", Vector3(1.12, 0.89, 1.07), Color("79674d"), Color("b2ad9e"), ["Feather", "Human_SapiensMBeard"]],
-	"M3": ["SapiensM", Vector3(0.95, 0.98, 0.96), Color("a4734b"), Color("928278"), ["Feather", "Talisman", "Mantle", "Human_SapiensMMantleFur"]],
-	"F1": ["SapiensF", Vector3(1.01, 1.00, 1.02), Color("ba925c"), Color("afa291"), ["Feather"]],
-	"F2": ["SapiensF", Vector3(1.08, 0.96, 1.05), Color("7a694c"), Color("a99e8d"), ["Talisman"]],
-	"NM1": ["NeanderthalM", Vector3(1.0, 1.0, 1.0), Color.WHITE, Color.WHITE, []],
-	"NM2": ["NeanderthalM", Vector3(1.06, 0.97, 1.05), Color("8a7458"), Color("c9bba6"), ["Feather"]],
-	"NM3": ["NeanderthalM", Vector3(0.97, 1.02, 0.98), Color("a88a68"), Color("9d8a74"), ["Talisman"]],
-	"NF1": ["NeanderthalF", Vector3(1.0, 1.0, 1.0), Color.WHITE, Color.WHITE, []],
-	"NF2": ["NeanderthalF", Vector3(1.04, 0.98, 1.03), Color("8f795c"), Color("b9aa95"), ["Feather"]],
+	"M1": ["SapiensM", Vector3(1.02, 0.96, 1.0), Color.WHITE, ""],
+	"M2": ["SapiensM", Vector3(1.08, 0.94, 1.05), Color(0.94, 0.92, 0.9), ""],
+	"M3": ["SapiensM", Vector3(0.96, 0.98, 0.96), Color(1.0, 0.97, 0.92), "white"],
+	"F1": ["SapiensF", Vector3.ONE, Color.WHITE, "second"],
+	"F2": ["SapiensF", Vector3.ONE, Color.WHITE, ""],
+	"NM1": ["NeanderthalM", Vector3.ONE, Color.WHITE, ""],
+	"NM2": ["NeanderthalM", Vector3(1.05, 0.98, 1.05), Color(0.96, 0.93, 0.9), "second"],
+	"NM3": ["NeanderthalM", Vector3(0.97, 1.02, 0.98), Color.WHITE, ""],
+	"NF1": ["NeanderthalF", Vector3(0.98, 1.01, 0.98), Color.WHITE, "second"],
+	"NF2": ["NeanderthalF", Vector3.ONE, Color.WHITE, ""],
+	"GREY1": ["Grey", Vector3.ONE, Color.WHITE, ""],
+	"GREY2": ["Grey", Vector3(1.05, 0.98, 1.05), Color(0.94, 0.92, 0.9), "second"],
+	"GREY3": ["Grey", Vector3(0.96, 1.03, 0.97), Color(0.84, 0.85, 0.88), ""],
+	"CHIEF": ["Chief", Vector3.ONE, Color.WHITE, ""],
+	"URA": ["Ura", Vector3.ONE, Color.WHITE, ""],
+	"NUA": ["Nua", Vector3.ONE, Color.WHITE, ""],
+	"BORG": ["Borg", Vector3.ONE, Color.WHITE, ""],
+	"SEYA": ["Seya", Vector3.ONE, Color.WHITE, ""],
+	"TIKH": ["Tikh", Vector3.ONE, Color.WHITE, ""],
+	"HOLM": ["Holm", Vector3.ONE, Color.WHITE, ""],
+	"IRSA": ["Irsa", Vector3.ONE, Color.WHITE, ""],
 }
-## What each tribe wears, over the body style's own hides: [hide tint, fur tint, strap dye]. The two Neanderthal
-## clans share a body, so this is what tells them apart at a glance: Kharum (the stone people of the ranges) in
-## grey-brown hides with ochre-red straps; the Varkai raiders in smoke-darkened hides with charcoal-black straps;
-## the north in pale, sun- and frost-bleached hides and furs, straps left undyed.
+## A tribe's own cast over its people's clothes.
 const FACTION_LOOK := {
-	&"kharum": [Color(0.86, 0.84, 0.82), Color(0.9, 0.88, 0.85), Color("a5482f")],
-	&"varkai": [Color(0.62, 0.56, 0.5), Color(0.7, 0.64, 0.58), Color("2a2521")],
-	&"north": [Color(1.12, 1.08, 1.02), Color(1.18, 1.16, 1.12), Color("b09a7c")],
+	&"kharum": Color(1.0, 0.97, 0.93),
+	&"varkai": Color(0.93, 0.93, 0.95),
+	&"north": Color(1.0, 1.0, 1.0),
+	&"tua": Color(1.0, 0.98, 0.95),  # the player's own
 }
 ## Day activities by temper: [state, weight].
 const DAY_PLAN := {
@@ -85,6 +128,12 @@ const DAY_PLAN := {
 	&"wary": [[State.WORK, 3], [State.PATROL, 2], [State.SOCIAL, 2], [State.SIT, 3], [State.GATHER, 1]],
 	&"territorial": [[State.PATROL, 4], [State.WORK, 2], [State.SOCIAL, 2], [State.SIT, 2]],
 }
+## What they do with their hands (ChorePose) where they sit by the fire, by the fire at work, and at the store.
+const SIT_JOBS := [&"warm", &"eat", &"sharpen", &"roast", &"knap"]
+const FIRE_JOBS := [&"roast", &"pound", &"knap"]
+const STORE_JOBS := [&"scrape", &"cut", &"chop", &"pound"]
+## Eyes on the work: someone busy notices the player this much less.
+const BUSY := 0.6
 const GATHER_ITEMS := [&"berries", &"stick", &"fiber", &"mushroom"]
 
 var npc_id := ""
@@ -96,9 +145,12 @@ var group: TribeGroup
 var health := 100.0
 var max_health := 100.0
 var tower_archer := false
-var _bow: BoneAttachment3D
+var weapon: StringName = &""  # one of WEAPONS; "" = given out by place in the band when he enters the world
+var _bow_pose: BowPose
+var _shot_at: Node3D  # whom a tower archer is shooting at (foe stays whoever attacked him)
+var _bolt_t := -3.0  # >0: the archer runs to open the distance; it counts on down to -3, when he may again
 var armed := false
-var spears := 0  # spears carried: the one in hand, plus a spare for some raiders. A throw spends one.
+var spears := 0  # a spearman's: the one in hand and those to throw. The last one is never thrown.
 var arrows := 0  # a tower archer's quiver; nothing refills it
 var territory_radius := -1.0  # use the faction default unless the guard has a local assignment
 var warn_time := WARN_TIME
@@ -112,6 +164,15 @@ var greeted_until := 0.0
 var foe: Node3D = null  # what this person is fighting (the player or an animal)
 var being_tended := false
 var carrying: StringName = &""
+## Set by whoever sent him (Bands, Story): the places he works at in turn [{at, face, chore, time, carry}]. It takes the
+## place of the day in camp.
+var errand: Array = []
+var pack := {}  # item -> count: what else is found on him
+var chore: StringName = &""  # what he does where he sits or works now
+var _face_at := Vector3.INF  # and what he looks at while he does it
+var _stop := 0
+var _stop_t := 0.0
+var _chores: ChorePose
 ## Night war party member (Raids): orders come from the party, not from the camp day.
 var raider := false
 var looted := false  # a body is searched once
@@ -178,6 +239,11 @@ var _hit_t := ATTACK_WINDUP       # the thrust's contact, the point of no return
 var _commit_t := ATTACK_COMMIT
 var _release_t := THROW_RELEASE
 var _attack_kind := &"thrust"
+var _lunge := 0.0       # m/s of the step the thrust goes in on
+var _wind := 1.0        # breath: attacks spend it; a spent fighter hangs back and hits less often
+var _spent := false
+var _nerve := 0.4       # runs once his health falls below this share
+var _exchange_at := 0.0 # _uptime of the last blow given, taken or tried
 var _attack_target := Vector3.ZERO
 var _avoid_until := 0.0
 var _flee_from: Node3D = null
@@ -191,7 +257,11 @@ var _hunt_t := 0.0
 var _prey: Animal = null
 var _thrown: Array = []  # ThrownSpear nodes still lying where they fell
 var _model: Node3D
+var _leg := 1.0  # leg length against the body the clips were recorded for
 var _body_model: String
+const HEARD_STEPS := 24.0  # m: how far off a walking man is heard
+var _walked := 0.0
+var _voice_pitch := randf_range(0.9, 1.08)  # his own voice, the same every time he cries out
 var _anim: AnimationPlayer
 var _cur_anim := ""
 var _spear: Node3D
@@ -220,7 +290,8 @@ func setup(p_id: String, p_faction: StringName, p_variant: String, p_factions: F
 	rng.seed = seed
 	_strafe_dir = -1.0 if seed % 2 == 0 else 1.0
 	armed = bool(factions.def_of(faction).get("armed", false))
-	spears = 1 if armed else 0
+	spears = 2 if armed else 0
+	_nerve = lerpf(0.18, 0.42, float(absi(seed) % 100) / 100.0)  # some break early, some hardly at all
 
 
 func temper() -> StringName:
@@ -250,7 +321,7 @@ func set_live(on: bool) -> void:
 
 ## Free for a camp job (not fighting, fleeing, hunting or asleep).
 func is_idle_for_work() -> bool:
-	return not is_dead() and state in [State.IDLE, State.SIT, State.PATROL, State.SOCIAL, State.WORK, State.GATHER]
+	return not is_dead() and errand.is_empty() and state in [State.IDLE, State.SIT, State.PATROL, State.SOCIAL, State.WORK, State.GATHER]
 
 
 func _ready() -> void:
@@ -265,21 +336,23 @@ func _ready() -> void:
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.3
-	cap.height = 1.7
 	cs.shape = cap
-	cs.position.y = 0.85
 	add_child(cs)
 	var style: Array = BODY_STYLES.get(variant, [])
 	_body_model = variant if style.is_empty() else style[0]
 	_model = AssetLib.instance("res://assets/models/humans/SK_Human_%s.gltf" % _body_model)
 	# The exported mesh already faces +Z, the same direction as the NPC body.
 	add_child(_model)
+	Gore.own_layer(_model)
 	_tune_skin(_model)
-	if not style.is_empty() or FACTION_LOOK.has(faction):
-		_style_outfit(style)
+	style_outfit(_model, variant, faction)
+	var tall := 1.75
 	for mi: MeshInstance3D in _model.find_children("*", "MeshInstance3D", true, false):
+		tall = mi.mesh.get_aabb().end.y * _model.scale.y
 		if mi.mesh and mi.mesh.get_blend_shape_count() > 0:
 			_face_meshes.append(mi)
+	cap.height = clampf(tall * 0.95, 1.5, 1.9)  # a head to hit on the tall and on the short; 1.9 still passes the caves
+	cs.position.y = cap.height * 0.5
 	var players := _model.find_children("*", "AnimationPlayer", true, false)
 	_anim = players[0] if not players.is_empty() else null
 	if _anim:
@@ -289,21 +362,20 @@ func _ready() -> void:
 		_center_mocap()
 		if _anim.has_animation(&"combat_thrust"):
 			_libraries_from_clips()
+			_hit_t = CLIP_TIMES[0]
+			_commit_t = CLIP_TIMES[1]
+			_release_t = CLIP_TIMES[2]
 		else:
 			for kind in ["combat", "life"]:
 				var lib_path := "res://assets/models/humans/AN_%s_%s.tres" % [_body_model, kind]
 				if ResourceLoader.exists(lib_path):
 					_anim.add_animation_library(StringName(kind), load(lib_path))
-	if CLIP_TIMES.has(_body_model):
-		var times: Array = CLIP_TIMES[_body_model]
-		_hit_t = times[0]
-		_commit_t = times[1]
-		_release_t = times[2]
 	var skels := _model.find_children("*", "Skeleton3D", true, false)
 	_skel = skels[0] if not skels.is_empty() else null
 	if world:
 		SnowInteractor3D.attach(self,_skel,world.snow,&"human",_anim)
 	if _skel:
+		_leg = _skel.get_bone_global_rest(_skel.find_bone("thigh_l")).origin.y * _model.scale.y / HIP
 		_add_look_at()
 		_add_forearm_twist()
 		_severed_mod = SeveredBones.new()
@@ -312,13 +384,9 @@ func _ready() -> void:
 		_flinch = HitFlinch.new()
 		_skel.add_child(_flinch)  # last: it bends whatever the clip and the look-at made
 	if armed:
-		if tower_archer and _skel:
-			_bow = BoneAttachment3D.new()
-			_skel.add_child(_bow)
-			_bow.bone_name = "hand_l"
-			_bow.add_child(AssetLib.instance(AssetLib.item_model_path(&"bow")))
-		else:
-			_attach_spear()
+		_take_arms()
+	if _skel and _skel.find_bone("middle_01_r") >= 0:
+		_chores = ChorePose.on(self, _skel, world)
 	process_priority = 1  # place the spear after AnimationPlayer has posed the hand
 	_set_state(State.SIT if not tower_archer and rng.randf() < 0.5 else State.IDLE)
 
@@ -361,45 +429,30 @@ func _add_forearm_twist() -> void:
 static var _dressed: Dictionary = {}
 
 
-func _style_outfit(style: Array) -> void:
-	if not style.is_empty():
-		_model.scale = style[1]
-	var hide_tint: Color = style[2] if not style.is_empty() else Color.WHITE
-	var fur_tint: Color = style[3] if not style.is_empty() else Color.WHITE
-	var removed: Array = style[4] if not style.is_empty() else []
-	var strap_dye := Color.WHITE
-	if FACTION_LOOK.has(faction):
-		var look: Array = FACTION_LOOK[faction]
-		hide_tint *= look[0]
-		fur_tint *= look[1]
-		strap_dye = look[2]
-	for mesh: MeshInstance3D in _model.find_children("*", "MeshInstance3D", true, false):
-		var mesh_name := String(mesh.name)
-		var gone := mesh_name.get_slice(".", 0).get_slice("_", 0) in removed or mesh_name in removed
-		for r: String in removed:
-			gone = gone or ("_" in r and mesh_name.begins_with(r))  # "…Beard" also hides the beard cap
-		if gone:
-			mesh.hide()
-			continue
+static func style_outfit(model: Node3D, body: String, tribe: StringName) -> void:
+	var style: Array = BODY_STYLES.get(body, [])
+	if style.is_empty():
+		return
+	model.scale = style[1]
+	_dye(model, style, tribe)
+
+
+static func _dye(model: Node3D, style: Array, tribe: StringName) -> void:
+	var tint: Color = style[2] * FACTION_LOOK.get(tribe, Color.WHITE)
+	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		for i in mesh.mesh.get_surface_count():
-			var source := mesh.get_active_material(i) as BaseMaterial3D
-			if source == null:
+			# from the mesh's own material, so dressing a body twice changes nothing
+			var source := mesh.mesh.surface_get_material(i) as BaseMaterial3D
+			if source == null or not String(source.resource_name).ends_with("_Body"):
 				continue
-			var material_name := String(source.resource_name)
-			var tint := Color.WHITE
-			if material_name in ["M_Strap", "M_StrapAcc"] and strap_dye != Color.WHITE:
-				tint = Color(strap_dye.r * 1.6, strap_dye.g * 1.6, strap_dye.b * 1.6)   # a dye over the leather's own brown
-			elif material_name in ["M_Hide", "M_Strap", "M_StrapAcc", "M_Pouch"]:
-				tint = hide_tint
-			elif material_name == "M_FurBase" or "MantleFur" in material_name or "BootsFur" in material_name:
-				tint = fur_tint
-			if tint != Color.WHITE:
-				var key := [source, tint.to_html()]
-				if not _dressed.has(key):
-					var material := source.duplicate() as BaseMaterial3D
-					material.albedo_color *= tint
-					_dressed[key] = material
-				mesh.set_surface_override_material(i, _dressed[key])
+			var key := [source, tint.to_html(), style[3]]
+			if not _dressed.has(key):
+				var material := source.duplicate() as BaseMaterial3D
+				material.albedo_color *= tint
+				if style[3] != "":
+					material.albedo_texture = load("res://assets/models/humans/textures/T_Human_%s_%s.jpg" % [style[0], style[3]])
+				_dressed[key] = material
+			mesh.set_surface_override_material(i, _dressed[key])
 
 
 func _center_mocap() -> void:
@@ -542,13 +595,49 @@ func _add_spring_bones() -> void:
 		sim.add_child(cap)
 
 
+func _take_arms() -> void:
+	if tower_archer:
+		weapon = &"bow"
+	elif weapon == &"":
+		var place := group.members.find(self) if group else -1
+		weapon = WEAPONS[(place if place >= 0 else absi(npc_id.hash())) % WEAPONS.size()]
+	if weapon != &"spear":
+		spears = 0
+	if weapon != &"bow":
+		_attach_spear()
+	elif _skel:
+		if arrows <= 0:
+			arrows = ARROW_QUIVER
+		var bow := AssetLib.instance(AssetLib.item_model_path(&"bow"))
+		bow.name = "BowHold"
+		add_child(bow)
+		var nocked := AssetLib.instance(AssetLib.item_model_path(&"arrow"))
+		nocked.name = "Nocked"
+		nocked.visible = false
+		add_child(nocked)
+		_bow_pose = BowPose.new()
+		_bow_pose.name = "BowPose"
+		_bow_pose.body = self
+		_bow_pose.setup(_skel, bow, nocked)
+		_skel.add_child(_bow_pose)
+		_skel.move_child(_bow_pose, 0)  # before the forearm twist, which follows the wrists it leaves
+
+
+## Something to strike or shoot with in his hands right now.
+func _weapon_ready() -> bool:
+	if weapon == &"bow":
+		return arrows > 0 and _bow_pose != null
+	return is_instance_valid(_spear) and _spear.visible
+
+
+## The spear or club in the right hand.
 func _attach_spear() -> void:
 	if _skel == null:
 		return
 	_spear_hand = _skel.find_bone("hand_r")
 	if _spear_hand < 0:
 		return
-	_spear = AssetLib.instance(AssetLib.item_model_path(&"spear"))
+	_spear = AssetLib.instance(AssetLib.item_model_path(weapon))
 	_spear.name = "SpearHold"
 	add_child(_spear)
 
@@ -556,7 +645,7 @@ func _attach_spear() -> void:
 ## The spear in hand as a segment in the world [butt, tip], or [] without one. Projectiles that strike the shaft
 ## glance off it (ThrownSpear); the guard itself is no shield against them.
 func spear_segment() -> Array:
-	if not is_instance_valid(_spear) or not _spear.visible or is_dead() or _spear_axis == Vector3.ZERO:
+	if weapon != &"spear" or not is_instance_valid(_spear) or not _spear.visible or is_dead() or _spear_axis == Vector3.ZERO:
 		return []
 	var grip := _spear.global_position
 	return [grip - _spear_axis * SPEAR_BUTT, grip + _spear_axis * SPEAR_TIP]
@@ -620,7 +709,36 @@ func _process_work(delta: float) -> void:
 	_update_look(delta)
 
 
+## His own weapon lies beside him while his hands are busy or he sleeps.
+func _laid_down() -> bool:
+	return (state == State.SLEEP and _speed < 0.2) or (_chores != null and _chores.busy() and _chores.kind != &"watch")
+
+
+func _pose_club() -> void:
+	if _laid_down():
+		var f := global_transform.basis.z
+		var s := global_transform.basis.x
+		_spear_axis = f
+		_spear.global_transform = Transform3D(Basis(s, f, s.cross(f)).scaled(Vector3.ONE * CLUB_SCALE),
+			global_position - s * 0.5 - f * 0.1 + Vector3.UP * 0.08)
+		return
+	# it follows the fist: out on the thumb's side, as the clip's sword does
+	var to_world := _skel.global_transform
+	var hand := _skel.get_bone_global_pose(_spear_hand).origin
+	var fingers := (_skel.get_bone_global_pose(_skel.find_bone("middle_01_r")).origin - hand).normalized()
+	var axis := _skel.get_bone_global_pose(_skel.find_bone("index_01_r")).origin \
+		- _skel.get_bone_global_pose(_skel.find_bone("pinky_01_r")).origin
+	axis = (to_world.basis * axis).normalized()
+	var across := axis.cross((to_world.basis * fingers).normalized()).normalized()
+	_spear_axis = axis
+	_spear.global_transform = Transform3D(Basis(across, axis, across.cross(axis)).scaled(Vector3.ONE * CLUB_SCALE),
+		to_world * (hand + fingers * 0.075))
+
+
 func _pose_spear(delta: float, immediate := false) -> void:
+	if weapon == &"club":
+		_pose_club()
+		return
 	var hand := _skel.global_transform * _skel.get_bone_global_pose(_spear_hand)
 	var forward := global_transform.basis.z
 	var side := global_transform.basis.x
@@ -636,7 +754,7 @@ func _pose_spear(delta: float, immediate := false) -> void:
 		axis = (forward + Vector3.UP * pitch).normalized()
 	elif is_dead():
 		axis = (-forward + Vector3.UP * 0.02).normalized()
-	elif state == State.SLEEP:
+	elif _laid_down():
 		axis = (forward + side * 0.3).normalized()
 	if immediate or _spear_axis == Vector3.ZERO:
 		_spear_axis = axis
@@ -644,7 +762,7 @@ func _pose_spear(delta: float, immediate := false) -> void:
 		_spear_axis = _spear_axis.lerp(axis, 1.0 - exp(-delta * 12.0)).normalized()
 	var across := _spear_axis.cross(forward if absf(_spear_axis.dot(forward)) < 0.8 else side).normalized()
 	var grip := hand.origin + hand.basis.y.normalized() * 0.055
-	if state == State.SLEEP and _speed < 0.2:
+	if _laid_down():
 		grip = global_position + side * 0.55 + Vector3.UP * 0.05  # laid down beside the sleeper
 	_spear.global_transform = Transform3D(Basis(across, _spear_axis, across.cross(_spear_axis)), grip)
 
@@ -671,7 +789,7 @@ func _look_point() -> Vector3:
 func _update_look(delta: float) -> void:
 	if _look_mods.is_empty():
 		return
-	var off := is_dead() or state in [State.SLEEP, State.WORK] or (_attack_time >= 0.0) or _react_t > 0.0 \
+	var off := is_dead() or state in [State.SLEEP, State.WORK] or (_chores != null and _chores.busy()) or (_attack_time >= 0.0) or _react_t > 0.0 \
 		or (state == State.HUNT and _hunt_phase == &"butcher")
 	for i in _look_mods.size():
 		var want := 0.0 if off else (0.45 if i == 0 else 0.8)
@@ -699,6 +817,8 @@ func _sees(p: Node3D) -> float:
 	var vis: float = p.visibility_factor() if p.has_method("visibility_factor") else 1.0
 	if state == State.SLEEP:
 		vis *= 0.0  # eyes closed: only noise wakes a sleeper
+	elif chore != &"" and chore != &"watch" and awareness < 0.3:
+		vis *= BUSY
 	var range := SIGHT * vis
 	var s := 0.0
 	if d < range:
@@ -717,7 +837,10 @@ func _los(target: Vector3) -> bool:
 	if world == null or not is_inside_tree():
 		return true
 	var from := global_position + Vector3.UP * 1.6
-	for i in 3:
+	var under := world.cave_system.line_of_sight(from, target) if world.cave_system else -1
+	if under == 0:
+		return false
+	for i in 3 if under < 0 else 0:  # under the hill the heightmap is overhead, not in the way
 		var p := from.lerp(target, float(i + 1) / 4.0)
 		if world.height_at(p.x, p.z) > p.y + 0.35:
 			return false
@@ -821,11 +944,13 @@ func _search_body(player: Node) -> void:
 		found[&"rope"] = 1
 	if rng.randf() < 0.15:
 		found[&"hide"] = 1
+	for id: StringName in pack:
+		found[id] = int(found.get(id, 0)) + int(pack[id])
 	var names: PackedStringArray = []
 	for id: StringName in found.keys():
 		player.give_item(id, int(found[id]))
 		names.append("%s ×%d" % [ItemDB.get_item(id).display_name(), int(found[id])])
-	Sfx.play(&"rustle", global_position + Vector3.UP * 0.4, -4.0)
+	Sfx.play(&"cloth", global_position + Vector3.UP * 0.4, 0.0)
 	Events.toast(Loc.t("MSG_SEARCHED", {"items": ", ".join(names)}), &"good")
 
 
@@ -865,7 +990,7 @@ func perform_interaction(player: Node, action: StringName) -> void:
 		if action == &"alt_interact":
 			if player.has_method("pick_up_body") and not is_queued_for_deletion() \
 					and not (player.has_method("is_carrying_logs") and player.is_carrying_logs()):
-				player.pick_up_body({"rot": rot, "faction": String(faction)})
+				player.pick_up_body({"rot": rot, "faction": String(faction), "look": DeadBody.look_of(self)})
 				if player.get("carried_body") is Dictionary and not (player.carried_body as Dictionary).is_empty():
 					if not looted:
 						_search_body(player)  # what he carried comes along with him
@@ -933,8 +1058,11 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 		var to_src := (source.global_position - global_position).normalized()
 		if global_transform.basis.z.dot(to_src) > 0.3:
 			blocked = true
+			if not heavy:  # caught on the shaft: he answers at once
+				_guard_t = minf(_guard_t, 0.22)
+				_attack_cd = minf(_attack_cd, 0.2)
 			dmg *= 0.35  # blocked with the spear shaft
-			Sfx.play(&"stone_knock", at, -4.0)
+			Sfx.play(&"parry", at, 0.0)
 			if heavy:
 				stagger(0.8)
 	# Through the skull: only a charged blow or a spear or arrow driven home does it; a quick swipe to the head
@@ -947,14 +1075,18 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 		var fold := 0.0 if blocked else (0.32 if heavy else 0.0)
 		_flinch.hit(at - source.global_position, clampf(dmg / 18.0, 0.3, 1.0) * (0.35 if blocked else 1.0), region, fold)
 	_wary = minf(_wary + 0.5, 1.5)
+	_exchange_at = _uptime
 	Gore.burst(world, at, (at - (source.global_position if source else at + Vector3.FORWARD)).normalized(), 24 if heavy else 16)
-	if not blocked and health > 0.0:
-		Sfx.play(&"hurt", at, -4.0)
+	if not blocked:
+		if source is HumanNPC and not projectile:  # (the player's own blows and the arrows bring their own sound)
+			Sfx.play(Sfx.body_hit(weapon), at, 0.0 if heavy else -3.0)
+		if health > 0.0 and _speaks():
+			Sfx.play(_voice(&"hurt"), at, 0.0, 0.04, _voice_pitch)
 	if health > 0.0 and not blocked and weapon != null and weapon.has_tag(&"blunt") and heavy:
 		knock_down(1.15, source)  # a club puts a man on the ground; the next clean blow ends him
 	elif health > 0.0 and heavy:
 		stagger(0.6)
-	elif _attack_time >= 0.0 and _attack_time < _commit_t:
+	elif _attack_time >= 0.0 and _attack_time < (SHOT_LOOSE if _attack_kind == &"shoot" else _commit_t):
 		_cancel_attack()  # a blow during the wind-up spoils the attack
 	_hit_reaction(source, at)
 	var by_player := source != null and source.is_in_group("player")
@@ -973,7 +1105,7 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 		return
 	if state == State.SLEEP:
 		awareness = 1.0
-	if health < max_health * 0.4 or not armed:
+	if health < max_health * _breaks_at() or not armed:
 		_avoid_until = _uptime + 90.0
 		_flee(source)
 	elif source is Animal:
@@ -981,6 +1113,13 @@ func take_damage(amount: float, source: Node3D = null, hit_pos: Vector3 = Vector
 		_call_kin(source as Animal)
 	elif by_player and state != State.COMBAT:
 		_engage(source)
+	elif source is HumanNPC and (source as HumanNPC).faction != faction and (state != State.COMBAT or rng.randf() < 0.5):
+		_engage(source)  # he turns on the one who struck him, or stays with the one he has
+
+
+## The share of health at which he runs. A chief (far tougher than a man) fights to the end.
+func _breaks_at() -> float:
+	return 0.0 if max_health >= 150.0 else _nerve
 
 
 func _hit_reaction(source: Node3D, at: Vector3) -> void:
@@ -993,10 +1132,15 @@ func _hit_reaction(source: Node3D, at: Vector3) -> void:
 	_cur_anim = ""
 
 
+## Whether losing the use of `region` costs him his weapon (a bow takes both arms).
+func _holds_with(region: StringName) -> bool:
+	return region == &"arm_r" or (region == &"arm_l" and weapon == &"bow")
+
+
 func _wound_effects(region: StringName) -> void:
 	if region in [&"leg_l", &"leg_r"] and float(region_hp[region]) < 22.0:
 		_limp = 0.55
-	if region == &"arm_r" and float(region_hp[region]) < 15.0 and armed:
+	if _holds_with(region) and float(region_hp[region]) < 15.0 and armed:
 		_drop_weapon()
 
 
@@ -1076,25 +1220,37 @@ func toss(vy: float) -> void:
 	_cancel_attack()
 
 
-func _drop_weapon() -> void:
+func _clear_arms() -> void:
 	armed = false
 	_cancel_attack()
 	if is_instance_valid(_spear):
 		_spear.hide()
 		_spear.queue_free()
 		_spear = null
-	if is_instance_valid(_bow):
-		_bow.queue_free()
-	if world and tower_archer:
-		world.spawn_pickup(ItemStack.new(&"bow", 1, 40), global_position + Vector3.UP * 1.0 + global_transform.basis.z * 0.5)
-		if arrows > 0:
-			world.spawn_pickup(ItemStack.new(&"arrow", arrows), global_position + Vector3.UP * 0.4)
-			arrows = 0
-	elif world and spears > 0:
-		for i in spears:  # a spear does not stack
-			world.spawn_pickup(ItemStack.new(&"spear", 1, 40),
-				global_position + Vector3.UP * 1.0 + global_transform.basis.z * 0.5 + global_transform.basis.x * i * 0.35)
-		spears = 0
+	if is_instance_valid(_bow_pose):
+		_bow_pose.bow.queue_free()
+		_bow_pose.arrow.queue_free()
+		_bow_pose.queue_free()
+	_bow_pose = null
+
+
+func _drop_weapon() -> void:
+	_clear_arms()
+	var at := global_position + Vector3.UP * 1.0 + global_transform.basis.z * 0.5
+	if world == null:
+		return
+	match weapon:
+		&"bow":
+			world.spawn_pickup(ItemStack.new(&"bow", 1, 40), at)
+			if arrows > 0:
+				world.spawn_pickup(ItemStack.new(&"arrow", arrows), global_position + Vector3.UP * 0.4)
+				arrows = 0
+		&"club":
+			world.spawn_pickup(ItemStack.new(&"club", 1, 40), at)
+		_:
+			for i in spears:  # a spear does not stack
+				world.spawn_pickup(ItemStack.new(&"spear", 1, 40), at + global_transform.basis.x * i * 0.35)
+			spears = 0
 
 
 ## Cuts a body region off: hides it on the skinned mesh, caps the stump, throws the part away.
@@ -1114,10 +1270,12 @@ func sever(region: StringName, source: Node3D = null) -> void:
 	if source:
 		push += (global_position - source.global_position).normalized() * 3.0
 	if world:
-		Gore.spawn_part(world, "res://assets/models/humans/parts/SM_Part_%s_%s.gltf" % [_body_model, region], part_xf, push)
+		var part := Gore.spawn_part(world, "res://assets/models/humans/parts/SM_Part_%s_%s.gltf" % [_body_model, region], part_xf, push)
+		if part and BODY_STYLES.has(variant):
+			_dye(part, BODY_STYLES[variant], faction)
 		Gore.decal(world, global_position, 1.1)
-	Sfx.play(&"axe_chop", _skel.global_transform * _skel.get_bone_global_pose(bi).origin, 2.0)
-	if region == &"arm_r" and armed:
+	Sfx.play(&"hit_bone", _skel.global_transform * _skel.get_bone_global_pose(bi).origin, 3.0)
+	if _holds_with(region) and armed:
 		_drop_weapon()
 	if is_dead():
 		return
@@ -1174,7 +1332,12 @@ func die(by_player: bool, limp := true) -> void:
 		group.end_hunt(self)
 	state = State.DEAD
 	health = 0.0
-	Sfx.play_voice(&"raid_scream", global_position + Vector3.UP * 1.5, 80.0, 0.0, get_instance_id() % 4)
+	if _speaks():
+		var last := &"death_woman" if _woman() else (&"raid_scream" if get_instance_id() % 3 == 0 else &"death")
+		Sfx.play_voice(last, global_position + Vector3.UP * 1.5, 70.0, 0.0, -1, _voice_pitch)
+	if is_inside_tree():
+		var down := global_position
+		get_tree().create_timer(0.55, false).timeout.connect(func() -> void: Sfx.play(&"body_fall", down, 0.0))
 	velocity = Vector3.ZERO
 	_stride = Vector3.ZERO
 	add_to_group("corpse")  # stays interactable: the body can be searched
@@ -1194,6 +1357,16 @@ func die(by_player: bool, limp := true) -> void:
 
 
 ## The body drops where it stood, as the blow threw it: the clip stops and physical bones take over.
+## How he lies now, for the body left behind when he himself is taken out of the world.
+func lying_look() -> Dictionary:
+	var look := DeadBody.look_of(self)
+	if _skel and _model and _model.rotation.length() < 0.01:
+		if _ragdoll and _ragdoll.sim:
+			_ragdoll.freeze()
+		look.merge(DeadBody.read_pose(_skel))
+	return look
+
+
 func _go_limp() -> void:
 	if _anim:
 		_anim.stop(true)
@@ -1273,6 +1446,8 @@ func _set_state(s: State) -> void:
 	state_time = 0.0
 	_path_goal = Vector3.INF
 	_duration = rng.randf_range(12.0, 30.0)
+	chore = &""
+	_face_at = Vector3.INF
 	match s:
 		State.PATROL:
 			if armed and group:
@@ -1286,6 +1461,8 @@ func _set_state(s: State) -> void:
 			_goal = _forage_spot()
 		State.IDLE, State.SIT, State.RECOVER:
 			_goal = post
+			if s == State.SIT:
+				_sit_down()
 		State.SLEEP:
 			_goal = group.bed_for(self) if group else post
 			_drop_carry()
@@ -1295,6 +1472,11 @@ func _set_state(s: State) -> void:
 				# Tending the fire / mending at the store when there is nothing to pick here.
 				var at := home if rng.randf() < 0.5 or group == null else group.storage
 				_goal = at + (global_position - at).normalized() * 1.3
+				var jobs: Array = FIRE_JOBS if at == home else STORE_JOBS
+				chore = jobs[rng.randi() % jobs.size()]
+				_face_at = at
+			else:
+				chore = &"pick"
 		State.DELIVER:
 			var store := group.storage if group else home
 			_goal = store + (global_position - store).normalized() * 0.5
@@ -1307,6 +1489,45 @@ func _set_state(s: State) -> void:
 				foe = _player()
 		State.RAID:
 			_goal = _raid_goal
+
+
+## By the fire he turns to it and has something to do; away from one he mends what he has.
+func _sit_down() -> void:
+	var by_fire := Vector2(post.x - home.x, post.z - home.z).length() < 4.5 and not raider
+	chore = SIT_JOBS[rng.randi() % (SIT_JOBS.size() if by_fire else 1)] if by_fire else [&"eat", &"sharpen"][rng.randi() % 2]
+	_face_at = home if by_fire else Vector3.INF
+
+
+## The next place of the errand, or the same one again.
+func _do_errand() -> void:
+	_stop = _stop % errand.size()
+	var st: Dictionary = errand[_stop]
+	if state != State.WORK:
+		_set_state(State.WORK)
+		_stop_t = 0.0
+	_goal = st.at
+	_face_at = st.face
+	if _arrived(1.0):
+		chore = st.chore
+		_stop_t += 0.12
+		_restock()
+	else:
+		chore = st.carry
+	if errand.size() > 1 and (_stop_t > float(st.time) or state_time > float(st.time) + 45.0):
+		_stop = (_stop + 1) % errand.size()
+		_stop_t = 0.0
+		state_time = 0.0
+
+
+## The chore his hands show now: none while he walks, unless it is a load.
+func _hands() -> StringName:
+	if tower_archer:  # up there the eyes are the work
+		return &"watch" if state == State.IDLE and _stagger_t <= 0.0 and _react_t <= 0.0 else &""
+	if chore == &"" or state not in [State.SIT, State.WORK] or _stagger_t > 0.0 or _react_t > 0.0:
+		return &""
+	if chore == &"haul":
+		return chore
+	return chore if _speed < 0.2 and _arrived(1.3) else &""
 
 
 ## An order from the war party (Raids): where to go and how.
@@ -1361,6 +1582,9 @@ func _engage(target: Node3D) -> void:
 	awareness = maxf(awareness, 1.0 if target.is_in_group("player") else awareness)
 	if state != State.COMBAT:
 		_set_state(State.COMBAT)
+		_exchange_at = _uptime
+		if not target is Animal:
+			_attack_cd = maxf(_attack_cd, rng.randf_range(0.2, 1.8))  # a band does not throw as one man
 
 
 ## Run from `threat`: toward the fire when that does not mean running at it, otherwise straight away.
@@ -1416,9 +1640,15 @@ func _physics_work(delta: float) -> void:
 		# people slip past each other
 		collision_mask = (1 | 32 | Animal.LAYER_CREATURE) if state in [State.COMBAT, State.FLEE] else (1 | 32)
 	_attack_cd = maxf(_attack_cd - delta, 0.0)
+	_bolt_t = maxf(_bolt_t - delta, -3.0)
+	if is_instance_valid(_bow_pose):
+		_bow_pose.laid = _laid_down()
 	_stagger_t = maxf(_stagger_t - delta, 0.0)
 	_guard_t = maxf(_guard_t - delta, 0.0)
 	_wary = maxf(_wary - delta * 0.08, 0.0)
+	if _attack_time < 0.0:
+		_wind = minf(_wind + WIND_BACK * delta, 1.0)
+	_spent = _wind < (0.5 if _spent else 0.25)
 	_react_t = maxf(_react_t - delta, 0.0)
 	_tick_siege(delta)
 	if bleeding > 0.0:
@@ -1445,13 +1675,14 @@ func _physics_work(delta: float) -> void:
 				and pl.global_position.distance_to(global_position) < 3.2 and rng.randf() < delta * (2.5 + 5.0 * _wary):
 			# it saw the blow coming: either the spear shaft up across it, or a quick skip back and aside out of reach
 			# (not on a wounded leg)
-			if rng.randf() < 0.4 and _limp >= 1.0:
+			if (weapon == &"bow" or rng.randf() < 0.4) and _limp >= 1.0:  # a bow stops no axe
 				var away := global_position - pl.global_position
 				away.y = 0.0
 				away = away.normalized()
 				_dodge_dir = (away + away.cross(Vector3.UP) * (1.0 if rng.randf() < 0.5 else -1.0) * 0.8).normalized()
 				_dodge_t = 0.42
-			else:
+				_attack_cd = clampf(_attack_cd, 0.35, 0.6)  # back in as the blow goes by
+			elif weapon != &"bow":
 				_guard_t = 0.8
 	_think_t -= delta
 	if _think_t <= 0.0:
@@ -1470,6 +1701,13 @@ func _tick_tower_archer(delta: float) -> void:
 	_animate()
 	_pace_anim(delta)
 	move_and_slide()
+	if _attack_time >= 0.0:
+		if armed and _stagger_t <= 0.0 and is_instance_valid(_shot_at) and _shot_at.get("dead") != true:
+			_face(_shot_at.global_position)
+			_tick_shot(_shot_at, delta)
+		else:
+			_cancel_attack()
+		return
 	_think_t -= delta
 	if _think_t > 0.0 or not armed:
 		return
@@ -1480,23 +1718,54 @@ func _tick_tower_archer(delta: float) -> void:
 		target = p
 	if target == null or global_position.distance_to(target.global_position) > 32.0:
 		return
-	var aim := _aim_point(target)
-	if not _los(aim):
+	if not _los(_aim_point(target)):
 		return
-	_face(aim)
+	_face(_aim_point(target))
 	if _attack_cd > 0.0 or _stagger_t > 0.0 or arrows <= 0:
 		return
-	_attack_cd = 2.4
+	_shot_at = target
+	_begin(&"shoot", target)
+
+
+## One shot: the bow comes up, the string back, a breath to aim, and away.
+func _tick_shot(target: Node3D, delta: float) -> void:
+	var before := _attack_time
+	_attack_time += delta
+	if before < SHOT_LOOSE:
+		_attack_target = _aim_point(target)
+	_bow_pose.aim = (_attack_target - global_position - Vector3.UP * 1.45).normalized()
+	_bow_pose.weight = minf(_attack_time / SHOT_RAISE, clampf((SHOT_END - _attack_time) / 0.35, 0.0, 1.0))
+	_bow_pose.draw = smoothstep(SHOT_RAISE, SHOT_DRAWN, _attack_time) if _attack_time < SHOT_LOOSE else 0.0
+	_bow_pose.arrow.visible = _attack_time > SHOT_RAISE * 0.6 and _attack_time < SHOT_LOOSE
+	if before < SHOT_LOOSE and _attack_time >= SHOT_LOOSE:
+		_loose_arrow(target)
+	if _attack_time >= SHOT_END:
+		_cancel_attack()
+
+
+func _loose_arrow(target: Node3D) -> void:
+	_attack_cd = (0.7 if tower_archer else SHOT_PAUSE) * rng.randf_range(0.8, 1.5)
+	_exchange_at = _uptime
+	if arrows <= 0 or world == null:
+		return
 	arrows -= 1
-	var origin := global_position + Vector3.UP * 1.6
+	var origin := global_position + Vector3.UP * 1.45 + _bow_pose.aim * 0.7
+	var aim := _aim_point(target)
+	var v: Variant = target.get("velocity")
+	if v is Vector3:
+		aim += Vector3((v as Vector3).x, 0.0, (v as Vector3).z) * origin.distance_to(aim) / ARROW_SPEED * 0.7
+	if not target is Animal:
+		var off := THROW_SCATTER * origin.distance_to(aim)
+		aim += global_transform.basis.x * rng.randfn(0.0, off) + Vector3.UP * rng.randfn(0.0, off * 0.5)
 	var arrow := ThrownSpear.new()
 	world.pickups_root.add_child(arrow)
-	arrow.base_damage = 18.0
-	arrow.ref_speed = 32.0
+	arrow.base_damage = 30.0 if target is Animal else 18.0
+	arrow.ref_speed = ARROW_SPEED
 	arrow.drag = Player.ARROW_DRAG
 	arrow.break_chance = Player.ARROW_BREAK_CHANCE
-	var flight := maxf(origin.distance_to(aim) / 32.0, 0.05)
+	var flight := maxf(origin.distance_to(aim) / ARROW_SPEED, 0.05)
 	arrow.launch(ItemStack.new(&"arrow", 1), origin, (aim - origin) / flight + Vector3.UP * _gravity * flight * 0.5, self)
+	Sfx.play(&"bow_release", origin, 0.0, 0.08)
 
 
 func _inside_territory(pos: Vector3) -> bool:
@@ -1609,6 +1878,10 @@ func _think_raid(p: Node3D, d: float) -> void:
 		State.COMBAT:
 			if foe == null or not is_instance_valid(foe) or p.get("dead") == true:
 				_end_fight()
+			elif foe is HumanNPC and (foe as HumanNPC).is_dead():
+				_engage(p)
+			elif _is_disarmed():
+				_flee(foe)
 			elif foe == p and health < max_health * 0.5 and _uptime > _avoid_until and rng.randf() < 0.35:
 				_avoid_until = _uptime + 40.0  # badly hurt: back off, catch breath, come back
 				_flee(p)
@@ -1671,9 +1944,26 @@ func _think_beasts() -> bool:
 	return true
 
 
+## His spear is gone for good (taken, broken): nothing in the hand and none of his own lying about to fetch.
+func _is_disarmed() -> bool:
+	if weapon == &"bow":
+		return armed and not tower_archer and arrows <= 0 and _attack_time < 0.0
+	return armed and weapon == &"spear" and spears <= 0 and _nearest_thrown() == null \
+		and not _thrown.any(func(s: Variant) -> bool: return is_instance_valid(s))
+
+
 func _think_combat(p: Node3D) -> void:
 	if foe == null or not is_instance_valid(foe):
 		_end_fight()
+		return
+	if foe is HumanNPC and (foe as HumanNPC).is_dead():
+		if p.get("dead") != true and p.global_position.distance_to(global_position) < 22.0:
+			_engage(p)  # one is down: the other is next
+		else:
+			_end_fight()
+		return
+	if _is_disarmed():
+		_flee(foe)
 		return
 	var d := foe.global_position.distance_to(global_position)
 	if foe is Animal:
@@ -1687,14 +1977,30 @@ func _think_combat(p: Node3D) -> void:
 		elif group and group.should_retreat(foe):
 			_flee(foe)
 		return
-	var give_up: bool = state_time > 25.0 or d > 35.0 or p.get("dead") == true
-	if temper() == &"territorial" and not _inside_territory(p.global_position) and state_time > 4.0:
+	# nobody walks off in the middle of an exchange: only once there has been none for a while
+	var last := _exchange_at
+	if group:
+		for m: HumanNPC in group.fighters_on(foe):
+			last = maxf(last, _uptime - (m._uptime - m._exchange_at))  # nor while his own are still at it
+	var quiet := _uptime - last
+	var give_up: bool = (state_time > 25.0 and quiet > 12.0) or d > 35.0 or p.get("dead") == true
+	if temper() == &"territorial" and not _inside_territory(p.global_position) and state_time > 4.0 and (d > 7.0 or quiet > 6.0):
 		give_up = true
 	if give_up:
 		_end_fight()
-	elif group and group.should_retreat(foe) and health < max_health * 0.6:
+	elif _breaks_at() > 0.0 and group and group.should_retreat(foe) and health < max_health * 0.6:
 		_avoid_until = _uptime + 60.0
 		_flee(foe)
+	elif _attack_time < 0.0 and d < 3.4 and not _spent and _attack_cd > 0.25 and _is_open(foe) and rng.randf() < 0.3:
+		_attack_cd = 0.2  # a missed swing or an empty chest is the moment to go in
+
+
+## The player has just swung and missed the moment to recover, or has no strength left to hold a guard.
+func _is_open(target: Node3D) -> bool:
+	if not target is Player:
+		return false
+	var p := target as Player
+	return p.stats.stamina < 10.0 or (p._swing_cd > 0.2 and not p._swinging and p._reeling <= 0.0)
 
 
 func _end_fight() -> void:
@@ -1754,6 +2060,9 @@ func _routine() -> void:
 			_think_hunt()
 			return
 	var phase := day_phase()
+	if not errand.is_empty() and not (phase == &"night" and group and group.guards and not group.on_watch(self)):
+		_do_errand()  # those who hold a camp still sleep in turns
+		return
 	if phase == &"night":
 		if group and group.on_watch(self):
 			if state not in [State.SIT, State.PATROL]:
@@ -1773,7 +2082,8 @@ func _routine() -> void:
 		State.IDLE:
 			if _hunting:
 				_set_state(State.HUNT)  # interrupted by a stranger or a beast: carry on with the hunt
-			elif state_time > rng.randf_range(4.0, 10.0):
+			elif state_time > rng.randf_range(1.0, 5.0):
+				_restock()
 				_choose_activity(phase)
 		State.SIT:
 			if state_time > _duration * (2.0 if phase == &"evening" else 1.0):
@@ -1998,6 +2308,16 @@ func _think_hunt() -> void:
 				_set_state(State.IDLE)
 
 
+## Back by his own fire he takes fresh arrows, or another spear for the one that is gone.
+func _restock() -> void:
+	if not armed or global_position.distance_to(home) > 14.0:
+		return
+	if weapon == &"bow":
+		arrows = maxi(arrows, ARROW_QUIVER)
+	elif weapon == &"spear" and _nearest_thrown() == null:
+		spears = maxi(spears, 2)
+
+
 func _nearest_thrown() -> Node3D:
 	var best: Node3D = null
 	var best_d := 40.0
@@ -2043,15 +2363,18 @@ func _hunt_goal_now() -> Vector3:
 func _update_attack(delta: float) -> void:
 	var target := foe if foe and is_instance_valid(foe) else _player()
 	if (state != State.COMBAT or not armed or _stagger_t > 0.0 or _guard_t > 0.0 or target == null
-			or target.get("dead") == true or (target is Animal and (target as Animal).is_dead())
-			or not is_instance_valid(_spear) or not _spear.visible or _anim == null \
+			or target.get("dead") == true or ((target is Animal or target is HumanNPC) and target.is_dead())
+			or not (_weapon_ready() or _attack_time >= 0.0) or _anim == null \
 			or not _anim.has_animation(&"combat/thrust")):
 		_cancel_attack()
 		return
 	if _attack_time < 0.0:
 		_start_attack(target)
 		return
-	var clip := _anim.get_animation(&"combat/" + String(_attack_kind))
+	if _attack_kind == &"shoot":
+		_tick_shot(target, delta)
+		return
+	var clip := _anim.get_animation(&"combat/feint" if _attack_kind == &"punch" else &"combat/" + String(_attack_kind))
 	if _attack_time < _commit_t or (_attack_kind == &"throw" and _attack_time < _release_t):
 		_attack_target = _aim_point(target)
 	var before := _attack_time
@@ -2062,14 +2385,21 @@ func _update_attack(delta: float) -> void:
 				_anim.seek(_hit_t, true)
 				_skel.force_update_all_bone_transforms()
 				_pose_spear(delta, true)
-				_attack_cd = ATTACK_COOLDOWN
-				_strafe_dir *= -1.0
+				_attack_cd = _next_pause(target)
+				_exchange_at = _uptime
+				_strafe_dir *= -1.0 if rng.randf() < 0.6 else 1.0
 				_try_spear_hit(target)
 				if _attack_time < 0.0:  # the player can parry and cancel the thrust on contact
 					return
 		&"throw":
 			if before < _release_t and _attack_time >= _release_t:
 				_release_throw(target)
+		&"punch":
+			if before < 0.3 and _attack_time >= 0.3:
+				_attack_cd = 1.0
+				_exchange_at = _uptime
+				if global_position.distance_to(target.global_position) < 1.6 and target.has_method("take_hit"):
+					target.take_hit(6.0, &"human", 0.0, global_position, self)
 		&"feint":
 			if before < 0.5 and _attack_time >= 0.5:
 				_attack_cd = 0.45  # the real thrust follows quickly if the guard drops
@@ -2091,11 +2421,39 @@ func _back_is_open(target: Node3D) -> bool:
 	to_me.y = 0.0
 	if to_me.length() < 0.6 or to_me.length() > 3.4:
 		return false
-	var look := -target.global_transform.basis.z
+	var look := target.global_transform.basis.z * (1.0 if target is HumanNPC else -1.0)  # people face +Z
 	look.y = 0.0
 	if look.length() < 0.01:
 		return false
 	return look.normalized().dot(to_me.normalized()) < -0.25
+
+
+## How long until the next thrust: beasts are kept off with a steady rhythm; against a man it is broken, now a
+## second thrust on the heels of the first, now a long wait, and slower as the breath goes.
+func _next_pause(target: Node3D) -> float:
+	if target is Animal:
+		return ATTACK_COOLDOWN
+	_wind = maxf(_wind - WIND_THRUST, 0.0)
+	if _wind > 0.35 and rng.randf() < 0.28:
+		return 0.35
+	return lerpf(3.0, 1.3, _wind) * rng.randf_range(0.8, 1.3)
+
+
+## The last spear is never thrown: without it he would stand there with empty hands.
+func _may_throw(_target: Node3D) -> bool:
+	return weapon == &"spear" and spears > 1
+
+
+## None of his own between him and the foe.
+func _clear_line(target: Node3D) -> bool:
+	var a := Vector2(global_position.x, global_position.z)
+	var b := Vector2(target.global_position.x, target.global_position.z)
+	for n in _crowd:
+		if is_instance_valid(n) and n is HumanNPC and n != target:
+			var c := Vector2(n.global_position.x, n.global_position.z)
+			if Geometry2D.get_closest_point_to_segment(c, a, b).distance_to(c) < 0.45:
+				return false
+	return true
 
 
 ## Picks the attack: a throw from range, a feint against a raised guard, else the thrust (when this
@@ -2107,48 +2465,106 @@ func _start_attack(target: Node3D) -> void:
 	var facing := global_transform.basis.z.dot(flat.normalized())
 	if _attack_cd > 0.0 or absf(to_t.y) > 2.5:
 		return
-	if spears > 0 and distance > THROW_MIN and distance < THROW_MAX and facing > 0.9 and _speed < RUN * 0.6 \
+	if weapon == &"bow":
+		if distance < 1.5 and facing > 0.7 and not target is Animal:
+			_begin(&"punch", target)  # caught: he shoves the man off
+		elif distance > 2.5 and distance < BOW_FAR + 6.0 and facing > 0.9 and _speed < WALK and _bolt_t <= 0.0 \
+				and _los(target.global_position + Vector3.UP) and _clear_line(target):
+			_begin(&"shoot", target)
+		return
+	if _may_throw(target) and distance > THROW_MIN and distance < THROW_MAX and facing > 0.9 and _speed < RUN * 0.6 and _clear_line(target) \
 			and _anim.has_animation(&"combat/throw") and _los(target.global_position + Vector3.UP):
 		_begin(&"throw", target)
 		return
-	if (_speed > WALK * 0.75 or distance < ATTACK_MIN_RANGE or distance > ATTACK_RANGE + 1.0
+	if (_speed > WALK * 0.75 or distance < _too_close() or distance > ATTACK_RANGE + 1.0
 			or absf(to_t.y) > 1.15 or facing < 0.90 or not _los(target.global_position + Vector3.UP)):
 		return
 	if group and not _back_is_open(target) and not group.request_attack(self, target):
 		return
+	if not _clear_line(target):
+		return
 	if target.get("blocking") == true and _anim.has_animation(&"combat/feint") and rng.randf() < 0.6:
 		_begin(&"feint", target)
-	elif distance <= ATTACK_RANGE:
+	elif distance <= (ATTACK_RANGE if target is Animal else _reach_of_step()):
 		_begin(&"thrust", target)
 
 
 func _begin(kind: StringName, target: Node3D) -> void:
 	_attack_kind = kind
 	_attack_time = 0.0
+	_lunge = 0.0
 	_attack_target = _aim_point(target)
 	_cur_anim = ""
-	_play("combat/" + String(kind), false, 0.0)
+	if kind == &"shoot":
+		_play("combat/guard")  # the arms are BowPose's
+		return
+	_play("combat/feint" if kind == &"punch" else "combat/" + String(kind), false, 0.0)
 	_anim.advance(0.0)
-	Sfx.play(&"shout", global_position + Vector3.UP * 1.6, -1.0, 0.05, randf_range(1.18, 1.42))
+	if _speaks() and randf() < 0.65:  # not every blow: they are short of breath
+		Sfx.play(_voice(&"shout"), global_position + Vector3.UP * 1.6, 0.0, 0.05, _voice_pitch)
+	Sfx.play(&"whoosh_heavy" if kind != &"punch" else &"whoosh", global_position + Vector3.UP * 1.3, -3.0)
+
+
+## The voice for a kind of cry: women have their own takes.
+func _voice(cry: StringName) -> StringName:
+	return StringName("%s_woman" % cry) if _woman() else cry
+
+
+func _woman() -> bool:
+	return _body_model in ["SapiensF", "NeanderthalF", "Seya", "Irsa", "Ura"]
+
+
+## The child has no cries of pain or battle.
+func _speaks() -> bool:
+	return _body_model != "Nua"
+
+
+## Their feet are heard: a step for every stride's length, only near the listener.
+func _footfalls(delta: float) -> void:
+	if _speed < 0.4 or world == null:
+		return
+	_walked += _speed * delta
+	if _walked < lerpf(0.72, 1.25, clampf((_speed - WALK) / 3.0, 0.0, 1.0)):
+		return
+	_walked = 0.0
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or cam.global_position.distance_squared_to(global_position) > HEARD_STEPS * HEARD_STEPS:
+		return
+	var wet: bool = world.submersion_depth(global_position + Vector3.UP * 0.05) > 0.05
+	Sfx.play(&"step_water" if wet else world.step_surface(global_position), global_position, -5.0 if _speed > WALK * 1.5 else -9.0, 0.1)
 
 
 func _cancel_attack() -> void:
 	if _attack_time < 0.0:
 		return
 	_attack_time = -1.0
+	if is_instance_valid(_bow_pose):
+		_bow_pose.weight = 0.0
+		_bow_pose.draw = 0.0
+		_bow_pose.arrow.visible = false
 	_attack_cd = maxf(_attack_cd, 0.35)
 	_cur_anim = ""
 	if group:
 		group.release_attack(self)
 
 
+## How far off he starts his attack: the step under it covers the rest.
+func _reach_of_step() -> float:
+	return CLUB_RANGE if weapon == &"club" else LUNGE_RANGE
+
+
+func _too_close() -> float:
+	return CLUB_MIN if weapon == &"club" else ATTACK_MIN_RANGE
+
+
 func _try_spear_hit(target: Node3D) -> void:
-	# Check the active length of the tip's thrust against the target's body.
-	var tip := _spear.global_position + _spear_axis * SPEAR_TIP
-	var start := tip - _spear_axis * 0.65
+	# Check the active length of the tip's thrust (or the whole club) against the target's body.
+	var club := weapon == &"club"
+	var tip := _spear.global_position + _spear_axis * (CLUB_HEAD if club else SPEAR_TIP)
+	var start := _spear.global_position if club else tip - _spear_axis * 0.65
 	var bottom := target.global_position + Vector3.UP * 0.35
 	var top := target.global_position + Vector3.UP * 1.45
-	var reach := 0.35
+	var reach := 0.45 if club else 0.35
 	if target is Animal:
 		var h := float((target as Animal).def.get("height", 1.0))
 		bottom = target.global_position + Vector3.UP * h * 0.3
@@ -2161,9 +2577,14 @@ func _try_spear_hit(target: Node3D) -> void:
 	if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
 		return
 	if target is Animal:
-		(target as Animal).take_damage(DAMAGE * 1.6, self, contact[1])
+		(target as Animal).take_damage((CLUB_DAMAGE if club else DAMAGE) * 1.6, self, contact[1])
+	elif target is HumanNPC:
+		(target as HumanNPC).take_damage(CLUB_DAMAGE if club else DAMAGE, self, contact[1])
 	elif target.has_method("take_hit"):
-		target.take_hit(DAMAGE, &"human", 0.3, global_position, self)
+		target.take_hit(CLUB_DAMAGE if club else DAMAGE, &"human", 0.05 if club else 0.3, global_position, self)
+		if club and target is Player and (target as Player).blocking and _stagger_t <= 0.0:
+			var held := (target as Player).stats
+			held.use_stamina(minf(CLUB_BREAKS, held.stamina))  # its weight goes through the guard
 
 
 func _release_throw(target: Node3D) -> void:
@@ -2179,11 +2600,14 @@ func _release_throw(target: Node3D) -> void:
 	var t := from.distance_to(aim) / THROW_SPEED
 	aim += Vector3(lead.x, 0.0, lead.z) * t * 0.8
 	aim.y += 0.5 * _gravity * t * t  # lob to cancel the drop
+	if not target is Animal:  # a man at a distance is easy to miss
+		var off := THROW_SCATTER * from.distance_to(aim)
+		aim += global_transform.basis.x * rng.randfn(0.0, off) + Vector3.UP * rng.randfn(0.0, off * 0.5)
 	var spear := ThrownSpear.new()
 	world.pickups_root.add_child(spear)
 	spear.launch(ItemStack.new(&"spear", 1, 40), from, (aim - from).normalized() * THROW_SPEED, self)
 	_thrown.append(spear)
-	Sfx.play(&"whoosh", from, -6.0)
+	Sfx.play(&"whoosh_heavy", from, -2.0)
 
 
 # ---------------------------------------------------------------- locomotion & animation
@@ -2223,7 +2647,8 @@ static func _arrive(d: float, speed: float) -> float:
 
 
 func _desired() -> Dictionary:
-	var dropped := _nearest_thrown() if spears <= 0 and armed and not tower_archer else null
+	var dropped := _nearest_thrown() if armed and weapon == &"spear" \
+		and (spears <= 0 or (spears < 2 and state == State.IDLE)) else null
 	if dropped:
 		var back := dropped.global_position - global_position
 		back.y = 0.0
@@ -2329,10 +2754,14 @@ func _combat_move(target: Node3D) -> Array:
 		return [-to_p, 0.6]
 	if _dodge_t > 0.0:
 		return [_dodge_dir, RUN * 0.8]
-	if dist < ATTACK_MIN_RANGE:
+	if weapon == &"bow":
+		return _keep_off(target, to_p, dist)
+	if dist < _too_close():
 		return [-to_p, 0.8]
-	if spears > 0 and dist > THROW_MIN and dist < THROW_MAX and _attack_cd <= 0.0:
+	if _attack_cd <= 0.0 and dist > THROW_MIN and dist < THROW_MAX and _may_throw(target) and _clear_line(target):
 		return [to_p, 0.0]  # stop and throw
+	if not target is Animal:
+		return _fence(target, to_p, dist)
 	var token := group == null or group.request_attack(self, target)
 	var holding := 4.4 if group else 0.0
 	if not token and _back_is_open(target):
@@ -2356,6 +2785,72 @@ func _combat_move(target: Node3D) -> Array:
 	return [inward2.cross(Vector3.UP) * _strafe_dir + inward2 * clampf((dist - holding) * 0.8, -0.6, 0.6), SIDE_STEP * 0.8]
 
 
+## [direction, speed] of an archer: he stands to shoot, sidles between shots, and runs when someone is on him.
+func _keep_off(target: Node3D, to_p: Vector3, dist: float) -> Array:
+	var inward := to_p.normalized()
+	if _bolt_t > 0.0:
+		if dist < BOW_KEEP * 0.75:
+			return [-inward + inward.cross(Vector3.UP) * _strafe_dir * 0.5, RUN]
+		_bolt_t = -1.0
+	elif dist < BOW_NEAR and _bolt_t <= -3.0:
+		_bolt_t = BOLT_TIME
+	if dist > BOW_FAR or not _los(target.global_position + Vector3.UP):
+		return [_steer(target.global_position), RUN * 0.8]
+	if _attack_cd <= 0.0 and _clear_line(target):
+		return [to_p, 0.0]
+	var off := clampf((dist - BOW_KEEP) * 0.4, -1.0, 0.8)
+	return [inward.cross(Vector3.UP) * _strafe_dir * 0.7 + inward * off, SIDE_STEP]
+
+
+## [direction, speed] against a man: run up, slow down out of reach, give and take ground between exchanges. Those
+## whose turn it is not go round him to their own side of the ring, never through him.
+func _fence(target: Node3D, to_p: Vector3, dist: float) -> Array:
+	var inward := to_p.normalized()
+	var around := inward.cross(Vector3.UP)
+	var behind := _back_is_open(target)
+	var turn := not _spent and (behind or group == null or group.request_attack(self, target))
+	if turn and _attack_cd <= 0.1:
+		if dist > 5.5:
+			return [to_p, RUN]
+		var step := clampf((dist - _reach_of_step() + 0.35) * 2.6, 0.0, RUN * 0.9 if behind else WALK * 1.25)
+		if step < 0.3 and not _clear_line(target):
+			return [around * _strafe_dir, SIDE_STEP]  # a friend is in the way: step out from behind him
+		return [to_p, step]
+	if _spent and group:
+		group.release_attack(self)  # someone fresher takes over
+	if turn or group == null or group.fighters_on(target).size() <= 1:
+		var keep := MEASURE_SPENT if _spent else MEASURE
+		if dist > keep + 2.0:
+			return [to_p, minf(RUN, (dist - keep) * 1.6)]
+		var off := clampf((dist - keep) * 1.2, -1.3, 0.8)
+		return [around * _strafe_dir * 0.7 + inward * off, maxf(SIDE_STEP * 0.8, absf(off))]
+	var slot := group.slot_for(self, target)
+	var radius := TribeGroup.SLOT_RADIUS
+	if dist > radius + 3.5:
+		return [slot - global_position, RUN]
+	var out := slot - target.global_position
+	var gap := angle_difference(atan2(-inward.x, -inward.z), atan2(out.x, out.z))  # + is along `around`
+	var radial := clampf((dist - radius) * 0.9, -1.2, 1.2)
+	if absf(gap) > 0.3:
+		return [around * signf(gap) + inward * radial * 0.7, clampf(absf(gap) * radius, SIDE_STEP, WALK * 1.4)]
+	if armed and _attack_cd <= 0.0 and rng.randf() < 0.004 and _anim and _anim.has_animation(&"combat/feint") \
+			and is_instance_valid(_spear):
+		_begin(&"feint", target)
+		return [Vector3.ZERO, 0.0]
+	return [around * _strafe_dir * 0.5 + inward * radial, SIDE_STEP * 0.7]
+
+
+## The step under a thrust: enough to bring the point home, fixed once he has committed to it.
+func _lunge_step(target: Node3D) -> Vector3:
+	if _attack_kind != &"thrust" or _attack_time >= _hit_t or target == null or target is Animal:
+		return Vector3.ZERO
+	if _attack_time < _commit_t:
+		var flat := target.global_position - global_position
+		flat.y = 0.0
+		_lunge = clampf((flat.length() - (CLUB_STOP if weapon == &"club" else LUNGE_STOP)) / maxf(_hit_t - _attack_time, 0.12), 0.0, LUNGE_SPEED)
+	return global_transform.basis.z * _lunge * _limp
+
+
 func _move(delta: float) -> void:
 	var want := _desired()
 	var dir: Vector3 = want.dir
@@ -2374,7 +2869,7 @@ func _move(delta: float) -> void:
 	var face := dir
 	var pl := _player()
 	var target := foe if foe and is_instance_valid(foe) else pl
-	if state == State.COMBAT and target and (_attack_time < _commit_t or _attack_kind == &"throw"):
+	if state == State.COMBAT and target and _bolt_t <= 0.0 and (_attack_time < _commit_t or _attack_kind in [&"throw", &"shoot"]):
 		face = (target.global_position - global_position)  # keep facing the opponent while circling
 		face.y = 0.0
 	elif (state == State.WARN or state == State.RAID and raid_mode == &"stalk" and target_speed < 0.1) and pl:
@@ -2382,6 +2877,9 @@ func _move(delta: float) -> void:
 		face.y = 0.0
 	elif state == State.SLEEP and _arrived(0.9):
 		face = (global_position - home).cross(Vector3.UP)  # lie along the fire's circle
+	elif _face_at != Vector3.INF and state in [State.SIT, State.WORK] and target_speed < 0.1:
+		face = _face_at - global_position
+		face.y = 0.0
 	_turning = false
 	var want_v := 0.0
 	var diff := 0.0
@@ -2411,7 +2909,7 @@ func _move(delta: float) -> void:
 		rate = 30.0  # a skip out of reach is a push off one foot, not a run-up
 	horizontal = horizontal.move_toward(desired, rate * delta)
 	if _attack_time >= 0.0:
-		horizontal = Vector3.ZERO
+		horizontal = _lunge_step(target)
 	_stride = horizontal.limit_length(RUN * 1.6)
 	horizontal = _stride
 	_push_v = HitPhysics.brake(_push_v, HitPhysics.FEET_BRAKE * (0.6 if _stagger_t > 0.0 else 1.0), delta)
@@ -2425,6 +2923,7 @@ func _move(delta: float) -> void:
 	var actual := get_real_velocity()
 	_travel = Vector3(actual.x, 0.0, actual.z)
 	_speed = _travel.length()
+	_footfalls(delta)
 	var gain := (_speed - _prev_speed) / maxf(delta, 0.001)
 	_prev_speed = _speed
 	_apply_lean(Vector2(clampf(gain * 0.02 + maxf(_speed - WALK, 0.0) * 0.012, -0.08, 0.1),
@@ -2450,12 +2949,13 @@ func _crowd_push() -> Vector3:
 		var off := global_position - n.global_position
 		off.y = 0.0
 		var d := off.length()
-		if d >= PERSONAL:
+		var room := COMBAT_ROOM if state == State.COMBAT else PERSONAL
+		if d >= room:
 			continue
 		if d < 0.01:
 			off = global_transform.basis.x
 			d = 0.01
-		push += off / d * (1.0 - d / PERSONAL)
+		push += off / d * (1.0 - d / room)
 	return push
 
 
@@ -2515,13 +3015,19 @@ func _tick_siege(delta: float) -> void:
 		_react_t = 0.7
 		_cur_anim = ""
 	var at := global_position + Vector3.UP * 1.1 + global_transform.basis.z * 0.8
-	Sfx.play(&"axe_chop", at, -2.0)
+	Sfx.play(&"chop", at, 3.0, 0.12, 0.85)
 	_siege_wall.damage(SIEGE_DAMAGE)
 
 
 func _animate() -> void:
 	if _anim == null or state == State.DEAD:
 		return
+	var hands := _hands() if _attack_time < 0.0 else &""
+	if _chores:
+		if hands != &"" and (absf(_yaw_v) < 0.3 or hands == &"haul"):
+			_chores.start(hands)
+		elif hands == &"":
+			_chores.stop()
 	if _attack_time >= 0.0:
 		return
 	if _react_t > 0.0 and _react_clip != "":
@@ -2531,6 +3037,9 @@ func _animate() -> void:
 		_play("combat/guard")
 		return
 	var still := _speed < 0.2
+	if hands != &"" and ChorePose.clip(hands) != "":
+		_play_any([ChorePose.clip(hands), "sit"])
+		return
 	match state:
 		State.SIT:
 			if still:
@@ -2580,9 +3089,9 @@ func _animate() -> void:
 			_play("walk", true, -clampf(absf(forward) / WALK, 0.25, 1.1))
 			return
 	if _speed > WALK * (1.45 if _cur_anim == "run" else 1.65):
-		_play("run", true, clampf(_speed / RUN, 0.48, 1.3))
+		_play("run", true, clampf(_speed / (RUN * _leg), 0.48, 1.4))
 	elif _speed > 0.13:
-		_play("walk", true, clampf(_speed / WALK, 0.18, 1.6))
+		_play("walk", true, clampf(_speed / (WALK * _leg), 0.18, 1.75))
 	elif _turning and _anim.has_animation(&"life/step"):
 		_play("life/step")  # stepping round on the spot instead of sliding the feet
 	else:
@@ -2625,8 +3134,13 @@ func load_state(d: Dictionary) -> void:
 		spears = int(d.spears)
 	if d.has("arrows"):
 		arrows = int(d.arrows)
-	if is_instance_valid(_spear) and spears <= 0 and armed:
-		_spear.hide()
+	# what he threw or shot is not saved with him: he has found more since
+	if bool(d.get("dead", false)):
+		_clear_arms()  # it fell beside him when he died
+	elif armed and weapon == &"spear":
+		spears = maxi(spears, 1)
+	elif armed and weapon == &"bow" and not tower_archer and arrows <= 0:
+		arrows = ARROW_QUIVER
 	if bool(d.get("dead", false)):
 		die(false, false)
 		var p := global_position

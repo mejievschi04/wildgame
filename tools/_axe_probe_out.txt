@@ -1,0 +1,12 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+start
+TRUNK r=0.406 centre=(0.0, 0.9, 0.0)
+side dist 0.85 head_fwd 0.758 bark -0.505 gap -1.264 radial -0.023 ray probe_alder 0.698 hit true
+side dist 1.20 head_fwd 0.764 bark 0.051 gap -0.713 radial 0.275 ray probe_alder 1.038 hit true
+side dist 1.50 head_fwd 0.764 bark 0.457 gap -0.307 radial 0.522 ray probe_alder 1.318 hit true
+side dist 2.20 head_fwd 0.764 bark 1.335 gap 0.570 radial 1.160 ray probe_alder 1.977 hit true
+overhead dist 0.85 head_fwd 0.771 bark -0.434 gap -1.205 radial 0.034 ray probe_alder 0.698 hit true
+overhead dist 1.20 head_fwd 0.712 bark 0.058 gap -0.654 radial 0.338 ray probe_alder 1.038 hit true
+overhead dist 1.50 head_fwd 0.712 bark 0.455 gap -0.256 radial 0.587 ray probe_alder 1.318 hit true
+overhead dist 2.20 head_fwd 0.711 bark 1.338 gap 0.627 radial 1.226 ray probe_alder 1.977 hit true

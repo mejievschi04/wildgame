@@ -308,7 +308,9 @@ func _shots(delta: float) -> void:
 		if _shot_t[i] > 0.0:
 			continue
 		var v := _voices[i]
-		if v.stream == null:
+		if kind == &"drip":
+			v.stream = Sfx.variant(&"cave_drip")
+		elif v.stream == null:
 			v.stream = _stream(StringName("cave_" + String(kind)))
 		v.pitch_scale = randf_range(0.8, 1.25)
 		v.play()

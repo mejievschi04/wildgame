@@ -1,0 +1,165 @@
+{
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "SM_Item_coal",
+   "mesh": 0
+  }
+ ],
+ "materials": [
+  {
+   "name": "M_Item_coal",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0,
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   },
+   "normalTexture": {
+    "index": 1
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "name": "T_Item_set_ores_color",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_set_ores_color.jpg"
+  },
+  {
+   "name": "T_Item_set_ores_normal",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_set_ores_normal.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "T_Item_set_ores_rm",
+   "uri": "textures/T_Item_set_ores_rm.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SM_Item_coal",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 32632,
+   "uri": "SM_Item_coal.bin"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 683,
+   "type": "VEC3",
+   "min": [
+    -0.07999999821186066,
+    0.0,
+    -0.07634897530078888
+   ],
+   "max": [
+    0.07999999821186066,
+    0.10775332897901535,
+    0.07634897530078888
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 683,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 683,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 2694,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 8196,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 8196,
+   "byteLength": 8196,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 16392,
+   "byteLength": 5464,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 21856,
+   "byteLength": 10776,
+   "target": 34963
+  }
+ ],
+ "asset": {
+  "version": "2.0",
+  "generator": "WILDBOUND rig_tripo_people.py",
+  "extras": {
+   "bin": "29600f21c0f3d707eb69038417c63f94"
+  }
+ }
+}

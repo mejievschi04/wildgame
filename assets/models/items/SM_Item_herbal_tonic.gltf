@@ -1,0 +1,159 @@
+{
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "SM_Item_herbal_tonic",
+   "mesh": 0
+  }
+ ],
+ "materials": [
+  {
+   "name": "M_Item_herbal_tonic",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.85,
+    "baseColorFactor": [
+     0.75,
+     0.9,
+     0.7,
+     1.0
+    ]
+   },
+   "normalTexture": {
+    "index": 1
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "name": "T_Item_set_pots_color",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_set_pots_color.jpg"
+  },
+  {
+   "name": "T_Item_set_pots_normal",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_set_pots_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SM_Item_herbal_tonic",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 58632,
+   "uri": "SM_Item_herbal_tonic.bin"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1158,
+   "type": "VEC3",
+   "min": [
+    -0.06840969622135162,
+    0.0,
+    -0.07129999995231628
+   ],
+   "max": [
+    0.06840969622135162,
+    0.14203442633152008,
+    0.07129999995231628
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1158,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1158,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 5394,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 13896,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 13896,
+   "byteLength": 13896,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 27792,
+   "byteLength": 9264,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 37056,
+   "byteLength": 21576,
+   "target": 34963
+  }
+ ],
+ "asset": {
+  "version": "2.0",
+  "generator": "WILDBOUND rig_tripo_people.py",
+  "extras": {
+   "bin": "285c4ff476538f82b34edd8649521715"
+  }
+ }
+}

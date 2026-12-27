@@ -17,6 +17,11 @@ func _init(owner: Animal) -> void:
 	a = owner
 
 
+## m between a wolf's teeth and the body that still count as a bite. The snap closes 4 cm short of whoever stands
+## at the wolf's chest (their bodies hold each other off), so a limit of 4 cm let it bite for nothing on uneven ground.
+const TEETH_REACH := 0.1
+
+
 ## A point at the front of the lower jaw, transformed by the animated jaw bone.
 ## The imported jaw bone is its hinge; its origin alone is not the teeth.
 func wolf_jaw_point() -> Vector3:
@@ -57,6 +62,41 @@ func strike_landing(clip: String, f: Vector3, lunge: float, target: Node3D) -> V
 	return p
 
 
+## How far the blow of `clip` would be from touching `target` (<= 0: it touches), struck facing `f` with up to
+## `lunge` m of travel: its leading part, or any part of the limb it strikes with (AnimalAnatomy.LIMBS).
+func strike_gap(clip: String, f: Vector3, lunge: float, target: Node3D, moved := Vector3.ZERO) -> float:
+	var tip := strike_landing(clip, f, lunge, target) + moved
+	var g := AnimalAnatomy.contact_gap(tip, target)
+	var e: Dictionary = AnimalAnatomy.STRIKES.get(a.species, {}).get(clip, {})
+	var right := f.cross(Vector3.UP)
+	for q: Vector3 in e.get("along", []):
+		var d: Vector3 = q - e.at
+		g = minf(g, AnimalAnatomy.contact_gap(tip + right * d.x + Vector3.UP * d.y - f * d.z, target) - AnimalAnatomy.LIMB_THICK)
+	return g
+
+
+## The same for the blow under way, from where its striking limb is now.
+func live_gap(target: Node3D, moved := Vector3.ZERO) -> float:
+	var g := AnimalAnatomy.contact_gap(strike_point() + moved, target)
+	for b: String in AnimalAnatomy.LIMBS.get(a.species, {}).get(String(a._attack.get("clip", "")), []):
+		var p := a.part_pos(b)
+		if p != Vector3.INF:
+			g = minf(g, AnimalAnatomy.contact_gap(p + moved, target) - AnimalAnatomy.LIMB_THICK)
+	return g
+
+
+## Would a step in bring the blow under way nearer to `target`? Not when the limb already reaches over and past it.
+func step_helps(target: Node3D) -> bool:
+	if not AnimalAnatomy.LIMBS.get(a.species, {}).has(String(a._attack.get("clip", ""))):
+		return true
+	var step := AnimalAnatomy.facing_of(a) * 0.1
+	if a._windup > 0.0:
+		var clip := String(a._attack.clip)
+		var f := AnimalAnatomy.facing_of(a)
+		return strike_gap(clip, f, 0.0, target, step) < strike_gap(clip, f, 0.0, target)
+	return live_gap(target, step) < live_gap(target)
+
+
 ## A blow is coming (`by` started `clip`, landing in `windup` s). A wolf or a cat that sees it would land on it may
 ## spring aside just before — a short hop, not a teleport, and not again straight after.
 func see_strike(by: Animal, windup: float, clip: String = "") -> void:
@@ -69,7 +109,7 @@ func see_strike(by: Animal, windup: float, clip: String = "") -> void:
 	if agile <= 0.0 or a.is_dead() or a._stagger_t > 0.0 or a._dodge_in >= 0.0 or windup < 0.3 \
 			or (a.state == Animal.State.ATTACK and a._windup >= 0.0) or a._uptime < a._dodge_ready:
 		return
-	if clip != "" and AnimalAnatomy.contact_gap(by.combat.strike_landing(clip, AnimalAnatomy.facing_of(by), 0.0, a), a) > 0.4:
+	if clip != "" and by.combat.strike_gap(clip, AnimalAnatomy.facing_of(by), 0.0, a) > 0.4:
 		return   # it would miss anyway: no need
 	var heavier := HitPhysics.species_mass(by.species) / HitPhysics.species_mass(a.species)
 	if a.rng.randf() < agile * (0.08 + 0.17 * clampf((heavier - 0.8) / 4.0, 0.0, 1.0)):
@@ -257,7 +297,7 @@ func _choose_move() -> Dictionary:
 			if OS.get_environment("SHOT_" + "TRACE") != "":
 				print("BLOCKED leap ", a.species, " ", m.clip)
 			continue   # a rock, a trunk or a bank in the way: no leap or charge through it
-		var gap := AnimalAnatomy.contact_gap(strike_landing(String(m.clip), aim, lunge, a.threat), a.threat)
+		var gap := strike_gap(String(m.clip), aim, lunge, a.threat)
 		var fit := 1.0
 		if gap > Animal.STRIKE_TOL:
 			fit = exp(-pow((gap - Animal.STRIKE_TOL) / 0.25, 2.0))
@@ -436,8 +476,7 @@ func _out_of_reach() -> bool:
 	var left := 0.0
 	if not a._lunge.is_empty():
 		left = float(a._lunge.speed) * maxf(float(a._lunge.end) - maxf(a.state_time, float(a._lunge.start)), 0.0)
-	var gap := AnimalAnatomy.contact_gap(strike_landing(String(a._attack.get("clip", "")), AnimalAnatomy.facing_of(a),
-		left, t), t)
+	var gap := strike_gap(String(a._attack.get("clip", "")), AnimalAnatomy.facing_of(a), left, t)
 	return gap > 1.0
 
 
@@ -549,18 +588,19 @@ func touching(n: Node3D) -> Vector3:
 					for i in steps:
 						var point := _wolf_jaw_previous.lerp(mouth, float(i) / float(steps))
 						var swept_gap := AnimalAnatomy.contact_gap(point, n)
-						if swept_gap >= -0.06 and swept_gap <= 0.04:
+						if swept_gap >= -0.06 and swept_gap <= TEETH_REACH:
 							return point
 			var gap := AnimalAnatomy.contact_gap(mouth, n)
-			if gap >= -0.06 and gap <= 0.04:
+			if gap >= -0.06 and gap <= TEETH_REACH:
 				return mouth
 		return Vector3.INF
 	var lead := strike_point()
 	if AnimalAnatomy.contact_gap(lead, n) <= Animal.STRIKE_TOL:
 		return lead
-	for b: String in AnimalAnatomy.STRIKE_PARTS:
+	var limb: Array = AnimalAnatomy.LIMBS.get(a.species, {}).get(String(a._attack.get("clip", "")), [])
+	for b: String in limb + AnimalAnatomy.STRIKE_PARTS:
 		var p := a.part_pos(b)
-		if p != Vector3.INF and AnimalAnatomy.contact_gap(p, n) <= Animal.STRIKE_TOL:
+		if p != Vector3.INF and AnimalAnatomy.contact_gap(p, n) <= Animal.STRIKE_TOL + (AnimalAnatomy.LIMB_THICK if b in limb else 0.0):
 			return p
 	return Vector3.INF
 

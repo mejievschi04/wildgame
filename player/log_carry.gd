@@ -53,7 +53,7 @@ func _build() -> void:
 		_frame.add_child(mi)
 		_logs.append(mi)
 	if ResourceLoader.exists(HandModels.HAND_PATH):
-		_hand = AssetLib.instance(HandModels.HAND_PATH)
+		_hand = AssetLib.instance(HandModels.arm)
 		_hand.name = "Hand"
 		ArmIK.attach(_hand, 1.0)
 		HumanNPC._tune_skin(_hand)

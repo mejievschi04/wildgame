@@ -35,6 +35,9 @@ func setup(p_id: String, p_kind: StringName, size_scale: float = 1.0, yaw: float
 	add_to_group("interactable")
 	add_to_group("persistent")
 	add_to_group("resource_node")
+	if CLEARING.has(kind):   # small things on the ground: the meadow keeps off them, or nobody finds them
+		add_to_group("grass_bare")
+		set_meta("bare_radius", float(CLEARING[kind]))
 	if kind in [&"sticks", &"stones"]:
 		add_to_group("gather_pile")
 	_visual = Node3D.new()
@@ -90,6 +93,7 @@ const DRAW_RANGE := {&"bush": 15.0, &"shrub": 15.0, &"wild_grass": 0.0, &"hazel"
 const UNDERGROWTH := [&"bush", &"shrub", &"hazel", &"wild_grass", &"sticks", &"stones",
 	&"coal_seam", &"copper_nugget", &"silver_flake", &"gold_nugget", &"diamond_crystal"]
 ## Nuggets and lumps lying on the ground. Picked up by hand; nothing here is broken out of a rock.
+const CLEARING := {&"clay": 1.05, &"coal_seam": 0.75, &"copper_nugget": 0.65, &"silver_flake": 0.6, &"gold_nugget": 0.6, &"diamond_crystal": 0.6, &"mushroom": 0.45}
 const MINERALS: Array[StringName] = [&"coal_seam", &"copper_nugget", &"silver_flake", &"gold_nugget", &"diamond_crystal"]
 
 
@@ -327,14 +331,14 @@ func _add_berries(s: float) -> void:
 	_visual.add_child(berries)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(node_id + "berries")
-	for i in 6:
+	for i in Vegetation.BERRY_CLUSTERS:
 		var a := rng.randf() * TAU
 		var r := rng.randf_range(0.12, 0.58) * s
 		var b := MeshInstance3D.new()
-		b.mesh = AssetLib.coarse_mesh(AssetLib.item_model_path(&"berries"), 400)  # seen close when picked; the scan is 1200
+		b.mesh = AssetLib.coarse_mesh(AssetLib.item_model_path(&"berries"), 400)  # seen close when picked; the scan is 2000
 		b.position = Vector3(cos(a) * r, rng.randf_range(0.2, 0.62) * s, sin(a) * r)
 		b.rotation = Vector3(rng.randf_range(-0.35, 0.35), rng.randf() * TAU, rng.randf_range(-0.45, 0.45))
-		b.scale = Vector3.ONE * rng.randf_range(2.4, 3.2) * s
+		b.scale = Vector3.ONE * rng.randf_range(1.0, 1.4) * s
 		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		b.visibility_range_end = 35.0
 		berries.add_child(b)
@@ -418,6 +422,14 @@ func _set_simulating(active: bool) -> void:
 	else:
 		remove_from_group("slow_sim")
 		remove_from_group("time_sim")
+
+
+## The ground it grew in was dug away.
+func dig_out() -> void:
+	if kind in [&"wild_grass", &"wild_grain", &"wild_carrot", &"herbs", &"flax", &"mushroom"] or is_foliage():
+		remaining = 0
+		_cut = true
+		_refresh()
 
 
 func _refresh() -> void:
@@ -565,19 +577,11 @@ func _build(s: float) -> void:
 			_visual.add_child(patch)
 			var rngm := RandomNumberGenerator.new()
 			rngm.seed = hash(node_id + "cap")
-			var stem_m := Graybox.mat(Color(0.9, 0.84, 0.72), 0.65)
-			var cap_m := Graybox.mat(Color(0.4, 0.22, 0.1), 0.55)
-			var gill_m := Graybox.mat(Color(0.72, 0.58, 0.4), 0.7)
-			for i in 4:
-				var a := TAU * float(i) / 4.0 + rngm.randf_range(-0.4, 0.4)
-				var r := rngm.randf_range(0.02, 0.16) * s
-				var h := rngm.randf_range(0.11, 0.18) * s
-				var cr := rngm.randf_range(0.07, 0.11) * s
-				var at := Vector3(cos(a) * r, 0.0, sin(a) * r)
-				var lean := Vector3(rngm.randf_range(-12.0, 12.0), 0.0, rngm.randf_range(-12.0, 12.0))
-				Graybox.part_mat(patch, Graybox.cylinder(cr * 0.22, cr * 0.32, h, 8), stem_m, at + Vector3(0, h * 0.5, 0), lean)
-				Graybox.part_mat(patch, Graybox.sphere(cr, 10), cap_m, at + Vector3(0, h + cr * 0.15, 0), lean, Vector3(1.15, 0.48, 1.15))
-				Graybox.part_mat(patch, Graybox.cylinder(cr * 0.85, cr * 0.85, cr * 0.08, 10), gill_m, at + Vector3(0, h, 0), lean)
+			for i in 5:
+				var a := TAU * float(i) / 5.0 + rngm.randf_range(-0.4, 0.4)
+				var r := rngm.randf_range(0.03, 0.2) * s
+				var lean := Vector3(rngm.randf_range(-0.2, 0.2), 0.0, rngm.randf_range(-0.2, 0.2))
+				patch.add_child(_item_prop(&"mushroom", Vector3(cos(a) * r, -0.01, sin(a) * r), rngm.randf_range(1.0, 2.1) * s, rngm.randf() * TAU, lean))
 			_full(patch)
 			_shape = Graybox.add_shape(self, Graybox.box_shape(Vector3(0.55, 0.4, 0.55)), Vector3(0, 0.16, 0))
 		&"hazel":
@@ -595,7 +599,7 @@ func _build(s: float) -> void:
 				var a := rngh.randf() * TAU
 				var r := rngh.randf_range(0.18, 0.62) * s
 				nuts.add_child(_item_prop(&"hazelnuts", Vector3(cos(a) * r, rngh.randf_range(0.28, 0.78) * s, sin(a) * r),
-					rngh.randf_range(2.6, 3.6) * s, rngh.randf() * TAU,
+					rngh.randf_range(1.1, 1.6) * s, rngh.randf() * TAU,
 					Vector3(rngh.randf_range(-0.5, 0.15), 0.0, rngh.randf_range(-0.4, 0.4))))
 			_full(nuts)
 			_shape = Graybox.add_shape(self, Graybox.box_shape(Vector3(1.8, 1.2, 1.8) * s), Vector3(0, 0.55 * s, 0))
@@ -675,9 +679,9 @@ static func _obsidian_glass() -> StandardMaterial3D:
 		_glass = StandardMaterial3D.new()
 		_glass.albedo_color = Color(0.022, 0.024, 0.032)
 		_glass.roughness = 0.09
-		_glass.metallic_specular = 0.85
+		_glass.metallic_specular = 0.5
 		_glass.rim_enabled = true
-		_glass.rim = 0.35
+		_glass.rim = 0.12
 		_glass.rim_tint = 0.2
 	return _glass
 
@@ -714,7 +718,7 @@ func _build_obsidian(s: float) -> void:
 static func _glass_block(st: SurfaceTool, at: Vector3, radius: float, height: float, lean: float, rng: RandomNumberGenerator) -> void:
 	var sides := rng.randi_range(5, 6)
 	var out := Vector3(at.x, 0.0, at.z).normalized() * lean * height
-	var slant := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.25, 0.7)
+	var slant := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.15, 0.4)
 	var rings: Array[PackedVector3Array] = [PackedVector3Array(), PackedVector3Array(), PackedVector3Array()]
 	for i in sides:
 		var a := TAU * (i + rng.randf_range(-0.22, 0.22)) / sides
@@ -746,54 +750,40 @@ static func _glass_face(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, ins
 	st.add_vertex(c if flip else b)
 
 
-## A pocket of gravel with the find sitting on it: coal, native metal, or a loose crystal.
+# Each find: its item, how many lie in the pocket, how big against the one in the bag, the tint of the stones round it.
+const MINERAL_LOOK := {
+	&"coal_seam": [&"coal", 5, 2.0, Color(0.42, 0.4, 0.38)],
+	&"copper_nugget": [&"copper", 2, 1.9, Color(0.8, 0.86, 0.76)],
+	&"silver_flake": [&"silver", 2, 1.7, Color(0.85, 0.87, 0.9)],
+	&"gold_nugget": [&"gold", 2, 1.7, Color(0.95, 0.88, 0.74)],
+	&"diamond_crystal": [&"diamond", 1, 2.0, Color(0.78, 0.8, 0.82)],
+}
+
+
+## A pocket of broken stone with the find lying in it: the same piece that goes into the bag.
 func _build_mineral(s: float) -> void:
-	var look := _mineral_look()
-	var gravel := int(look.gravel)
-	for i in gravel:
-		var a := TAU * float(i) / float(gravel)
-		var st := _art(AssetLib.ROCKS[&"small"][i % 3], Vector3.ONE * float(look.gscale) * s)
-		st.position = Vector3(cos(a) * 0.16, 0.0, sin(a) * 0.14) * s
-		st.rotation = Vector3(0.2 * i, a, 0.1)
-		var host: Color = look.host
-		if i == 0 and (look.stain as Color).a > 0.5:
-			host = look.stain
-		_tint(st, host)
+	var look: Array = MINERAL_LOOK[kind]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(node_id + "ore")
+	for i in 4:
+		var a := TAU * (i + rng.randf_range(-0.25, 0.25)) / 4.0
+		var st := _art(AssetLib.ROCKS[&"small"][i % 3], Vector3.ONE * rng.randf_range(0.8, 1.35) * s)
+		st.position = Vector3(cos(a) * 0.25, -0.03, sin(a) * 0.23) * s
+		st.rotation = Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, rng.randf_range(-0.3, 0.3))
+		_tint(st, look[3])
+		for mi: MeshInstance3D in st.find_children("*", "MeshInstance3D", true, false):
+			if mi.material_override is BaseMaterial3D:  # dry stone: the river pebble's wet shine hides the find
+				(mi.material_override as BaseMaterial3D).roughness_texture = null
+				(mi.material_override as BaseMaterial3D).roughness = 0.92
 		_full(st)
-	for i in int(look.count):
-		var a := TAU * (float(i) + 0.5) / float(maxi(int(look.count), 1))
-		var st := _art(AssetLib.ROCKS[&"small"][(i + 1) % 3], Vector3.ONE * float(look.nscale) * s)
-		st.position = Vector3(cos(a) * 0.1, 0.04, sin(a) * 0.08) * s
-		st.rotation = Vector3(0.5, a * 1.7, 0.3)
-		_tint(st, look.ore as Color, float(look.rough), float(look.glow))
-		_full(st)
-	if bool(look.gem):
-		var shard := Node3D.new()
-		_visual.add_child(shard)
-		Graybox.part_mat(shard, Graybox.box(Vector3(0.045, 0.11, 0.04)),
-			Graybox.mat(look.ore as Color, 0.08, 0.55),
-			Vector3(0.02, 0.1, 0.0) * s, Vector3(24, 30, 48), Vector3.ONE * s)
-		_full(shard)
+	for i in int(look[1]):
+		var a := i * 2.39996 + rng.randf()
+		var r := 0.0 if i == 0 else 0.11 + 0.012 * i
+		var ore := _item_prop(look[0], Vector3(cos(a) * r, 0.05 if i == 0 else 0.02, sin(a) * r) * s, float(look[2]) * rng.randf_range(0.8, 1.15) * s,
+			rng.randf() * TAU, Vector3(rng.randf_range(-0.4, 0.4), 0.0, rng.randf_range(-0.4, 0.4)))
+		_visual.add_child(ore)
+		_full(ore)
 	_shape = Graybox.add_shape(self, Graybox.box_shape(Vector3(0.55, 0.28, 0.55) * s), Vector3(0, 0.1 * s, 0))
-
-
-func _mineral_look() -> Dictionary:
-	match kind:
-		&"coal_seam":
-			return {"host": Color(0.28, 0.26, 0.24), "ore": Color(0.07, 0.07, 0.075), "stain": Color(0, 0, 0, 0),
-				"gravel": 3, "count": 3, "gscale": 2.1, "nscale": 1.45, "rough": 0.92, "glow": 0.0, "gem": false}
-		&"copper_nugget":
-			return {"host": Color(0.45, 0.42, 0.38), "ore": Color(0.74, 0.38, 0.2), "stain": Color(0.25, 0.46, 0.3),
-				"gravel": 3, "count": 2, "gscale": 2.0, "nscale": 1.35, "rough": 0.32, "glow": 0.0, "gem": false}
-		&"silver_flake":
-			return {"host": Color(0.48, 0.49, 0.5), "ore": Color(0.84, 0.86, 0.88), "stain": Color(0, 0, 0, 0),
-				"gravel": 2, "count": 2, "gscale": 1.8, "nscale": 1.05, "rough": 0.22, "glow": 0.0, "gem": false}
-		&"gold_nugget":
-			return {"host": Color(0.5, 0.45, 0.36), "ore": Color(0.86, 0.66, 0.2), "stain": Color(0, 0, 0, 0),
-				"gravel": 3, "count": 2, "gscale": 1.9, "nscale": 1.2, "rough": 0.28, "glow": 0.0, "gem": false}
-		_:
-			return {"host": Color(0.5, 0.5, 0.48), "ore": Color(0.78, 0.9, 0.96), "stain": Color(0, 0, 0, 0),
-				"gravel": 2, "count": 0, "gscale": 1.7, "nscale": 1.0, "rough": 0.12, "glow": 0.4, "gem": true}
 
 
 func _tree_shapes(h: float) -> void:

@@ -14,6 +14,8 @@ void vertex() {
 void fragment() {
 	vec2 p = UV * 2.0 - 1.0;
 	float d = length(p);
-	ALBEDO = vec3(0.8, 0.86, 0.9);
-	ALPHA = smoothstep(1.0, 0.15, d) * 0.55;
+	// a thin crown of water, not a white bead
+	float ring = smoothstep(0.45, 0.75, d) * smoothstep(1.0, 0.8, d);
+	ALBEDO = vec3(0.62, 0.68, 0.72);
+	ALPHA = (ring * 0.6 + smoothstep(0.4, 0.0, d) * 0.4) * 0.3;
 }

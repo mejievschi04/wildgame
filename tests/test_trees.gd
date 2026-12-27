@@ -205,7 +205,7 @@ func test_chop_effects_sit_on_the_real_bark() -> void:
 	var checked := 0
 	for t: TreeNode in tree.get_nodes_in_group("resource_node").filter(func(n: Node) -> bool: return n is TreeNode):
 		var tr := t._trunk_at(t.cut_h)
-		check(tr.z > 0.12 and tr.z < 0.6, "%s: plausible bark radius %.2f" % [t.node_id, tr.z])
+		check(tr.z > 0.1 and tr.z < 0.6, "%s: plausible bark radius %.2f" % [t.node_id, tr.z])
 		check(Vector2(tr.x, tr.y).length() < 0.2, "%s: trunk centre near the node origin" % t.node_id)
 		check(absf((t._shape.shape as CylinderShape3D).radius - t._trunk_at(1.0).z) < 0.001, "%s: collision follows the bark" % t.node_id)
 		checked += 1

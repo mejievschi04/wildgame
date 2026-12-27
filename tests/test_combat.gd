@@ -206,3 +206,153 @@ func test_leg_wound_limp_and_blood_trail() -> void:
 		deer._blood_trail(0.1)
 	check(tree.get_nodes_in_group("blood").size() > before + 2, "wounded animal leaves a blood trail")
 	await _teardown(s)
+
+
+func _button(p: Player, action: StringName, pressed: bool) -> void:
+	var ev := InputEventAction.new()
+	ev.action = action
+	ev.pressed = pressed
+	p._unhandled_input(ev)
+
+
+func _arm_at_rest(p: Player) -> bool:
+	return p.swing_rot.length() < 0.01 and p.swing_pos.length() < 0.001 and absf(p.swing_twist) < 0.01
+
+
+func test_the_player_stands_on_the_ground_and_punches_with_both_hands() -> void:
+	var s: GameSession = await _boot()
+	var p := s.player
+	for i in 30:
+		await tree.physics_frame
+	check(p.body._offset.y <= 0.001, "the body is never lifted off its feet (%.3f)" % p.body._offset.y)
+	var hands := {}
+	for k in 2:
+		p.stats.stamina = 100.0
+		p._swing_cd = 0.0
+		p.swing()
+		check(p._swinging, "a punch")
+		hands[p._left_fist] = true
+		for i in 90:
+			await tree.physics_frame
+	eq(hands.size(), 2, "left and right in turn")
+	var arm := p.body._skel.find_bone("upperarm_r")
+	check(not arm in p.body._trims[0].hidden, "empty hands at rest: the body has its own arms")
+	var cam := Camera3D.new()
+	s.world.add_child(cam)
+	cam.make_current()
+	await tree.process_frame
+	await tree.process_frame
+	check(not p.body.visible_model.visible, "from outside the headless body is not drawn")
+	var skin := p.body.shadow_model.find_children("*", "GeometryInstance3D", true, false)[0] as GeometryInstance3D
+	eq(skin.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "the whole man is")
+	p.camera.make_current()
+	await tree.process_frame
+	await tree.process_frame
+	check(p.body.visible_model.visible, "and back behind his own eyes")
+	cam.queue_free()
+	check(p.swing_step.length() < 0.001 and absf(p.swing_reach) < 0.001 and p.swing_cock.length() < 0.01, "and back at rest")
+	p.stats.stamina = 100.0
+	p._swing_cd = 0.0
+	p._reeling = 0.0
+	p.swing(true)
+	for i in 6:
+		await tree.physics_frame
+	p._reel(10.0)
+	for i in 60:
+		await tree.physics_frame
+	check(p.swing_step.length() < 0.001 and p.swing_cam.length() < 0.01, "a blow broken off by a hit lets the view come back")
+	await _teardown(s)
+
+
+func test_screen_lowers_a_held_guard() -> void:
+	var s: GameSession = await _boot()
+	var p := s.player
+	_button(p, &"secondary_action", true)
+	check(p.blocking, "RMB raises the guard")
+	for i in 20:
+		await tree.physics_frame
+	check(not _arm_at_rest(p), "the arm is up")
+	s.open_inventory()
+	check(not p.input_enabled and not p.blocking, "the inventory lowers the guard")
+	_button(p, &"secondary_action", false)  # not heard: the screen is open
+	for i in 30:
+		await tree.physics_frame
+	check(_arm_at_rest(p), "the arm is back at rest")
+	s.inventory_screen.close()
+	check(p.input_enabled and not p.blocking, "no guard after the screen closes")
+	_button(p, &"secondary_action", true)
+	check(p.blocking, "the guard can be raised again")
+	await _teardown(s)
+
+
+func test_screen_lets_the_bowstring_down() -> void:
+	var s: GameSession = await _boot()
+	var p := s.player
+	p.inventory.add_item(&"bow")
+	p.equip_id(&"bow")
+	p.inventory.add_item(&"arrow", 3)
+	var wear: int = p.inventory.hand.durability
+	Input.action_press(&"secondary_action")  # still down when the screen opens
+	_button(p, &"secondary_action", true)
+	_button(p, &"primary_action", true)
+	p._tick_draw(Player.BOW_DRAW_TIME)
+	check(p.drawing and p.aiming, "the bow is drawn and aimed")
+	s.open_inventory()
+	check(not p.drawing and not p.aiming, "the inventory lets the string down and ends the aim")
+	Input.action_release(&"secondary_action")
+	_button(p, &"primary_action", false)
+	_button(p, &"secondary_action", false)
+	for i in 30:
+		await tree.physics_frame
+	s.inventory_screen.close()
+	await tree.physics_frame
+	check(not p.drawing and not p.aiming, "still down after the screen closes")
+	eq(p.inventory.count_of(&"arrow"), 3, "no arrow lost")
+	eq(p.inventory.hand.durability, wear, "no shot wears the bow")
+	await _teardown(s)
+
+
+func test_screen_cancels_a_charged_blow() -> void:
+	var s: GameSession = await _boot()
+	var p := s.player
+	p.inventory.add_item(&"stone_axe")
+	p.equip_id(&"stone_axe")
+	_button(p, &"primary_action", true)
+	check(p._charging, "holding LMB charges a blow")
+	for i in 40:
+		await tree.physics_frame
+	check(p._charging and not _arm_at_rest(p), "the axe is drawn back")
+	var combo := p._combo
+	s.open_inventory()
+	check(not p._charging, "the inventory cancels the charge")
+	_button(p, &"primary_action", false)
+	for i in 110:  # past the 1.4 s at which a held charge strikes by itself
+		await tree.physics_frame
+	check(not p._swinging and p._combo == combo, "no blow is struck behind the screen")
+	check(_arm_at_rest(p), "the axe is back at rest")
+	s.inventory_screen.close()
+	# a blow already under way is not cut short
+	p.swing()
+	check(p._swinging, "a new blow starts after the screen closes")
+	p.input_enabled = false
+	p.input_enabled = false
+	check(p._swinging, "taking control leaves the blow under way")
+	for i in 150:
+		await tree.physics_frame
+	check(not p._swinging and _arm_at_rest(p), "that blow ends normally")
+	p.input_enabled = true
+	await _teardown(s)
+
+
+func test_guard_released_mid_blow_does_not_stick_the_arm() -> void:
+	var s: GameSession = await _boot()
+	var p := s.player
+	_button(p, &"primary_action", true)
+	_button(p, &"secondary_action", true)
+	_button(p, &"primary_action", false)
+	check(p._swinging and p.blocking, "a blow struck with the guard button held")
+	_button(p, &"secondary_action", false)
+	for i in 150:
+		await tree.physics_frame
+	check(not p._swinging and _arm_at_rest(p), "the blow ends and frees the arm")
+	await _teardown(s)

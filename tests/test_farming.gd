@@ -149,7 +149,7 @@ func test_build_menu_shows_a_3d_preview() -> void:
 	menu._show_group(0)
 	eq(menu._buttons.size(), 1, "first night keeps the canopy")
 	menu._show_group(2)
-	eq(menu._buttons.size(), 1, "first night keeps the campfire")
+	eq(menu._buttons.size(), 2, "first night keeps the campfire and the leaf bed")
 	var page := CraftScreen.new()
 	page.player = s.player
 	tree.root.add_child(page)
@@ -158,7 +158,7 @@ func test_build_menu_shows_a_3d_preview() -> void:
 	for recipe: RecipeData in ItemDB.all_recipes():
 		if page._listed(recipe):
 			listed += 1
-	eq(listed, 2, "first night lists the axe and the bandage")
+	eq(listed, FirstNightKit.RECIPES.size(), "first night lists its own kit and nothing else")
 	page.queue_free()
 	menu.queue_free()
 	await _teardown(s)

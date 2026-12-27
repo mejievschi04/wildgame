@@ -53,12 +53,12 @@ void fragment() {
 	ALBEDO = mix(ALBEDO * vec3(0.72, 0.86, 0.98), ALBEDO, smoothstep(0.2, 0.65, v_y));
 	// dark needles below, a white load on the top of the crown
 	float snow = v_snow * smoothstep(0.32, 0.8, v_y);
-	ALBEDO = mix(ALBEDO, vec3(0.85, 0.89, 0.94) * (0.7 + 0.3 * v_y), snow * 0.88);
+	ALBEDO = mix(ALBEDO, vec3(0.62, 0.665, 0.72) * (0.7 + 0.3 * v_y), snow * 0.88);
 	// Thin the canopy along its natural alpha edges as the near trees take over.
 	ALPHA = c.a;
 	float cutoff = mix(0.47, 0.32, smoothstep(150.0, 760.0, length(VERTEX)));
 	ALPHA_SCISSOR_THRESHOLD = mix(0.99, cutoff, v_transition);
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.08;
-	BACKLIGHT = ALBEDO * (backlight_color + vec3(0.25)) * canopy_transmit * 3.6;  // the leaf's own colour, as up close
+	BACKLIGHT = ALBEDO * (backlight_color + vec3(0.25)) * canopy_transmit * 3.6 * (1.0 - 0.95 * v_snow * smoothstep(0.1, 0.6, v_y));  // the leaf's own colour, as up close; none through a load of snow
 }

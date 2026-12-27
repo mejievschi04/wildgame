@@ -851,7 +851,7 @@ func see_strike(by: Animal, windup: float, clip: String) -> void:
 		return
 	if a.state == S.ATTACK and a._windup >= 0.0 and a._windup < windup:
 		return   # its own blow lands first
-	if clip != "" and AnimalAnatomy.contact_gap(by.combat.strike_landing(clip, AnimalAnatomy.facing_of(by), 0.0, a), a) > 0.5:
+	if clip != "" and by.combat.strike_gap(clip, AnimalAnatomy.facing_of(by), 0.0, a) > 0.5:
 		return   # it would miss anyway
 	var heavier := _ratio(by)
 	var p := 0.25 + 0.3 * clampf((heavier - 0.8) / 3.0, 0.0, 1.0)

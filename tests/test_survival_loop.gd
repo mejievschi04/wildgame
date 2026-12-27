@@ -213,7 +213,7 @@ func test_after_the_second_week_the_camp_has_to_be_held() -> void:
 	for id: String in ["gather", "knife", "fire", "skin", "shelter"] + ForestWorld.WEEK_STEPS:
 		w.mark_day(id)
 	s.hud._update_days()
-	eq(s.hud._day_title.text, Loc.t("HOLD_HEADER"), "the third tier comes up")
+	eq(s.hud._day_title.text, Loc.t("HOLD_HEADER").to_upper(), "the third tier comes up")
 	p.inventory.add_item(&"fur_cloak", 1)
 	p.inventory.wear_slot(p.inventory.first_slot_of(&"fur_cloak"))
 	p.inventory.add_item(&"bow", 1)

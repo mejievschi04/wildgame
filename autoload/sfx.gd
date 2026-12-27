@@ -4,148 +4,41 @@ extends Node
 
 signal caption(text: String)
 
-const NAMES := [
-	&"step_grass", &"step_wood", &"step_water", &"step_snow", &"rustle", &"chop", &"stone_knock", &"whoosh", &"pop",
-	&"craft", &"place", &"build", &"dismantle", &"collapse", &"door", &"eat", &"drink", &"fire_ignite",
-	&"tree_creak", &"tree_rush", &"tree_landing", &"tool_break", &"hurt", &"shout", &"ui_click", &"axe_chop", &"axe_glance",
-	&"fire_loop", &"wind_loop", &"birds_loop", &"crickets_loop", &"rain_loop",
-]
+## The recordings: name -> SFX_<this>_<NN>.wav in AUDIO_DIR, every number that is there is a variant (one is picked at
+## random, never the same twice running). All are mastered to a common loudness, so callers only set distance and mood.
+const AUDIO_DIR := "res://assets/audio"
 const FILES := {
-	&"step_grass": [
-		"res://assets/audio/SFX_Step_Grass_000.wav",
-		"res://assets/audio/SFX_Step_Grass_001.wav",
-		"res://assets/audio/SFX_Step_Grass_002.wav",
-		"res://assets/audio/SFX_Step_Grass_003.wav",
-		"res://assets/audio/SFX_Step_Grass_004.wav",
-	],
-	&"step_wood": [
-		"res://assets/audio/SFX_Step_Wood_000.wav",
-		"res://assets/audio/SFX_Step_Wood_001.wav",
-		"res://assets/audio/SFX_Step_Wood_002.wav",
-		"res://assets/audio/SFX_Step_Wood_003.wav",
-		"res://assets/audio/SFX_Step_Wood_004.wav",
-	],
-	&"step_water": [
-		"res://assets/audio/SFX_Step_Water_001.wav",
-		"res://assets/audio/SFX_Step_Water_002.wav",
-		"res://assets/audio/SFX_Step_Water_003.wav",
-	],
-	&"step_snow": [
-		"res://assets/audio/SFX_Step_Snow_000.wav",
-		"res://assets/audio/SFX_Step_Snow_001.wav",
-		"res://assets/audio/SFX_Step_Snow_002.wav",
-		"res://assets/audio/SFX_Step_Snow_003.wav",
-		"res://assets/audio/SFX_Step_Snow_004.wav",
-	],
-	&"rustle": [
-		"res://assets/audio/SFX_Rustle_001.wav",
-		"res://assets/audio/SFX_Rustle_002.wav",
-		"res://assets/audio/SFX_Rustle_003.wav",
-		"res://assets/audio/SFX_Rustle_004.wav",
-	],
-	&"chop": [
-		"res://assets/audio/SFX_Chop_001.wav",
-		"res://assets/audio/SFX_Chop_002.wav",
-		"res://assets/audio/SFX_Chop_003.wav",
-	],
-	&"stone_knock": [
-		"res://assets/audio/SFX_Stone_Knock_001.wav",
-		"res://assets/audio/SFX_Stone_Knock_002.wav",
-		"res://assets/audio/SFX_Stone_Knock_003.wav",
-	],
-	&"whoosh": [
-		"res://assets/audio/SFX_Whoosh_001.wav",
-		"res://assets/audio/SFX_Whoosh_002.wav",
-		"res://assets/audio/SFX_Whoosh_003.wav",
-		"res://assets/audio/SFX_Whoosh_004.wav",
-	],
-	&"pop": [
-		"res://assets/audio/SFX_Pop_001.wav",
-		"res://assets/audio/SFX_Pop_002.wav",
-	],
-	&"craft": [
-		"res://assets/audio/SFX_Craft_001.wav",
-		"res://assets/audio/SFX_Craft_002.wav",
-		"res://assets/audio/SFX_Craft_003.wav",
-		"res://assets/audio/SFX_Craft_004.wav",
-		"res://assets/audio/SFX_Craft_005.wav",
-	],
-	&"place": [
-		"res://assets/audio/SFX_Place_001.wav",
-		"res://assets/audio/SFX_Place_002.wav",
-		"res://assets/audio/SFX_Place_003.wav",
-	],
-	&"build": [
-		"res://assets/audio/SFX_Build_001.wav",
-		"res://assets/audio/SFX_Build_002.wav",
-		"res://assets/audio/SFX_Build_003.wav",
-	],
-	&"dismantle": [
-		"res://assets/audio/SFX_Dismantle_001.wav",
-		"res://assets/audio/SFX_Dismantle_002.wav",
-		"res://assets/audio/SFX_Dismantle_003.wav",
-	],
-	&"tree_creak": ["res://assets/audio/SFX_Timber_Snap.wav"],
-	&"tree_rush": ["res://assets/audio/SFX_Timber_Rush.wav"],
-	&"tree_landing": ["res://assets/audio/SFX_Timber_Landing.wav"],
-	&"collapse": ["res://assets/audio/SFX_Collapse_001.wav"],
-	&"door": [
-		"res://assets/audio/SFX_Door_001.wav",
-		"res://assets/audio/SFX_Door_002.wav",
-		"res://assets/audio/SFX_Door_003.wav",
-		"res://assets/audio/SFX_Door_004.wav",
-		"res://assets/audio/SFX_Door_005.wav",
-	],
-	&"eat": ["res://assets/audio/SFX_Eat_001.wav"],
-	&"drink": [
-		"res://assets/audio/SFX_Drink_001.wav",
-		"res://assets/audio/SFX_Drink_002.wav",
-		"res://assets/audio/SFX_Drink_003.wav",
-	],
-	&"fire_ignite": ["res://assets/audio/SFX_Fire_Ignite.wav"],
-	&"tool_break": [
-		"res://assets/audio/SFX_Tool_Break_001.wav",
-		"res://assets/audio/SFX_Tool_Break_002.wav",
-		"res://assets/audio/SFX_Tool_Break_003.wav",
-	],
-	&"hurt": [
-		"res://assets/audio/SFX_Hurt_001.wav",
-		"res://assets/audio/SFX_Hurt_002.wav",
-		"res://assets/audio/SFX_Hurt_003.wav",
-		"res://assets/audio/SFX_Hurt_004.wav",
-		"res://assets/audio/SFX_Hurt_005.wav",
-		"res://assets/audio/SFX_Hurt_006.wav",
-	],
-	&"shout": [
-		"res://assets/audio/SFX_Hurt_001.wav",
-		"res://assets/audio/SFX_Hurt_003.wav",
-		"res://assets/audio/SFX_Hurt_005.wav",
-	],
-	&"ui_click": [
-		"res://assets/audio/SFX_UI_Click_001.wav",
-		"res://assets/audio/SFX_UI_Click_002.wav",
-		"res://assets/audio/SFX_UI_Click_003.wav",
-		"res://assets/audio/SFX_UI_Click_004.wav",
-		"res://assets/audio/SFX_UI_Click_005.wav",
-	],
-	&"axe_chop": [
-		"res://assets/audio/SFX_Axe_Field_001.wav",
-		"res://assets/audio/SFX_Axe_Field_002.wav",
-		"res://assets/audio/SFX_Axe_Field_003.wav",
-		"res://assets/audio/SFX_Axe_Field_004.wav",
-		"res://assets/audio/SFX_Axe_Field_005.wav",
-	],
-	&"axe_glance": [
-		"res://assets/audio/SFX_Axe_Glance_000.wav",
-		"res://assets/audio/SFX_Axe_Glance_001.wav",
-		"res://assets/audio/SFX_Axe_Glance_002.wav",
-	],
-	&"fire_loop": ["res://assets/audio/AMB_Campfire_Field_Loop.wav"],
-	&"wind_loop": ["res://assets/audio/AMB_Wind_Loop.wav"],
-	&"birds_loop": ["res://assets/audio/AMB_Birds_Loop.wav"],
-	&"crickets_loop": ["res://assets/audio/AMB_Crickets_Loop.wav"],
-	&"rain_loop": ["res://assets/audio/AMB_Rain_Loop.wav"],
+	&"step_grass": "Step_Grass", &"step_leaves": "Step_Leaves", &"step_dirt": "Step_Dirt",
+	&"step_gravel": "Step_Gravel", &"step_sand": "Step_Sand", &"step_mud": "Step_Mud", &"step_stone": "Step_Rock",
+	&"step_snow": "Step_Snow", &"step_wood": "Step_Wood", &"step_water": "Step_Water", &"hit_club": "Hit_Club",
+	&"hit_stab": "Hit_Stab", &"hit_axe": "Hit_Axe", &"hit_bone": "Hit_Bone", &"body_fall": "Body_Fall",
+	&"parry": "Parry", &"whoosh": "Whoosh", &"whoosh_heavy": "Whoosh_Heavy", &"bow_draw": "Bow_Draw",
+	&"bow_release": "Bow_Release", &"arrow_wood": "Arrow_Wood", &"arrow_ground": "Arrow_Ground",
+	&"spear_ground": "Spear_Ground", &"axe_chop": "Axe_Chop", &"axe_glance": "Axe_Glance", &"chop": "Wood_Hit",
+	&"branch_break": "Branch_Break", &"tree_creak": "Tree_Creak", &"tree_rush": "Tree_Rush",
+	&"tree_landing": "Tree_Landing", &"stone_knock": "Stone_Knock", &"stone_break": "Stone_Break",
+	&"rockslide": "Rockslide", &"dig": "Dig", &"rustle": "Rustle", &"pop": "Pickup", &"cloth": "Cloth",
+	&"butcher": "Butcher", &"craft": "Craft_Wood", &"craft_stone": "Craft_Stone", &"craft_hide": "Craft_Hide",
+	&"craft_fiber": "Craft_Fiber", &"place": "Place", &"build": "Build", &"dismantle": "Dismantle",
+	&"collapse": "Collapse", &"door": "Door", &"tool_break": "Tool_Break", &"eat": "Eat", &"drink": "Drink",
+	&"fire_ignite": "Fire_Ignite", &"fire_crackle": "Fire_Crackle", &"fire_hiss": "Fire_Hiss", &"hurt": "Hurt",
+	&"hurt_woman": "Hurt_Woman", &"shout": "Shout", &"shout_woman": "Shout_Woman", &"death": "Death",
+	&"death_woman": "Death_Woman", &"raid_cry": "Raid_Cry", &"raid_call": "Raid_Call",
+	&"raid_chatter": "Raid_Chatter", &"raid_scream": "Raid_Scream", &"ui_click": "UI_Click",
+	&"ui_open": "UI_Open", &"ui_craft": "UI_Craft", &"far_owl": "Far_Owl", &"far_raven": "Far_Raven",
+	&"far_kite": "Far_Kite", &"far_branch": "Far_Branch", &"thunder": "Thunder", &"cave_drip": "Cave_Drip",
 }
+## Beds that go round without a seam: name -> AMB_<this>_Loop.wav. All at the same loudness; the game sets the mix.
+const BEDS := {
+	&"fire_loop": "Campfire", &"fire_hiss_loop": "Fire_Hiss", &"wind_loop": "Wind",
+	&"grass_wind_loop": "Grass_Wind", &"birds_loop": "Birds", &"dawn_birds_loop": "Dawn_Birds",
+	&"crickets_loop": "Crickets", &"rain_loop": "Rain", &"rain_leaves_loop": "Rain_Leaves",
+	&"stream_loop": "Stream", &"river_loop": "River", &"waterfall_loop": "Waterfall",
+	&"cave_waterfall": "Waterfall", &"cave_stream": "Cave_Stream", &"cave_sump": "Cave_Sump",
+	&"cave_wind": "Cave_Wind", &"cave_wind_high": "Cave_Wind_High",
+}
+## Every sound the game may ask for by name (raider voices and the caves' own included).
+static var NAMES: Array = FILES.keys() + BEDS.keys()
 const CAPTIONS := {
 	&"fire_ignite": "CAPTION_FIRE", &"tool_break": "CAPTION_TOOL_BREAK",
 	&"collapse": "CAPTION_COLLAPSE", &"hurt": "CAPTION_HURT", &"door": "CAPTION_DOOR",
@@ -177,30 +70,44 @@ var animal_sounds: Dictionary = {}  # "wolf_howl" -> Array[AudioStream]
 
 func _ready() -> void:
 	var t0 := Time.get_ticks_msec()
-	for n: StringName in NAMES:
-		var loaded: Array[AudioStream] = []
-		for path: String in FILES.get(n, []):
-			var custom_stream := load(path) as AudioStream
-			if custom_stream:
-				loaded.append(custom_stream)
-		if not loaded.is_empty():
-			streams[n] = loaded[0]
-			_variants[n] = loaded
-		else:
-			streams[n] = SoundSynth.to_stream(SoundSynth.build(n), String(n).ends_with("_loop"))
-	for n: StringName in [&"fire_loop", &"wind_loop", &"birds_loop", &"crickets_loop", &"rain_loop"]:
-		if streams[n] is AudioStreamWAV:
-			var ambience := streams[n] as AudioStreamWAV
-			ambience.loop_mode = AudioStreamWAV.LOOP_FORWARD
-			ambience.loop_begin = 0
-			# Imported WAVs may be compressed or stereo. The loop uses sample frames.
-			ambience.loop_end = roundi(ambience.get_length() * ambience.mix_rate)
-	for n: StringName in SoundSynth.VOICE_NAMES:  # raider voices: a few men each, synthesized
-		var voices: Array = []
-		for k in 4:
-			voices.append(SoundSynth.to_stream(SoundSynth.build_voice(n, k)))
-		streams[n] = voices[0]
-		_variants[n] = voices
+	var found: Dictionary = {}  # "Step_Grass" -> its files in order
+	var listing := Array(ResourceLoader.list_directory(AUDIO_DIR))
+	listing.sort()
+	for f: String in listing:
+		if f.begins_with("SFX_") and f.ends_with(".wav"):
+			var key := f.get_basename().trim_prefix("SFX_")
+			key = key.left(key.rfind("_"))
+			if not found.has(key):
+				found[key] = []
+			found[key].append(AUDIO_DIR.path_join(f))
+	for n: StringName in FILES:
+		var loaded: Array = []
+		for path: String in found.get(FILES[n], []):
+			var st := load(path) as AudioStream
+			if st:
+				loaded.append(st)
+		if loaded.is_empty():
+			if n in SoundSynth.VOICE_NAMES:
+				for k in 4:
+					loaded.append(SoundSynth.to_stream(SoundSynth.build_voice(n, k)))
+			else:
+				loaded.append(SoundSynth.to_stream(SoundSynth.build(n)))
+		streams[n] = loaded[0]
+		_variants[n] = loaded
+	for n: StringName in BEDS:
+		var bed := load(AUDIO_DIR.path_join("AMB_%s_Loop.wav" % BEDS[n])) as AudioStreamWAV
+		if bed == null:
+			streams[n] = SoundSynth.to_stream(SoundSynth.build(n), true)
+			continue
+		bed.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		bed.loop_begin = 0
+		# Imported WAVs may be compressed or stereo. The loop uses sample frames.
+		bed.loop_end = roundi(bed.get_length() * bed.mix_rate)
+		streams[n] = bed
+	if AudioServer.get_bus_effect_count(0) == 0:  # a roar on top of a storm must not crack the speakers
+		var ceiling := AudioEffectHardLimiter.new()
+		ceiling.ceiling_db = -0.5
+		AudioServer.add_bus_effect(0, ceiling)
 	_load_animal_sounds()
 	print_verbose("Sfx: prepared %d sounds in %d ms" % [streams.size(), Time.get_ticks_msec() - t0])
 	for i in POOL_3D:
@@ -221,6 +128,12 @@ func _ready() -> void:
 
 func stream(name: StringName) -> AudioStream:
 	return streams.get(name)
+
+
+## One of a sound's takes, for a caller with a player of its own.
+func variant(name: StringName) -> AudioStream:
+	var takes: Array = _variants.get(name, [])
+	return takes[randi() % takes.size()] if not takes.is_empty() else streams.get(name)
 
 
 ## Adds a sound made at run time (the caves synthesise theirs) with its variants; a recording already loaded under
@@ -244,10 +157,6 @@ func play(name: StringName, pos: Variant = null, volume_db: float = 0.0, pitch_v
 			variant = (variant + 1) % choices.size()
 		_last_variant[name] = variant
 		s = choices[variant]
-	if name == &"step_grass" or name == &"step_snow" or name == &"step_water":
-		volume_db += 8.0
-	elif name == &"hurt":
-		volume_db -= 6.0
 	var pitched := pitch + randf_range(-pitch_var, pitch_var)
 	if pos is Vector3:
 		var p := _pool3d[_next3d]
@@ -296,6 +205,15 @@ static func animal_key(file: String) -> String:
 	return ""
 
 
+## What a weapon sounds like going into a body: a club thuds, an edge cuts, a point goes in, a fist is a dull slap.
+static func body_hit(item: ItemData) -> StringName:
+	if item == null or item.has_tag(&"blunt"):
+		return &"hit_club"
+	if item.has_tag(&"tool_axe"):
+		return &"hit_axe"
+	return &"hit_stab" if item.has_tag(&"spear") or item.has_tag(&"tool_knife") else &"hit_club"
+
+
 ## An animal makes a sound: a recorded variant if one was dropped in (species-specific, then "any_"), and a
 ## subtitle for the loud ones when the player is close enough to hear it.
 func play_animal(species: StringName, event: StringName, pos: Vector3, volume_db: float = 0.0) -> void:
@@ -337,20 +255,19 @@ func play_animal(species: StringName, event: StringName, pos: Vector3, volume_db
 
 ## Impact events with no recording fall back to these (stream, dB): drop <species>_bite / _strike / _fall / _step
 ## files into assets/audio/animals to replace them.
-const IMPACT_STAND_IN := {&"bite": [&"chop", -6.0], &"strike": [&"axe_chop", -3.0], &"fall": [&"tree_landing", -9.0],
-	&"step": [&"step_grass", -4.0]}
+const IMPACT_STAND_IN := {&"bite": [&"hit_stab", -3.0], &"strike": [&"hit_club", 0.0], &"fall": [&"body_fall", 0.0],
+	&"step": [&"step_dirt", 2.0]}
 ## A species with no file of its own borrows a relative's recording (pitched by body weight).
-## eat has no recordings, so it borrows a growl.
 const VOICE_DONORS := {
-	&"roar": [&"bear", &"wolf"],
+	&"roar": [&"bear", &"lion", &"wolf"],
 	&"growl": [&"bear", &"wolf", &"boar"],
 	&"howl": [&"wolf"],
 	&"stamp": [&"boar"],
 	&"alarm": [&"deer", &"horse", &"megaloceros", &"roe", &"reindeer", &"fox"],
 	&"call": [&"deer", &"horse", &"megaloceros", &"roe", &"reindeer", &"boar", &"fox"],
 	&"attack": [&"bear", &"wolf", &"boar"],
-	&"hurt": [&"bear", &"boar", &"horse", &"fox"],
-	&"death": [&"boar", &"fox"],
+	&"hurt": [&"deer", &"boar", &"horse", &"fox"],
+	&"death": [&"deer", &"boar", &"fox"],
 	&"eat": [&"boar", &"bear", &"wolf"],
 }
 const EVENT_BORROW := {&"eat": &"growl"}
@@ -369,7 +286,8 @@ func _borrowed_voice(species: StringName, event: StringName) -> Array:
 
 ## A voice heard far off (raider calls carry through the forest): one of the variants, positional, long range.
 ## `voice_index` picks the same man again for the same raider (-1: any).
-func play_voice(name: StringName, pos: Vector3, range: float, volume_db: float = 0.0, voice_index := -1) -> void:
+func play_voice(name: StringName, pos: Vector3, range: float, volume_db: float = 0.0, voice_index := -1,
+		pitch := 1.0) -> void:
 	var choices: Array = _variants.get(name, [])
 	if choices.is_empty():
 		return
@@ -381,7 +299,7 @@ func play_voice(name: StringName, pos: Vector3, range: float, volume_db: float =
 	p.volume_db = volume_db
 	p.max_distance = range
 	p.unit_size = range * 0.16
-	p.pitch_scale = 1.0 + randf_range(-0.05, 0.05)
+	p.pitch_scale = pitch * (1.0 + randf_range(-0.05, 0.05))
 	p.play()
 
 

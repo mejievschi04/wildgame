@@ -30,6 +30,8 @@ func tick() -> void:
 	if not _world.day_night.is_night():
 		_leave()
 		return
+	if _world.story and _world.story.men_tonight():
+		return  # one thing to fear at a time
 	if not _world.wildlife.living(&"wolf").is_empty():
 		return
 	# A carcass from this night still counts. A wolf removed from the world does not.

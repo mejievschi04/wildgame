@@ -1,6 +1,6 @@
 class_name FirstNightKit
 extends RefCounted
-## First-night craft gate: what the HUD and the opening missions ask for before the sunrise of day 2.
+## First-night craft gate: what the HUD and the opening asks for before the sunrise of day 2.
 ## Other recipes and pieces stay in the tables. This only says which of them the night allows.
 
 

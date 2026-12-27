@@ -16,8 +16,8 @@ extends Node
 ##             and are gone once out of sight.
 ##
 ## Who raids: armed tribes with a territorial or wary temper that dislike the player (stance hostile, or wary
-## for territorial ones). Better relations stop the raids. Raiders are transient: they are not saved, and a
-## raid that is due while the player sleeps wakes them with the raiders close by.
+## for territorial ones). Better relations stop the raids. Raiders are transient: they are not saved (only the
+## plan is: which night and day were drawn, and the hours), and a raid that is due while the player sleeps wakes them with the raiders close by.
 
 const SPAWN_DIST := 130.0
 const SPAWN_DIST_ASLEEP := 85.0
@@ -167,10 +167,15 @@ func _plan() -> void:
 	if who.is_empty():
 		return
 	var hostile := who.values().count(3.0)
-	var chance := clampf(0.35 + 0.12 * key + 0.15 * hostile, 0.0, 0.9)
+	var chance := clampf(0.35 + 0.12 * key + 0.15 * hostile, 0.0, 0.9) * _calm()
 	if rng.randf() > chance:
 		return
 	_plan_hour = DayPressure.raid_hour(_pressure_day(), rng.randf(), RAID_END)
+
+
+## Their camp by the river wood is burnt out: fewer of them come this way.
+func _calm() -> float:
+	return 0.6 if world.story and world.story.done_quest("smoke") else 1.0
 
 
 ## Decides once per day whether a war party comes by daylight, and at what hour.
@@ -186,7 +191,7 @@ func _plan_daylight() -> void:
 	if who.is_empty():
 		return
 	var hostile := who.values().count(3.0)
-	if rng.randf() > clampf(0.12 + 0.07 * day + 0.1 * hostile, 0.0, DAY_CHANCE_MAX):
+	if rng.randf() > clampf(0.12 + 0.07 * day + 0.1 * hostile, 0.0, DAY_CHANCE_MAX) * _calm():
 		return
 	_day_hour = DayPressure.day_raid_hour(_pressure_day(), rng.randf(), DAY_START, DAY_END)
 
@@ -197,6 +202,8 @@ func _due_daylight(hour: float) -> bool:
 
 ## Starts whichever raid is due now (night or day). Returns true if one set out.
 func _launch_due(dist: float) -> bool:
+	if world.story and world.story.leads():
+		return false  # the opening has its own night (Story)
 	_plan()
 	_plan_daylight()
 	var h := _hour()
@@ -312,7 +319,6 @@ func start(f: StringName, size := -1, dist := SPAWN_DIST) -> Array[HumanNPC]:
 		n.setup("raider_%d_%d" % [_count, i], f, str(variants[i % variants.size()]), world.factions, world,
 			center, pos, rng.randi())
 		n.armed = true
-		n.spears = 1 + (1 if i % 2 == 0 else 0)
 		n.group = _group
 		n.raider = true
 		_group.members.append(n)
@@ -626,9 +632,8 @@ func _leave_body(n: HumanNPC) -> void:
 	var home := world.player_home()
 	if home == Vector3.INF or n.global_position.distance_to(home) > 45.0:
 		return
-	var at := world.ground_point(n.global_position.x, n.global_position.z)
-	var b := world.spawn_structure(&"body", Transform3D(Basis(Vector3.UP, n.rotation.y), at),
-		{"rot": n.rot, "faction": String(n.faction)})
+	var b := world.spawn_structure(&"body", Transform3D(Basis(Vector3.UP, n.rotation.y), n.global_position),
+		{"rot": n.rot, "faction": String(n.faction), "look": n.lying_look()})
 	if b:
 		b.set("looted", n.looted)
 
@@ -650,6 +655,28 @@ func _end() -> void:
 	_said.clear()
 	_called_out = false
 	leader = null
+
+
+func save_state() -> Dictionary:
+	return {"night": _plan_night, "night_hour": _plan_hour, "day": _plan_day, "day_hour": _day_hour}
+
+
+## Call after the clock is restored. A save without a plan leaves the night or day already under way quiet.
+func load_state(d: Dictionary) -> void:
+	call_off()
+	wake_player = false
+	if d.is_empty():
+		var h := _hour()
+		var night_ahead := h >= 12.0 and h < DayPressure.raid_start_hour(_pressure_day())
+		_plan_night = -1 if night_ahead else _night_key()
+		_plan_day = -1 if h < DAY_START else world.day_night.day
+		_plan_hour = -1.0
+		_day_hour = -1.0
+		return
+	_plan_night = int(d.get("night", -1))
+	_plan_hour = float(d.get("night_hour", -1.0))
+	_plan_day = int(d.get("day", -1))
+	_day_hour = float(d.get("day_hour", -1.0))
 
 
 ## Time skip (sleep): a raid due in this span arrives now, close, and wakes the player.

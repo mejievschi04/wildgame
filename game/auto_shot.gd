@@ -409,9 +409,7 @@ func _ready() -> void:
 		else:
 			for k in 40:
 				w.reveal_map(ForestWorld.SPAWN.x + k * 70.0, ForestWorld.SPAWN.y + sin(k * 0.25) * 420.0, MapData.REVEAL_RADIUS * 1.5)
-		w.missions.take("scout")
-		w.missions.offer_side("sq01_lost_child")
-		w.missions.take_side("sq01_lost_child")
+		w.story.begin()
 		var fp := p.global_position + Vector3(6, 0, 3)
 		var fire: Campfire = w.spawn_structure(&"campfire", Transform3D(Basis(), w.ground_point(fp.x, fp.z)))
 		fire.add_fuel(300)
@@ -709,7 +707,7 @@ func _ready() -> void:
 		var at2 := p.global_position + ahead2 * (float(_env("dist")) if _env("dist") != "" else 4.0)
 		_duel = party2[0]
 		_duel.global_position = session.world.ground_point(at2.x, at2.z) + Vector3.UP * 0.1
-		_duel.spears = 0
+		_duel.spears = mini(_duel.spears, 1)  # nothing to throw
 		_duel._engage(p)
 		p.inventory.add_item(StringName(_env("weapon")) if _env("weapon") != "" else &"stone_axe")
 		p.inventory.equip_slot(p.inventory.first_slot_of(StringName(_env("weapon")) if _env("weapon") != "" else &"stone_axe"))

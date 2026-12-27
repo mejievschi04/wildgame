@@ -26,10 +26,9 @@
 		"temper": "territorial",
 		"armed": true,
 		"variants": [
-			"NM1",
-			"NM3",
-			"NM2",
-			"NF1"
+			"GREY1",
+			"GREY2",
+			"GREY3"
 		],
 		"wants": {
 			"meat_cooked": 6,
@@ -48,8 +47,8 @@
 		"armed": true,
 		"variants": [
 			"M1",
-			"SapiensM",
-			"F1"
+			"F1",
+			"M3"
 		],
 		"wants": {
 			"hide": 8,

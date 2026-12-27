@@ -7,6 +7,7 @@ extends SkeletonModifier3D
 var local_positions: Array[Vector3] = []
 var pin_rotation: PackedByteArray = PackedByteArray()
 var local_rotations: Array[Quaternion] = []
+var loose := {}  # Ragdoll.loose: these go where their bodies go
 
 
 func _ready() -> void:
@@ -29,7 +30,7 @@ func _hold() -> void:
 		return
 	var pin := pin_rotation.size() == sk.get_bone_count() and local_rotations.size() == sk.get_bone_count()
 	for i in sk.get_bone_count():
-		if sk.get_bone_parent(i) >= 0:
+		if sk.get_bone_parent(i) >= 0 and not loose.has(i):
 			sk.set_bone_pose_position(i, local_positions[i])
 		if pin and pin_rotation[i] != 0:
 			sk.set_bone_pose_rotation(i, local_rotations[i])

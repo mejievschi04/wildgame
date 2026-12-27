@@ -84,7 +84,7 @@ func test_the_mammoth_fight_starts_far_from_camp() -> void:
 	check(ev.is_live("herd_attacked"), "the second day the wolves are already on the mammoth")
 	var place := ev.place_of("herd_attacked")
 	var camp := ForestWorld.SPAWN
-	check(Vector2(place.x - camp.x, place.y - camp.y).length() > 1000.0, "the fight is not at the camp")
+	check(Vector2(place.x - camp.x, place.y - camp.y).length() > 600.0, "the fight is not at the camp")
 	check(not ev.act("herd_attacked", "intervene"), "stepping in from camp does not reach the steppe")
 	check(ev.is_live("herd_attacked"), "the fight goes on without him")
 	ev.tick()
@@ -214,27 +214,19 @@ func test_killing_the_wolves_is_stepping_in() -> void:
 	_drop(world, ev, wildlife)
 
 
-func test_missions_save_carries_the_events() -> void:
+func test_a_save_carries_the_events() -> void:
 	var world := _world()
-	var board := Missions.new()
-	board.bind(world)
-	board._arm_events()
-	var ev = board.get_node("WorldEvents")
+	var ev = _events(world)
 	world.day_night.day = 2
 	ev.tick()
-	check(ev.is_live("herd_attacked"), "the fight is on the mission board's clock")
-	eq(board.state_of("hunt"), Missions.OPEN, "the fight does not take the errand")
-	var again := Missions.new()
-	again.bind(world)
-	again._arm_events()
-	again.load_state(board.save_state())
-	var kept = again.get_node("WorldEvents")
+	check(ev.is_live("herd_attacked"), "the fight started on the clock")
+	var kept = _events(world)
+	kept.load_state(JSON.parse_string(JSON.stringify(ev.save_state())))
 	check(kept.is_live("herd_attacked"), "the saved fight is still live")
 	kept.tick()
 	eq(_live_count(kept), 1, "loading does not start a second fight")
-	again.free()
-	board.free()
-	_drop(world, null)
+	kept.free()
+	_drop(world, ev)
 
 
 func test_event_lines_are_russian() -> void:

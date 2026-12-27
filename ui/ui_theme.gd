@@ -3,15 +3,15 @@ extends RefCounted
 ## WILDBOUND UI design system. One look for every screen: smoked hide and stone panels, ochre brush strokes,
 ## cave paint, Oswald for titles and buttons. Textures come from tools/ui/gen_ui_textures.py.
 
-const CHARCOAL := Color("#121D20")
+const CHARCOAL := Color("#1B140E")
 const BONE := Color("#EFE8D8")
-const PINE := Color("#274344")
+const PINE := Color("#54391F")
 const OCHRE := Color("#E7AC55")
 const DANGER := Color("#EA6953")
 const WATER := Color("#70CAD9")
 const MUTED := Color("#E8DDC5", 0.6)
 const ANIM := 0.18  # seconds; GDD: 150–250 ms
-const INK := Color("#091114")
+const INK := Color("#120C07")
 const GOLD := Color("#EFA340")
 const GOLD_HI := Color("#FFCE78")
 const BONE_HI := Color("#F4EAD6")
@@ -94,31 +94,34 @@ static func stroke_box(color: Color, pad_h: float = 22.0, pad_v: float = 8.0) ->
 	return s
 
 
-## Smoked glass with a fine metal edge. Keep the same insets across pages.
-static func slab_box(pad: float = 24.0, tint: Color = Color.WHITE) -> StyleBoxFlat:
-	var s := flat(Color("#101a1cf5") * tint, Color(GOLD, 0.38), 1, 2, pad)
-	s.content_margin_top = pad * 0.8
-	s.content_margin_bottom = pad * 0.8
-	s.border_width_top = 3
-	s.shadow_color = Color(0, 0, 0, 0.32)
-	s.shadow_size = 12
+## A slab of dark stone: cards and dialogs. pad is the air between its edge and what is on it.
+static func slab_box(pad: float = 24.0, tint: Color = Color.WHITE) -> StyleBoxTexture:
+	var s := _tex_box(tex("Slab"), SLAB_EDGE, pad + 8.0, pad * 0.8 + 8.0, Color(1.0, 0.97, 0.94, 0.985) * tint)
+	s.set_expand_margin_all(6.0)
 	return s
 
 
-static func hide_box(pad: float = 48.0) -> StyleBoxFlat:
-	var s := slab_box(pad)
-	s.bg_color = Color("#0c1518ed")
-	s.border_color = Color(BONE, 0.21)
-	s.border_width_top = 1
-	s.content_margin_top = pad * 0.75
-	s.content_margin_bottom = pad * 0.75
+## A smoked hide, torn along the edge: the sheet of a whole page.
+static func hide_box(pad: float = 48.0) -> StyleBoxTexture:
+	var s := _tex_box(tex("Hide"), HIDE_EDGE, pad + 4.0, pad * 0.75 + 6.0, Color(0.86, 0.83, 0.8, 0.985))
+	s.set_expand_margin_all(16.0)
 	return s
 
 
+## A shallow place scraped in the hide or the stone: item cells, rows, fields.
 static func cell_box(tint: Color = Color.WHITE, pad: float = 8.0) -> StyleBoxFlat:
 	var hot := tint.r > 1.05
-	var s := flat(Color(PINE if hot else Color("#202d30"), tint.a),
-		Color(GOLD_HI if hot else BONE, (0.85 if hot else 0.16) * tint.a), 1, 2, pad)
+	var s := flat(Color(Color("#4A3422") if hot else Color("#2B2119"), tint.a * (1.0 if hot else 0.92)),
+		Color(GOLD_HI if hot else BONE, (0.75 if hot else 0.13) * tint.a), 1, 3, pad)
+	s.content_margin_top = pad
+	s.content_margin_bottom = pad
+	return s
+
+
+## The chosen row or card: lit from the fire side.
+static func chosen_box(pad: float = 8.0) -> StyleBoxFlat:
+	var s := flat(Color("#5A3D22"), GOLD_HI, 1, 3, pad)
+	s.border_width_left = 5
 	s.content_margin_top = pad
 	s.content_margin_bottom = pad
 	return s
@@ -270,7 +273,7 @@ static func _build(hc: bool) -> Theme:
 	t.set_stylebox("disabled", "MenuButtonBig", flat(Color.TRANSPARENT, Color.TRANSPARENT, 0, 0, 22.0))
 
 	for type in ["PanelContainer", "Panel"]:
-		t.set_stylebox("panel", type, slab_box(26.0) if not hc else panel_style(bg_a))
+		t.set_stylebox("panel", type, slab_box(26.0) as StyleBox if not hc else panel_style(bg_a) as StyleBox)
 	t.set_stylebox("panel", "TooltipPanel", flat(Color(INK, 0.97), Color(GOLD, 0.5), 1, 3, 12.0))
 	t.set_color("font_color", "TooltipLabel", text)
 	t.set_font_size("font_size", "TooltipLabel", 16)
@@ -310,6 +313,13 @@ static func _build(hc: bool) -> Theme:
 	t.set_color("font_hover_color", "PopupMenu", Color.WHITE)
 
 	t.set_stylebox("panel", "ScrollContainer", StyleBoxEmpty.new())
+	# a thin bar that keeps its distance from what it scrolls
+	for part: Array in [["scroll", Color(0, 0, 0, 0.35)], ["grabber", Color(BONE, 0.35)], ["grabber_highlight", GOLD], ["grabber_pressed", GOLD_HI]]:
+		var rail := flat(part[1], Color.TRANSPARENT, 0, 2, 0.0)
+		rail.content_margin_left = 9
+		rail.content_margin_right = 9
+		rail.expand_margin_left = -12
+		t.set_stylebox(part[0], "VScrollBar", rail)
 	t.set_constant("separation", "VBoxContainer", 8)
 	t.set_constant("separation", "HBoxContainer", 10)
 	t.set_stylebox("separator", "HSeparator", flat(Color(OCHRE, 0.25), Color.TRANSPARENT, 0, 0, 0.0))
@@ -326,9 +336,14 @@ static func fit_canvas(canvas: Control, available: Vector2) -> void:
 	canvas.offset_bottom = available.y / k - available.y
 
 
-## Fade overlays, including when the scene tree is paused.
+## Fade overlays, including when the scene tree is paused. A screen opened again while it still fades out stays open.
 static func show_animated(c: Control, visible: bool) -> Tween:
+	if c.has_meta("fade"):
+		var old: Tween = c.get_meta("fade")
+		if old and old.is_valid():
+			old.kill()
 	var tw := c.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	c.set_meta("fade", tw)
 	if visible:
 		c.visible = true
 		c.modulate.a = 0.0
@@ -337,6 +352,91 @@ static func show_animated(c: Control, visible: bool) -> Tween:
 		tw.tween_property(c, "modulate:a", 0.0, ANIM * 0.8).set_trans(Tween.TRANS_SINE)
 		tw.tween_callback(func() -> void: c.visible = false)
 	return tw
+
+
+## The head of a page: its name, a line under it, a stroke of paint. Add more to the returned row, on the right.
+static func page_head(parent: Container, title: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 22)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(row)
+	var t := caption(title.to_upper(), 32, GOLD_HI, 600, 2)
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(t)
+	parent.add_child(paint_rule(5.0, Color(GOLD, 0.75)))
+	return row
+
+
+static func paint_rule(height: float = 4.0, color: Color = Color(BONE, 0.2)) -> TextureRect:
+	var r := TextureRect.new()
+	r.texture = tex("Stroke")
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_SCALE
+	r.custom_minimum_size.y = height
+	r.modulate = color
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return r
+
+
+## A picture that fits its box and lets the mouse through.
+static func picture(t: Texture2D, px: float, line_icon := false) -> TextureRect:
+	var r := TextureRect.new()
+	r.texture = t
+	r.custom_minimum_size = Vector2(px, px)
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED if line_icon else TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	r.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return r
+
+
+## The one thing a page is for: a bone-pale stroke with dark letters.
+static func main_button(text: String) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(0, 56)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.focus_mode = Control.FOCUS_ALL
+	for look: Array in [["normal", Color("#E6D7B8")], ["hover", Color("#FFF0D2")], ["pressed", GOLD], ["hover_pressed", GOLD],
+			["disabled", Color(0.42, 0.36, 0.28, 0.6)]]:
+		b.add_theme_stylebox_override(look[0], stroke_box(look[1], 24.0, 10.0))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(c, INK)
+	b.add_theme_color_override("font_disabled_color", Color(BONE, 0.45))
+	b.add_theme_constant_override("outline_size", 0)
+	b.add_theme_font_override("font", display_font(600, 2))
+	b.add_theme_font_size_override("font_size", 24)
+	return b
+
+
+## A tab in a strip: icon and word; the chosen one lies on a stroke of ochre. count > 0 is shown after the word.
+static func paint_tab(b: Button, icon_name: String, text: String, on: bool, count := 0) -> void:
+	b.focus_mode = Control.FOCUS_NONE
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.text = text + ("   %d" % count if count > 0 else "")
+	b.add_theme_font_override("font", display_font(500, 1))
+	b.add_theme_font_size_override("font_size", 17)
+	b.add_theme_constant_override("h_separation", 9)
+	b.add_theme_constant_override("outline_size", 0)
+	var ink := INK if on else BONE
+	var idle := cell_box(Color(1, 1, 1, 0.75), 16.0)
+	idle.content_margin_top = 8
+	idle.content_margin_bottom = 8
+	var sel := stroke_box(GOLD, 16.0, 8.0)
+	sel.expand_margin_left = 6  # its dry end runs out past the word
+	sel.expand_margin_right = 14
+	var hov := cell_box(Color(1.5, 1.3, 1.1), 16.0)
+	hov.content_margin_top = 8
+	hov.content_margin_bottom = 8
+	for st in ["normal", "pressed", "focus", "disabled", "hover_pressed"]:
+		b.add_theme_stylebox_override(st, sel if on else (StyleBoxEmpty.new() as StyleBox if st == "focus" else idle as StyleBox))
+	b.add_theme_stylebox_override("hover", sel if on else hov as StyleBox)
+	for c in ["font_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+		b.add_theme_color_override(c, ink)
+	b.add_theme_color_override("font_hover_color", ink if on else GOLD_HI)
+	b.add_theme_color_override("icon_hover_color", Color.WHITE)
+	b.icon = icon(icon_name, ink if on else Color(BONE, 0.85), 20)
 
 
 static func label(text: String, variation: String = "") -> Label:

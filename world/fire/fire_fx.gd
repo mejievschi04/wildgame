@@ -26,7 +26,7 @@ const PRESETS := {
 		"embers": true, "logs": 4, "sound_db": 2.0, "local": false},
 	&"torch": {"flames": 8, "flame_size": Vector2(0.13, 0.26), "flame_life": 0.5, "flame_r": 0.025,
 		"base": 0, "base_size": Vector2.ZERO, "base_r": 0.0, "sparks": 5, "smoke": 10, "smoke_life": 3.5,
-		"smoke_size": 0.45, "ash": 0, "light": 1.5, "range": 9.0, "light_y": 0.12, "haze": Vector2.ZERO,
+		"smoke_size": 0.45, "ash": 0, "light": 2.1, "range": 13.0, "light_y": 0.12, "haze": Vector2.ZERO,
 		"embers": false, "logs": 0, "sound_db": -8.0, "local": true},
 	&"kiln": {"flames": 8, "flame_size": Vector2(0.3, 0.45), "flame_life": 0.7, "flame_r": 0.12,
 		"base": 8, "base_size": Vector2(0.2, 0.18), "base_r": 0.16, "sparks": 10, "smoke": 36, "smoke_life": 12.0,
@@ -99,8 +99,6 @@ var _shown: Dictionary = {}   # last values pushed to the renderer (skip unchang
 var _built := false
 
 static var _flicker: FastNoiseLite
-static var _pop_streams: Array[AudioStream] = []
-static var _hiss_stream: AudioStream
 
 
 func _ready() -> void:
@@ -206,7 +204,7 @@ func _build() -> void:
 	if sound_enabled:
 		_loop = _player(Sfx.stream(&"fire_loop"), 4.0 * sqrt(s), 30.0 * sqrt(s))
 		_pops = _player(null, 3.0 * sqrt(s), 24.0 * sqrt(s))
-		_hiss = _player(_hiss_loop(), 3.0, 20.0)
+		_hiss = _player(Sfx.stream(&"fire_hiss_loop"), 3.0, 20.0)
 
 
 func _emitter(n: String, amount: int, life: float, mesh: Mesh, pm: ParticleProcessMaterial) -> GPUParticles3D:
@@ -533,7 +531,7 @@ func _audio(dt: float) -> void:
 		_pop_t -= dt * (0.4 + i)
 		if _pop_t <= 0.0:
 			_pop_t = randf_range(0.35, 2.8)
-			_pops.stream = _random_pop()
+			_pops.stream = Sfx.variant(&"fire_crackle")
 			_pops.pitch_scale = randf_range(0.75, 1.35)
 			_pops.volume_db = vol_base - 4.0 + randf_range(-6.0, 3.0) + linear_to_db(clampf(maxf(i, _ember * 0.5), 0.1, 1.2))
 			_pops.play()
@@ -551,30 +549,3 @@ func _stop_audio() -> void:
 	for a in [_loop, _pops, _hiss]:
 		if a and a.playing:
 			a.stop()
-
-
-## Short cracks of resin and splitting wood, synthesized once in several variants (and the recorded crackle):
-## one is picked at random each time, with its own pitch and loudness, so no two pops sound alike.
-static func _random_pop() -> AudioStream:
-	if _pop_streams.is_empty():
-		for k in 7:
-			var b := SoundSynth.noise(0.05 + 0.02 * (k % 3), 7500.0 - k * 500.0, 1800.0 + k * 150.0, 0.0004, 0.008 + k * 0.002, 1.0, 900 + k)
-			if k % 2 == 0:
-				SoundSynth.mix(b, SoundSynth.noise(0.03, 3000.0, 300.0, 0.0005, 0.012, 0.5, 950 + k), 0.004)
-			_pop_streams.append(SoundSynth.to_stream(SoundSynth.normalize(b, 0.8)))
-		var rec := load("res://assets/audio/AMB_Campfire_Crackle.wav") as AudioStream
-		if rec:
-			_pop_streams.append(rec)
-	return _pop_streams[randi() % _pop_streams.size()]
-
-
-static func _hiss_loop() -> AudioStream:
-	if _hiss_stream == null:
-		var b := SoundSynth.noise(3.0, 9000.0, 2500.0, 0.0, 99.0, 0.6, 1201)
-		var rng := RandomNumberGenerator.new()
-		rng.seed = 1202
-		for k in 40:  # droplets spitting on the coals
-			SoundSynth.mix(b, SoundSynth.noise(0.04, 6000.0, 1500.0, 0.001, 0.02, rng.randf_range(0.3, 0.8), 1210 + k), rng.randf_range(0.0, 2.9))
-		var w := SoundSynth.to_stream(SoundSynth.make_loop(SoundSynth.normalize(b, 0.45), 0.25), true)
-		_hiss_stream = w
-	return _hiss_stream

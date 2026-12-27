@@ -13,78 +13,15 @@ const HOLD := {
 	# empty hands (HandModels.build_bare): the right fist low on the right, knuckles up and forward
 	&"": [Vector3(0.06, 0.0, 0.12), Vector3(30, 0, 70), 1.0],
 }
-## Copper tools are held, drawn and swung as the stone tool they copy, until they have a model or a profile of their own.
+## Copper tools have their own models (tools/blender/tripo_items.py) and are held and swung as the stone tool they copy,
+## until they get a profile of their own.
 const COPPER_OF := {&"copper_axe": &"stone_axe", &"copper_knife": &"flint_knife", &"copper_spear": &"spear",
 	&"copper_pick": &"stone_pick"}
-## The striking part of each copper tool in its model's space: these triangles are drawn in copper, the rest stays.
-const COPPER_PARTS := {
-	&"copper_axe": [AABB(Vector3(-0.3, 0.2, -0.2), Vector3(0.23, 0.4, 0.4)), AABB(Vector3(0.06, 0.24, -0.2), Vector3(0.2, 0.3, 0.4))],
-	&"copper_knife": [AABB(Vector3(-0.1, 0.07, -0.1), Vector3(0.2, 0.2, 0.2))],
-	&"copper_spear": [AABB(Vector3(-0.2, 0.98, -0.2), Vector3(0.4, 0.5, 0.4))],
-	&"copper_pick": [AABB(Vector3(-0.3, 0.35, -0.1), Vector3(0.25, 0.25, 0.2)), AABB(Vector3(0.058, 0.35, -0.1), Vector3(0.2, 0.25, 0.2))],
-}
-const COPPER_COLOR := Color(0.78, 0.4, 0.23)
 static var _profiles: Dictionary = {}
-static var _copper_meshes: Dictionary = {}
 
 
 static func model_path(id: StringName) -> String:
-	var path := AssetLib.item_model_path(id)
-	return path if path != "" or not COPPER_OF.has(id) else AssetLib.item_model_path(COPPER_OF[id])
-
-
-static func _copper_head(id: StringName, model: Node3D) -> void:
-	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-		var key := "%s:%s" % [id, mi.name]
-		if not _copper_meshes.has(key):
-			_copper_meshes[key] = _split_copper(mi, COPPER_PARTS[id])
-		mi.mesh = _copper_meshes[key]
-
-
-static func _split_copper(mi: MeshInstance3D, parts: Array) -> ArrayMesh:
-	var out := ArrayMesh.new()
-	for s in mi.mesh.get_surface_count():
-		var arrays := mi.mesh.surface_get_arrays(s)
-		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-		var kept := PackedInt32Array()
-		var copper := PackedInt32Array()
-		for t in range(0, indices.size() - 2, 3):
-			var tri := indices.slice(t, t + 3)
-			var mid := (verts[tri[0]] + verts[tri[1]] + verts[tri[2]]) / 3.0
-			if parts.any(func(part: AABB) -> bool: return part.has_point(mid)):
-				copper.append_array(tri)
-			else:
-				kept.append_array(tri)
-		var base := mi.get_active_material(s)
-		_add_surface(out, arrays, kept, base)
-		_add_surface(out, arrays, copper, _copper_material(base))
-	return out
-
-
-static func _add_surface(out: ArrayMesh, arrays: Array, indices: PackedInt32Array, mat: Material) -> void:
-	if indices.is_empty():
-		return
-	var part := arrays.duplicate()
-	part[Mesh.ARRAY_INDEX] = indices
-	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, part)
-	out.surface_set_material(out.get_surface_count() - 1, mat)
-
-
-static func _copper_material(base: Material) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = COPPER_COLOR
-	mat.metallic = 0.8
-	mat.roughness = 0.42
-	var worked := base as BaseMaterial3D
-	if worked != null and worked.normal_enabled:
-		mat.normal_enabled = true
-		mat.normal_texture = worked.normal_texture
-		mat.normal_scale = worked.normal_scale
-		mat.uv1_scale = worked.uv1_scale
-		mat.uv1_offset = worked.uv1_offset
-		mat.cull_mode = worked.cull_mode
-	return mat
+	return AssetLib.item_model_path(id)
 
 
 ## The item's profile (cached); an item without one gets a neutral default so nothing breaks.
@@ -133,7 +70,9 @@ const HAND_SCALE := 1.18
 const BOW_SCALE_UP := 1.0
 ## The player's skinned forearm and hand (tools/blender/gen_fp_hand.py): rest pose closed round a handle, with
 ## the poses Grip / Open / Fist as animations. The left hand is the same model mirrored (mirror_left).
-const HAND_PATH := "res://assets/models/humans/SM_FP_Hand_R.gltf"
+const HAND_PATH := "res://assets/models/humans/SM_FP_Arm_Hero.gltf"
+## The arms drawn now: the armours have bracers of their own (PlayerBody.WORN_ARMS). All are skinned to one skeleton.
+static var arm := HAND_PATH
 ## How fast the fingers move between poses (seconds).
 const FINGER_BLEND := 0.14
 ## Items held without the right hand drawn (the bow is held in the left hand; small stones are thrown).
@@ -264,7 +203,7 @@ static func build_bare() -> Node3D:
 	m.rotation_degrees = BARE_R_ROT
 	m.scale = Vector3.ONE * VIEW_SCALE
 	root.add_child(m)
-	var right := AssetLib.instance(HAND_PATH)
+	var right := AssetLib.instance(arm)
 	right.name = "Hand"
 	ArmIK.attach(right, 1.0)
 	right.scale = Vector3.ONE * HAND_SCALE
@@ -276,7 +215,7 @@ static func build_bare() -> Node3D:
 	lm.position = BARE_L
 	lm.rotation_degrees = BARE_L_ROT
 	root.add_child(lm)
-	var left := AssetLib.instance(HAND_PATH)
+	var left := AssetLib.instance(arm)
 	left.name = "HandL"
 	ArmIK.attach(left, -1.0)
 	left.rotation_degrees = Vector3(0, _forearm_yaw(lm.basis, FOREARM_TOWARD_L), 0)
@@ -304,8 +243,6 @@ static func build(id: StringName) -> Node3D:
 	if path != "":
 		var m := AssetLib.instance(path)
 		m.name = "Model"
-		if COPPER_OF.has(id) and AssetLib.item_model_path(id) == "":
-			_copper_head(id, m)
 		var prof := profile(id)
 		if id in LEFT_HAND:
 			var pose: Array = HOLD[id]
@@ -321,7 +258,7 @@ static func build(id: StringName) -> Node3D:
 		root.add_child(m)
 		if prof.show_hand and id not in LEFT_HAND and ResourceLoader.exists(HAND_PATH):
 			# The player's own hand around the grip: a child of the item, so it follows its hold pose and swings.
-			var hand := AssetLib.instance(HAND_PATH)
+			var hand := AssetLib.instance(arm)
 			hand.name = "Hand"
 			ArmIK.attach(hand, 1.0)
 			hand.basis = prof.hand_basis()
@@ -344,7 +281,7 @@ static func build(id: StringName) -> Node3D:
 			FingerAdjust.attach(hand, curls)
 		if prof.left_hand and id not in LEFT_HAND and ResourceLoader.exists(HAND_PATH):
 			# the second hand of a two-handed hold: the right hand mirrored, closed on the haft further forward
-			var lh := AssetLib.instance(HAND_PATH)
+			var lh := AssetLib.instance(arm)
 			lh.name = "HandL"
 			lh.position = Vector3(0.0, prof.left_grip_offset, 0.0)
 			var yaw := _forearm_yaw(prof.item_basis(), prof.left_forearm, true) + prof.left_roll
@@ -356,7 +293,7 @@ static func build(id: StringName) -> Node3D:
 			FingerAdjust.attach(lh, PackedFloat32Array([lc * 0.5, lc, lc, lc, lc]))
 		if id in LEFT_HAND and ResourceLoader.exists(HAND_PATH):
 			# the bow hand: round the grip at the model's origin, forearm toward the lower left
-			var left := AssetLib.instance(HAND_PATH)
+			var left := AssetLib.instance(arm)
 			left.name = "HandL"
 			ArmIK.attach(left, -1.0)
 			left.rotation_degrees = Vector3(0, _forearm_yaw(m.basis, FOREARM_TOWARD_L), 0)
@@ -494,8 +431,49 @@ static func swing_pivot(id: StringName) -> Vector3:
 static var _view_mats: Dictionary = {}
 
 
+## The left hand is the right one mirrored: a two-sided cloth takes its normals the wrong way round there and goes
+## black, so it is drawn from its outer side only.
+static func _one_sided(m: BaseMaterial3D) -> BaseMaterial3D:
+	if m.cull_mode != BaseMaterial3D.CULL_DISABLED:
+		return m
+	var key := [m, &"mirrored"]
+	if not _view_mats.has(key):
+		var d := m.duplicate() as BaseMaterial3D
+		d.cull_mode = BaseMaterial3D.CULL_BACK
+		_view_mats[key] = d
+	return _view_mats[key]
+
+
+## Puts the arms of `path` on every hand built under `root`: only the skin changes, the poses and holds go on.
+static func wear(root: Node, path: String) -> void:
+	arm = path
+	if root == null or not ResourceLoader.exists(path):
+		return
+	var from := AssetLib.instance(path)
+	var skin := from.find_children("SM_FP_Hand_R", "MeshInstance3D", true, false)[0] as MeshInstance3D
+	for mi: MeshInstance3D in root.find_children("SM_FP_Hand_R", "MeshInstance3D", true, false):
+		for s in mi.get_surface_override_material_count():
+			mi.set_surface_override_material(s, null)
+		mi.mesh = skin.mesh
+		mi.skin = skin.skin
+		HumanNPC._tune_skin(mi.get_parent())
+		_viewmodel_materials(mi.get_parent(), root)
+	from.free()
+
+
+static func _is_mirrored(n: Node3D, root: Node) -> bool:
+	var det := 1.0
+	var at: Node = n
+	while at is Node3D:
+		det *= signf((at as Node3D).basis.determinant())
+		if at == root:
+			break
+		at = at.get_parent()
+	return det < 0.0
+
+
 ## Viewmodel copies of the item's and hand's materials (z clip scale), shared by every build of the same item.
-static func _viewmodel_materials(root: Node) -> void:
+static func _viewmodel_materials(root: Node, top: Node = null) -> void:
 	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		for s in mi.mesh.get_surface_count():
 			var m := mi.get_active_material(s)
@@ -506,7 +484,10 @@ static func _viewmodel_materials(root: Node) -> void:
 				d.use_z_clip_scale = true
 				d.z_clip_scale = VIEW_Z_CLIP
 				_view_mats[m] = d
-			mi.set_surface_override_material(s, _view_mats[m])
+			var shown: BaseMaterial3D = _view_mats[m]
+			if _is_mirrored(mi, top if top else root):
+				shown = _one_sided(shown)
+			mi.set_surface_override_material(s, shown)
 
 
 ## The bow is placed in the camera's space, not by a hold pose, as Far Cry Primal shows it: low in the right half of
@@ -574,7 +555,7 @@ static func nock_arrow(bow_root: Node3D) -> Node3D:
 	if ResourceLoader.exists(HAND_PATH):
 		# the draw hand: its fist round the string (the string runs up the bow like a handle), forearm straight
 		# back toward the eye, a little behind the nock so the fingers hook the string
-		var hand := AssetLib.instance(HAND_PATH)
+		var hand := AssetLib.instance(arm)
 		hand.name = "DrawHand"
 		ArmIK.attach(hand, 1.0)
 		hand.position = Vector3(0.012, 0.0, 0.035)

@@ -1,7 +1,7 @@
 class_name MapAtlas
 extends RefCounted
 ## What the illustrated map (ui/map_relief.gdshader) draws, read once from the ground of this session:
-##   height  the live height grid (`ForestWorld._bake`: the bake, its river heads, the divide, what was dug before it was read)
+##   height  the live height grid (`ForestWorld._bake`: the bake, its river heads, what was dug before it was read)
 ##   water   distance to running water: R to a river's centre line, G to a creek's
 ##   forest  the world's canopy mask, as the terrain and the far forest use it
 ## The climate comes from the same biome maps the terrain shader reads. Nothing here renders the 3D world.
@@ -103,11 +103,12 @@ static func _water_image(creek_lines: Array[PackedVector3Array]) -> Image:
 	for river: Dictionary in ForestWorld.Layout.data.rivers:
 		var points: Array = river.points
 		var z0 := float(points[0][0])
+		var z1 := float(points[-1][0])
 		for y in RES:
 			var z := -ez + (y + 0.5) * step
-			if z < z0 - RIVER_REACH:
+			if z < z0 - RIVER_REACH or z > z1 + RIVER_REACH:
 				continue
-			var at := maxf(z, z0)
+			var at := clampf(z, z0, z1)
 			var cx := ForestWorld.Layout.river_x(river, at)
 			var slope := (ForestWorld.Layout.river_x(river, at + 2.0) - ForestWorld.Layout.river_x(river, at - 2.0)) * 0.25
 			var lean := sqrt(1.0 + slope * slope)

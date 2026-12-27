@@ -1,8 +1,5 @@
 extends TestCase
-## First night: one evening at camp, the campaign's three fires, dawn under the canopy Atek built.
-
-const CampaignScript := preload("res://world/campaign.gd")
-const SIGNAL_IDS: Array[String] = ["signal_south", "signal_mid", "signal_north"]
+## First night: one evening at camp, dawn under a canopy of one's own.
 
 
 func _session(hour: float) -> GameSession:
@@ -113,57 +110,6 @@ func test_a_new_game_starts_the_night() -> void:
 	eq(world.day_night.time_hours, FirstNight.START_HOUR, "a new game starts in the evening")
 	check(not world.day_night.is_night(), "the evening is before the wolf's night")
 	check("JOURNAL_START" in world.journal, "the opening journal line is still written")
-	_drop(night, session)
-
-
-func test_the_evening_uses_the_campaign_fires() -> void:
-	var session := _session(FirstNight.START_HOUR)
-	session.world.day_night.frozen = false
-	var campaign = CampaignScript.new()
-	campaign.name = "Campaign"
-	campaign.world = session.world
-	session.world.campaign = campaign
-	session.world.add_child(campaign)
-	var structures := session.world.structures_root
-	session.world.remove_child(structures)
-	tree.root.add_child(structures)
-	var night := FirstNight.start(session)
-	eq(FirstNightKit.RECIPES[0], &"stone_axe", "the evening kit starts with the stone axe")
-	eq(FirstNightKit.RECIPES[1], &"bandage", "the evening kit includes the bandage")
-	eq(FirstNightKit.PIECES[0], &"campfire", "the evening kit includes the campfire")
-	eq(FirstNightKit.PIECES[1], &"canopy", "the evening kit includes the canopy")
-	campaign.tick()
-	eq(campaign.stage, 0, "18:00 is before the signal")
-	check(campaign.signal_fire("signal_mid") == null, "the far bank is dark at dusk")
-	session.world.day_night.time_hours = 20.6
-	campaign.tick()
-	eq(campaign.stage, 1, "night lights the three fires")
-	check("JOURNAL_SIGNAL" in session.world.journal, "the signal is the campaign's journal line")
-	var bank: Vector2 = campaign.far_bank(0.0)
-	for id in SIGNAL_IDS:
-		var fire: Campfire = campaign.signal_fire(id)
-		check(fire != null and fire.is_lit() and fire.eternal, "%s is the campaign fire" % id)
-		if fire == null:
-			continue
-		check(fire.global_position.x > ForestWorld.SPAWN.x, "%s is across the river from camp" % id)
-		check(absf(fire.global_position.x - bank.x) < 30.0, "%s stands on the far bank" % id)
-	var south: Vector3 = campaign.signal_fire("signal_south").global_position
-	var mid: Vector3 = campaign.signal_fire("signal_mid").global_position
-	var north: Vector3 = campaign.signal_fire("signal_north").global_position
-	check(south.z < mid.z and mid.z < north.z, "the three fires follow the bank")
-	session.world.day_night.time_hours = 21.2
-	campaign.tick()
-	eq(campaign.stage, 2, "the middle fire goes out first")
-	check(not campaign.signal_fire("signal_mid").is_lit(), "the middle fire is out")
-	check(campaign.signal_fire("signal_south").is_lit() and campaign.signal_fire("signal_north").is_lit(), "the other two keep burning")
-	session.world.spawn_structure(&"piece", Transform3D(), {"piece": "canopy", "built": true}, "hide_canopy")
-	session.world.day_night.day = 2
-	session.world.day_night.time_hours = 5.5
-	night._process(0.016)
-	check(not session.world.day_night.is_night(), "05:30 is sunrise")
-	check(not night.won(), "the campaign's hideout is not the canopy that wins the night")
-	tree.root.remove_child(structures)
-	session.world.add_child(structures)
 	_drop(night, session)
 
 

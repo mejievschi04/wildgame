@@ -292,6 +292,65 @@
 		"strike_cost": 10,
 		"common": true
 	},
+	"hare": {
+		"diet": "prey",
+		"model": "res://assets/models/animals/SK_Hare.gltf",
+		"track": "paw",
+		"habitat": [
+			"ossara",
+			"tavren",
+			"meyra",
+			"kharum",
+			"aruun",
+			"steppe",
+			"tundra"
+		],
+		"jungle": true,
+		"tundra": true,
+		"group": [
+			1,
+			2
+		],
+		"max": 3,
+		"loot": {
+			"bone": 1,
+			"hide": 1,
+			"meat_raw": 1
+		},
+		"behavior": {
+			"freeze": 2,
+			"quiet": true,
+			"zigzag": 0.8
+		},
+		"mind": {
+			"bold": 0.1,
+			"curious": 0.2,
+			"aggressive": 0,
+			"memory": 200
+		},
+		"health": 12,
+		"radius": 0.1,
+		"length": 0.4,
+		"height": 0.35,
+		"walk": 1,
+		"run": 11,
+		"turn": 6,
+		"skull": 4,
+		"sight": 26,
+		"hearing": 30,
+		"smell": 24,
+		"fov": 320,
+		"spawn_min": 40,
+		"spawn_max": 80,
+		"min_wild": 0,
+		"respawn_h": 1,
+		"stability": 0.4,
+		"stamina": 100,
+		"stamina_regen": 10,
+		"run_cost": 9,
+		"strike_cost": 10,
+		"track_scale": 0.4
+	},
 	"lion": {
 		"diet": "predator",
 		"model": "res://assets/models/animals/SK_Lion_Textured.glb",
@@ -626,7 +685,13 @@
 				"weight": 1.5,
 				"cooldown": 1.3,
 				"pin": 1.5,
-				"when": "down"
+				"when": "down",
+				"lunge": [
+					0.6,
+					1,
+					1,
+					0
+				]
 			},
 			{
 				"clip": "attack_thrust",

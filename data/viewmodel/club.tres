@@ -5,9 +5,9 @@
 [resource]
 script = ExtResource("1_o3w8i")
 item_id = &"club"
-grip_position = Vector3(-0.04, 0.1, 0.12)
-handle_direction = Vector3(-0.55, 0.7, -0.45)
-forearm_direction = Vector3(0.818, -0.512, -0.264)
+grip_position = Vector3(0.0600, 0.0400, 0.0500)
+handle_direction = Vector3(-0.3861, 0.9057, -0.1751)
+forearm_direction = Vector3(-0.1129, -0.5706, 0.8134)
 light_move = &"side"
 heavy_move = &"overhead"
 mass = 1.3
@@ -16,7 +16,7 @@ bob = 0.9
 sprint = 1.25
 breath = 0.65
 length = 0.72
-handle_roll = 0.0
+handle_roll = -172.52
 wrist_bend = 0.0
 grip_point = Vector3(0.0, -0.09, 0.0)
 item_scale = 1.0

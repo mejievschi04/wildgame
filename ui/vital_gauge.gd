@@ -214,8 +214,6 @@ class Plate extends PanelContainer:
 			if s.has_condition(c):
 				hurt = true
 				parts.append(Loc.t("COND_%s" % String(c).to_upper()))
-		if player.inventory.is_overweight():
-			parts.append(Loc.t("HUD_OVERWEIGHT"))
 		_note.text = " · ".join(parts)
 		_note.add_theme_color_override("font_color", UITheme.BAD if hurt else Color(UITheme.BONE, 0.78))
 

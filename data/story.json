@@ -1,0 +1,707 @@
+{
+ "people": {
+  "ura": {
+   "model": "URA",
+   "tribe": "tua",
+   "camp": [
+    7,
+    -6
+   ],
+   "gift": [
+    "bandage",
+    1
+   ],
+   "chore": "pound",
+   "chore_seated": "warm"
+  },
+  "borg": {
+   "model": "BORG",
+   "tribe": "tua",
+   "camp": [
+    -8,
+    -7
+   ],
+   "gift": [
+    "flint",
+    2
+   ],
+   "chore": "chop",
+   "chore_seated": "knap"
+  },
+  "seya": {
+   "model": "SEYA",
+   "tribe": "tua",
+   "camp": [
+    10,
+    6
+   ],
+   "gift": [
+    "arrow",
+    4
+   ],
+   "chore": "sharpen",
+   "chore_seated": "sharpen"
+  },
+  "tikh": {
+   "model": "TIKH",
+   "tribe": "varkai",
+   "camp": [
+    -12,
+    8
+   ],
+   "gift": [
+    "torch",
+    1
+   ],
+   "chore": "scrape",
+   "chore_seated": "warm"
+  },
+  "holm": {
+   "model": "HOLM",
+   "tribe": "north",
+   "camp": [
+    4,
+    13
+   ],
+   "chore": "watch",
+   "chore_seated": "warm"
+  },
+  "irsa": {
+   "model": "IRSA",
+   "tribe": "kharum",
+   "camp": [
+    -4,
+    14
+   ],
+   "chore": "scrape",
+   "chore_seated": "warm"
+  },
+  "nua": {
+   "model": "NUA",
+   "tribe": "tua",
+   "camp": [
+    4,
+    -9
+   ],
+   "chore": "pick",
+   "chore_seated": "warm"
+  },
+  "feeder": {
+   "model": "CHIEF",
+   "tribe": "varkai",
+   "camp": [
+    0,
+    0
+   ]
+  },
+  "stray": {
+   "model": "GREY3",
+   "tribe": "varkai",
+   "camp": [
+    40,
+    -24
+   ],
+   "chore": "",
+   "chore_seated": ""
+  },
+  "dar": {
+   "model": "M2",
+   "tribe": "tua",
+   "camp": [
+    9,
+    2
+   ],
+   "chore": "",
+   "chore_seated": ""
+  }
+ },
+ "quests": [
+  {
+   "id": "white",
+   "steps": [
+    {
+     "id": "ura",
+     "do": "talk",
+     "who": "ura",
+     "lines": 3
+    },
+    {
+     "id": "axe",
+     "do": "have",
+     "items": {
+      "stone_axe": 1
+     }
+    },
+    {
+     "id": "fire",
+     "do": "fire"
+    },
+    {
+     "id": "stray",
+     "do": "judge",
+     "who": "stray",
+     "at": [
+      -621,
+      621
+     ],
+     "lines": 2,
+     "sit": true,
+     "release": true,
+     "end_gift": {
+      "club": 1
+     },
+     "glade": 4.5
+    },
+    {
+     "id": "roof",
+     "do": "shelter"
+    },
+    {
+     "id": "dawn",
+     "do": "dawn",
+     "nights": 1
+    }
+   ],
+   "join": [
+    "ura"
+   ]
+  },
+  {
+   "id": "smoke",
+   "steps": [
+    {
+     "id": "camp",
+     "do": "kill",
+     "n": 3,
+     "n_by": {
+      "flee": 4,
+      "lie": 5
+     },
+     "at": [
+      -901,
+      475
+     ],
+     "present": {
+      "who": "dar",
+      "at": [
+       -895,
+       481
+      ]
+     },
+     "known_if": [
+      "white",
+      "spare"
+     ],
+     "uncounted": true,
+     "glade": 15
+    },
+    {
+     "id": "free",
+     "do": "talk",
+     "who": "dar",
+     "at": [
+      -895,
+      481
+     ],
+     "lines": 2,
+     "sit": true,
+     "mate": "dar",
+     "gift": {
+      "bow": 1,
+      "arrow": 8
+     }
+    }
+   ]
+  },
+  {
+   "id": "traces",
+   "steps": [
+    {
+     "id": "look",
+     "do": "search",
+     "marks": [
+      [
+       -700,
+       480,
+       "sled"
+      ],
+      [
+       -790,
+       385,
+       "bundle"
+      ],
+      [
+       -850,
+       300,
+       "effigy"
+      ]
+     ]
+    },
+    {
+     "id": "borg",
+     "do": "talk",
+     "who": "borg",
+     "at": [
+      -930,
+      190
+     ],
+     "lines": 3
+    },
+    {
+     "id": "herbs",
+     "do": "have",
+     "items": {
+      "herb": 2,
+      "fiber": 4
+     },
+     "take": true,
+     "join": [
+      "borg"
+     ],
+     "at": [
+      -650,
+      620
+     ]
+    },
+    {
+     "id": "tell",
+     "do": "talk",
+     "who": "ura",
+     "lines": 2
+    }
+   ]
+  },
+  {
+   "id": "wolves",
+   "steps": [
+    {
+     "id": "go",
+     "do": "reach",
+     "at": [
+      -1000,
+      -170
+     ],
+     "r": 70
+    },
+    {
+     "id": "pack",
+     "do": "beast",
+     "species": "wolf",
+     "n": 3,
+     "at": [
+      -1080,
+      -300
+     ]
+    },
+    {
+     "id": "seya",
+     "do": "talk",
+     "who": "seya",
+     "at": [
+      -1105,
+      -325
+     ],
+     "join": [
+      "seya"
+     ],
+     "lines": 4
+    }
+   ]
+  },
+  {
+   "id": "bear",
+   "steps": [
+    {
+     "id": "torch",
+     "do": "have",
+     "items": {
+      "torch": 1
+     }
+    },
+    {
+     "id": "enter",
+     "do": "cave",
+     "cave": "kharum_cave"
+    },
+    {
+     "id": "walls",
+     "do": "search",
+     "cave": "kharum_cave",
+     "rooms": [
+      [
+       "hall",
+       "drawing"
+      ],
+      [
+       "bear_hall",
+       "bones"
+      ]
+     ]
+    },
+    {
+     "id": "read",
+     "do": "talk",
+     "who": "ura",
+     "lines": 4
+    }
+   ]
+  },
+  {
+   "id": "night",
+   "steps": [
+    {
+     "id": "stakes",
+     "do": "build",
+     "piece": "defensive_spikes",
+     "n": 2
+    },
+    {
+     "id": "raid",
+     "do": "raid",
+     "n": 4
+    },
+    {
+     "id": "seya",
+     "do": "talk",
+     "who": "seya",
+     "lines": 3
+    }
+   ]
+  },
+  {
+   "id": "ashes",
+   "steps": [
+    {
+     "id": "go",
+     "do": "reach",
+     "at": [
+      -1060,
+      1140
+     ],
+     "r": 60
+    },
+    {
+     "id": "look",
+     "do": "search",
+     "marks": [
+      [
+       -1100,
+       1185,
+       "cradle"
+      ],
+      [
+       -1118,
+       1222,
+       "drawing"
+      ],
+      [
+       -1070,
+       1215,
+       "bones"
+      ]
+     ]
+    },
+    {
+     "id": "kill",
+     "do": "kill",
+     "n": 3,
+     "at": [
+      -1062,
+      1168
+     ]
+    },
+    {
+     "id": "judge",
+     "do": "judge",
+     "who": "tikh",
+     "sit": true,
+     "at": [
+      -1112,
+      1165
+     ],
+     "spared_join": [
+      "tikh"
+     ],
+     "lines": 4
+    }
+   ]
+  },
+  {
+   "id": "tusks",
+   "steps": [
+    {
+     "id": "climb",
+     "do": "reach",
+     "at": [
+      -110,
+      -700
+     ],
+     "r": 90
+    },
+    {
+     "id": "holm",
+     "do": "talk",
+     "who": "holm",
+     "at": [
+      -125,
+      -862
+     ],
+     "lines": 4
+    },
+    {
+     "id": "cat",
+     "do": "resident",
+     "cave": "varkai_grotto",
+     "species": "smilodon"
+    },
+    {
+     "id": "back",
+     "do": "talk",
+     "who": "holm",
+     "at": [
+      -125,
+      -862
+     ],
+     "relation": {
+      "north": 75
+     },
+     "gift": {
+      "fur_cloak": 1
+     },
+     "lines": 3
+    }
+   ]
+  },
+  {
+   "id": "stone",
+   "steps": [
+    {
+     "id": "gorge",
+     "do": "reach",
+     "at": [
+      800,
+      -300
+     ],
+     "r": 80
+    },
+    {
+     "id": "irsa",
+     "do": "talk",
+     "who": "irsa",
+     "at": [
+      892,
+      -318
+     ],
+     "lines": 3
+    },
+    {
+     "id": "camp",
+     "do": "kill",
+     "n": 4,
+     "at": [
+      905,
+      -1040
+     ]
+    },
+    {
+     "id": "glass",
+     "do": "have",
+     "items": {
+      "obsidian": 3
+     },
+     "take": false
+    },
+    {
+     "id": "back",
+     "do": "talk",
+     "who": "irsa",
+     "at": [
+      892,
+      -318
+     ],
+     "relation": {
+      "kharum": 75
+     },
+     "gift": {
+      "bone_armor": 1
+     },
+     "lines": 3
+    }
+   ]
+  },
+  {
+   "id": "council",
+   "steps": [
+    {
+     "id": "hut",
+     "do": "build",
+     "piece": "hut",
+     "n": 1,
+     "join": [
+      "holm",
+      "irsa"
+     ]
+    },
+    {
+     "id": "holm",
+     "do": "talk",
+     "who": "holm",
+     "lines": 2
+    },
+    {
+     "id": "irsa",
+     "do": "talk",
+     "who": "irsa",
+     "lines": 2
+    },
+    {
+     "id": "ura",
+     "do": "talk",
+     "who": "ura",
+     "gift": {
+      "stitched_bandage": 3,
+      "arrow": 10,
+      "torch": 2
+     },
+     "lines": 2
+    }
+   ]
+  },
+  {
+   "id": "jungle",
+   "steps": [
+    {
+     "id": "pass",
+     "do": "reach",
+     "at": [
+      760,
+      1090
+     ],
+     "r": 80
+    },
+    {
+     "id": "totems",
+     "do": "search",
+     "marks": [
+      [
+       900,
+       1010,
+       "effigy"
+      ],
+      [
+       1080,
+       960,
+       "effigy"
+      ],
+      [
+       985,
+       905,
+       "effigy"
+      ]
+     ]
+    },
+    {
+     "id": "guard",
+     "do": "kill",
+     "n": 5,
+     "at": [
+      905,
+      860
+     ],
+     "chief": true
+    }
+   ]
+  },
+  {
+   "id": "belly",
+   "steps": [
+    {
+     "id": "enter",
+     "do": "cave",
+     "cave": "three_fires"
+    },
+    {
+     "id": "signs",
+     "do": "search",
+     "cave": "three_fires",
+     "rooms": [
+      [
+       "sanctuary",
+       "drawing"
+      ],
+      [
+       "burial",
+       "bones"
+      ]
+     ]
+    },
+    {
+     "id": "hall",
+     "do": "kill",
+     "n": 3,
+     "cave": "three_fires",
+     "room": "cavern"
+    },
+    {
+     "id": "feeder",
+     "do": "judge",
+     "who": "feeder",
+     "cave": "three_fires",
+     "room": "cavern_north",
+     "lines": 4
+    },
+    {
+     "id": "fight",
+     "do": "kill",
+     "n": 1,
+     "cave": "three_fires",
+     "room": "cavern_north",
+     "chief": true,
+     "body": "CHIEF",
+     "if": [
+      "belly",
+      "end"
+     ]
+    },
+    {
+     "id": "nua",
+     "do": "talk",
+     "who": "nua",
+     "cave": "three_fires",
+     "room": "cavern",
+     "join": [
+      "nua"
+     ],
+     "lines": 3
+    }
+   ]
+  },
+  {
+   "id": "home",
+   "steps": [
+    {
+     "id": "walk",
+     "do": "reach",
+     "at": [
+      -650,
+      620
+     ],
+     "r": 30
+    },
+    {
+     "id": "nua",
+     "do": "talk",
+     "who": "nua",
+     "lines": 2
+    },
+    {
+     "id": "ura",
+     "do": "talk",
+     "who": "ura",
+     "sit": true,
+     "lines": 2
+    }
+   ]
+  }
+ ]
+}

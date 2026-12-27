@@ -15,7 +15,7 @@ const BEGIN := 95.0  # = Vegetation.LOAD_RADIUS × CHUNK: real trees are always 
 const END_FADE := 140.0
 const IMPOSTOR_PX := 512
 const CACHE_DIR := "res://assets/textures/impostors"
-const PLACEMENT_CACHE := "user://world_layout_far_forest.bin"
+const PLACEMENT_CACHE := "user://realm_far_forest.bin"
 const VERSION := 14  # wider village clearings
 const SPAWN_CLEAR := 18.0
 const SPECIES := [&"spruce", &"pine", &"alder", &"jungle", &"palm"]

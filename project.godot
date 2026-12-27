@@ -75,11 +75,11 @@ snow_loading={
 }
 biome_a={
 "type": "sampler2D",
-"value": "res://assets/terrain/world_layout/biome_a.png"
+"value": "res://assets/terrain/realm/biome_a.png"
 }
 biome_b={
 "type": "sampler2D",
-"value": "res://assets/terrain/world_layout/biome_b.png"
+"value": "res://assets/terrain/realm/biome_b.png"
 }
 wind_strength={
 "type": "float",

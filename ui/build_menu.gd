@@ -1,12 +1,12 @@
 class_name BuildMenu
 extends Control
-## Radial build menu (GDD §12 "Build radial menu"). Mouse, keyboard (Tab/arrows) and gamepad focus work.
-## The centre shows a live, slowly turning 3D preview of the hovered piece (its own little world).
+## The building page: the trades as tabs, their pieces as cards, and on the stone the hovered one: a live, slowly turning
+## model (its own little world) and what it costs. Mouse, arrows and gamepad focus work. A click takes the blueprint.
 
 signal chosen(piece_id: StringName)
 signal closed
 
-## Hide board, one trade at a time: shelter, walls, camp, traps. The old ring no longer fits the pieces.
+const MARKS := ["hut", "log_wall", "fire", "snare"]
 const GROUPS := [
 	["BUILD_GROUP_SHELTER", ["hut", "house", "longhouse", "canopy", "lookout", "foundation"]],
 	["BUILD_GROUP_WALLS", ["wall", "log_wall", "mud_wall", "bone_wall", "doorway", "window_wall", "half_wall", "door", "pillar", "roof", "leaf_roof", "log_roof", "platform", "stairs", "ladder", "gable", "fence", "palisade", "defensive_spikes"]],
@@ -16,12 +16,12 @@ const GROUPS := [
 
 var player: Player
 var _buttons: Array[Button] = []
-var _list: VBoxContainer
+var _list: GridContainer
 var _group_buttons: Array[Button] = []
 var _shown := 0
 var _title: Label
 var _desc: Label
-var _cost: RichTextLabel
+var _cost: VBoxContainer
 var _pv_pivot: Node3D
 var _pv_cam: Camera3D
 var _pv_id: StringName = &""
@@ -32,83 +32,94 @@ func _ready() -> void:
 	theme = UITheme.get_theme(bool(Settings.get_value("accessibility", "high_contrast")))
 	visible = false
 	var dim := ColorRect.new()
-	dim.color = Color(0.035, 0.025, 0.016, 0.62)
+	dim.color = Color(UITheme.INK, 0.72)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
-	var board := PanelContainer.new()
-	board.set_anchors_preset(Control.PRESET_CENTER)
-	board.custom_minimum_size = Vector2(980, 560)
-	board.offset_left = -490
-	board.offset_top = -280
-	board.offset_right = 490
-	board.offset_bottom = 280
-	board.add_theme_stylebox_override("panel", UITheme.hide_box(28))
-	add_child(board)
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 22)
-	margin.add_theme_constant_override("margin_right", 22)
-	margin.add_theme_constant_override("margin_top", 18)
-	margin.add_theme_constant_override("margin_bottom", 16)
-	board.add_child(margin)
+	var canvas := Control.new()
+	canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(canvas)
+	resized.connect(func() -> void: UITheme.fit_canvas(canvas, size))
+	UITheme.fit_canvas(canvas, size)
 	var cols := HBoxContainer.new()
-	cols.add_theme_constant_override("separation", 18)
-	margin.add_child(cols)
-	var groups := VBoxContainer.new()
-	groups.custom_minimum_size = Vector2(168, 0)
-	groups.add_theme_constant_override("separation", 8)
-	cols.add_child(groups)
-	var head := UITheme.caption(Loc.t("BUILD_MENU_TITLE"), 18, UITheme.GOLD, 600)
-	groups.add_child(head)
+	cols.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cols.offset_left = 90
+	cols.offset_right = -90
+	cols.offset_top = 64
+	cols.offset_bottom = -70
+	cols.add_theme_constant_override("separation", 26)
+	canvas.add_child(cols)
+	var sheet := PanelContainer.new()
+	sheet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sheet.add_theme_stylebox_override("panel", UITheme.hide_box(32.0))
+	cols.add_child(sheet)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	sheet.add_child(v)
+	UITheme.page_head(v, Loc.t("BUILD_MENU_TITLE"))
+	var strip := HBoxContainer.new()
+	strip.add_theme_constant_override("separation", 8)
+	v.add_child(strip)
 	for i in GROUPS.size():
-		var gb := UITheme.button(Loc.t(GROUPS[i][0]), _show_group.bind(i))
-		gb.custom_minimum_size = Vector2(160, 42)
-		gb.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		groups.add_child(gb)
+		var gb := Button.new()
+		gb.custom_minimum_size.y = 46
+		gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		gb.pressed.connect(_show_group.bind(i))
+		gb.pressed.connect(Sfx.ui_click)
+		strip.add_child(gb)
 		_group_buttons.append(gb)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(280, 500)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	cols.add_child(scroll)
-	_list = VBoxContainer.new()
-	_list.add_theme_constant_override("separation", 6)
-	_list.custom_minimum_size = Vector2(260, 0)
+	v.add_child(scroll)
+	_list = GridContainer.new()
+	_list.columns = 2
+	_list.add_theme_constant_override("h_separation", 10)
+	_list.add_theme_constant_override("v_separation", 10)
+	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_list)
+	var hint := UITheme.caption(Loc.t("BUILD_MENU_HINT"), 15, Color(UITheme.BONE, 0.65), 400)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(hint)
+	var card := PanelContainer.new()
+	card.custom_minimum_size.x = 500
+	card.add_theme_stylebox_override("panel", UITheme.slab_box(26.0))
+	cols.add_child(card)
 	var info := VBoxContainer.new()
-	info.custom_minimum_size = Vector2(360, 0)
-	info.alignment = BoxContainer.ALIGNMENT_CENTER
-	cols.add_child(info)
-	info.add_child(_build_preview())
-	_title = UITheme.label("", "HeadingLabel")
-	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	info.add_theme_constant_override("separation", 10)
+	card.add_child(info)
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", UITheme.cell_box(Color.WHITE, 4.0))
+	frame.add_child(_build_preview())
+	info.add_child(frame)
+	_title = UITheme.caption("", 29, UITheme.BONE_HI, 600, 1)
 	info.add_child(_title)
 	_desc = UITheme.label("", "SmallLabel")
 	_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_desc.custom_minimum_size = Vector2(340, 72)
-	_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_desc.add_theme_color_override("font_color", Color(UITheme.BONE, 0.85))
 	info.add_child(_desc)
-	_cost = RichTextLabel.new()
-	_cost.bbcode_enabled = true
-	_cost.fit_content = true
-	_cost.scroll_active = false
-	_cost.custom_minimum_size = Vector2(340, 80)
-	_cost.add_theme_color_override("default_color", UITheme.BONE)
-	_cost.add_theme_font_size_override("normal_font_size", 16)
+	info.add_child(UITheme.paint_rule())
+	info.add_child(UITheme.caption(Loc.t("BUILD_COST").to_upper(), 14, UITheme.GOLD, 500, 2))
+	_cost = VBoxContainer.new()
+	_cost.add_theme_constant_override("separation", 6)
 	info.add_child(_cost)
-	var body := VitalGauge.Plate.new()
-	body.compact = true
-	body.player = player
-	info.add_child(body)
-	var hint := UITheme.label(Loc.t("BUILD_MENU_HINT"), "MutedLabel")
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	info.add_child(hint)
+	var bar := HBoxContainer.new()
+	bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bar.offset_top = -50
+	bar.offset_bottom = -14
+	bar.add_theme_constant_override("separation", 40)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	canvas.add_child(bar)
+	bar.add_child(UITheme.hint("@mouse_l", Loc.t("BUILD_TAKE")))
+	bar.add_child(UITheme.hint("Esc", Loc.t("INV_BAR_CLOSE")))
 	_show_group(0)
 
 
 ## Little 3D stage for the piece preview: own world, soft daylight, transparent background.
 func _build_preview() -> Control:
 	var holder := SubViewportContainer.new()
-	holder.custom_minimum_size = Vector2(330, 96)
+	holder.custom_minimum_size = Vector2(440, 300)
 	holder.stretch = true
 	var vp := SubViewport.new()
 	vp.own_world_3d = true
@@ -155,7 +166,7 @@ func _show_preview(id: StringName) -> void:
 		first = false
 	var c := box.get_center()
 	v.position = Vector3(-c.x, 0, -c.z)  # spin about the piece centre
-	var dist := box.size.length() * 1.35 + 0.6
+	var dist := box.size.length() * 1.5 + 0.6
 	_pv_cam.position = Vector3(0, c.y + dist * 0.42, dist)
 	_pv_cam.look_at(Vector3(0, c.y, 0))
 
@@ -168,23 +179,64 @@ func _process(delta: float) -> void:
 func _show_group(index: int) -> void:
 	_shown = index
 	for i in _group_buttons.size():
-		_group_buttons[i].modulate = UITheme.GOLD if i == index else Color.WHITE
+		UITheme.paint_tab(_group_buttons[i], MARKS[i], Loc.t(GROUPS[i][0]), i == index)
 	for c in _list.get_children():
 		c.queue_free()
 	_buttons.clear()
 	var ids := _visible_ids(index)
 	for raw in ids:
 		var id := StringName(str(raw))
-		var b := UITheme.button(Loc.t("BUILD_%s" % String(id).to_upper()), _choose.bind(id))
-		b.custom_minimum_size = Vector2(250, 40)
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.icon = UITheme.icon(String(id) if PrimalIcons.SVG.has(String(id)) else "tent", UITheme.BONE, 20)
-		b.mouse_entered.connect(_show_info.bind(id))
+		var b := _card(id)
+		b.mouse_entered.connect(b.grab_focus)  # one lit card, whether by mouse or by arrows
 		b.focus_entered.connect(_show_info.bind(id))
 		_list.add_child(b)
 		_buttons.append(b)
 	if not _buttons.is_empty():
 		_show_info(StringName(str(ids[0])))
+
+
+## Enough on him, or at least begun: brighter. The blueprint can be laid with nothing at all.
+func _card(id: StringName) -> Button:
+	var cost := ItemDB.piece_cost(id)
+	var b := UITheme.button("", _choose.bind(id))
+	b.custom_minimum_size.y = 74
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.add_theme_stylebox_override("focus", UITheme.chosen_box())
+	b.add_theme_stylebox_override("hover", UITheme.chosen_box())
+	var h := HBoxContainer.new()
+	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	h.offset_left = 14
+	h.offset_right = -10
+	h.add_theme_constant_override("separation", 14)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(h)
+	h.add_child(UITheme.picture(UITheme.icon(String(id) if PrimalIcons.SVG.has(String(id)) else "tent", UITheme.GOLD_HI, 32), 38, true))
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 2)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(v)
+	var name := UITheme.caption(Loc.t("BUILD_%s" % String(id).to_upper()), 18, UITheme.BONE_HI, 600)
+	name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(name)
+	var parts := HBoxContainer.new()
+	parts.add_theme_constant_override("separation", 12)
+	parts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(parts)
+	for item: StringName in cost:
+		var part := HBoxContainer.new()
+		part.add_theme_constant_override("separation", 3)
+		part.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		part.add_child(UITheme.picture(AssetLib.item_icon(item), 24))
+		var l := UITheme.caption(str(int(cost[item])), 14, UITheme.GOOD if _have(item) >= int(cost[item]) else Color(UITheme.BONE, 0.65), 500)
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		part.add_child(l)
+		parts.add_child(part)
+	return b
+
+
+func _have(item: StringName) -> int:
+	return player.inventory.count_of(item) if player else 0
 
 
 func open() -> void:
@@ -229,14 +281,24 @@ func _show_info(id: StringName) -> void:
 	_show_preview(id)
 	_title.text = Loc.t("BUILD_%s" % String(id).to_upper())
 	_desc.text = Loc.t("BUILD_%s_DESC" % String(id).to_upper())
-	var lines := PackedStringArray(["[center]" + Loc.t("BUILD_COST")])
+	for c in _cost.get_children():
+		c.queue_free()
 	var cost := ItemDB.piece_cost(id)
-	for item: StringName in cost.keys():
-		var have := player.inventory.count_of(item) if player else 0
+	for item: StringName in cost:
 		var need := int(cost[item])
-		lines.append("[color=%s]%s  %d / %d[/color]" % ["#B7C99A" if have >= need else "#D98B7A",
-			ItemDB.get_item(item).display_name(), mini(have, need), need])
-	_cost.text = "\n".join(lines) + "[/center]"
+		var ok := _have(item) >= need
+		var p := PanelContainer.new()
+		p.add_theme_stylebox_override("panel", UITheme.cell_box(Color(1, 1, 1, 0.9), 5.0))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		p.add_child(row)
+		row.add_child(UITheme.picture(AssetLib.item_icon(item), 38))
+		var l := UITheme.caption(ItemDB.get_item(item).display_name(), 16, UITheme.BONE, 500)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(l)
+		row.add_child(UITheme.caption("%d / %d" % [_have(item), need], 18, UITheme.GOOD if ok else UITheme.BAD, 600))
+		row.add_child(UITheme.picture(UITheme.icon("check" if ok else "cross", UITheme.GOOD if ok else UITheme.BAD, 20), 22, true))
+		_cost.add_child(p)
 
 
 func _unhandled_input(event: InputEvent) -> void:

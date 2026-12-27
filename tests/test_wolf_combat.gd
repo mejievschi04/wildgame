@@ -396,6 +396,38 @@ func test_wolf_clamps_jaw_and_collapses() -> void:
 	await tree.process_frame
 
 
+## A carcass lies on the ground: it used to hang at the height the animal stood at, its bones held to their old places.
+func test_the_dead_lie_on_the_ground() -> void:
+	var world := FlatTestWorld.new()
+	var floor_body := StaticBody3D.new()
+	var surface := CollisionShape3D.new()
+	surface.shape = WorldBoundaryShape3D.new()
+	floor_body.add_child(surface)
+	tree.root.add_child(floor_body)
+	for row: Array in [[&"deer", "RigPelvis_02"], [&"bear", "RigPelvis_02"], [&"bison", "Bone_Spine002_052"], [&"rhino", ""]]:
+		var beast := Animal.new()
+		beast.setup(row[0], world, Vector3.ZERO, 83)
+		tree.root.add_child(beast)
+		await tree.physics_frame
+		var sk := beast._skeleton()
+		var bone := sk.find_bone(row[1]) if row[1] != "" else -1
+		var stood := (sk.global_transform * sk.get_bone_global_pose(bone)).origin.y if bone >= 0 else 0.0
+		beast._push_v = Vector3(1.5, 0, 0)
+		beast.die(&"test")
+		for i in 480:
+			await tree.physics_frame
+		check(beast._ragdoll == null, "%s has come to rest" % row[0])
+		if bone >= 0:
+			var lies := (sk.global_transform * sk.get_bone_global_pose(bone)).origin.y
+			check(lies < stood * 0.72, "%s lies down (stood %.2f, lies %.2f)" % [row[0], stood, lies])
+		else:
+			check(beast._model.basis.y.normalized().y < 0.3, "%s is on its side" % row[0])
+		beast.queue_free()
+		await tree.process_frame
+	floor_body.queue_free()
+	world.free()
+
+
 func test_wolf_dies_while_falling() -> void:
 	var world := FlatTestWorld.new()
 	var wolf := Animal.new()

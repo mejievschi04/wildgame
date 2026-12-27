@@ -234,6 +234,7 @@ func _ready() -> void:
 	# "model_scale": the bought rig at true size (a cave bear stands half again as big as the brown bear it was made as)
 	_model.scale *= float(def.get("model_scale", 1.0))
 	add_child(_model)
+	Gore.own_layer(_model)
 	_fix_materials(_model)
 	var players := _model.find_children("*", "AnimationPlayer", true, false)
 	_anim = players[0] if not players.is_empty() else null
@@ -853,12 +854,14 @@ func die(cause: StringName) -> void:
 		falls._unlock_fall_pose()
 		if falls.ragdoll_fall(carry, 0.9, 0.5):
 			collision_layer = 4
+		elif not _rag_spec.is_empty() and _rag_spec[0] == null:
+			falls.tip_over()
 		else:
 			falls._lock_fall_pose()
 			_play("death", false)
 	voice(&"death", 10.0)
 	if world:
-		Gore.decal(world, global_position, 0.9)
+		Gore.decal(world, global_position, clampf(float(def.get("length", 1.4)) * 0.65, 0.3, 1.6))
 	died.emit(self)
 
 
@@ -1021,7 +1024,8 @@ func _physics_work(delta: float) -> void:
 			# always on the ground (snap_ground holds it there, so is_on_floor() never reports it): it slides to a stop
 			# or down a steep slope, never on and on with the last shove
 			_push_v = HitPhysics.corpse_slide(_push_v, n, delta)
-			HitPhysics.align_to_ground(_model, self, n, 1.0, delta)
+			if _hold == null and not falls.tipped:  # a limp body already lies as the ground is
+				HitPhysics.align_to_ground(_model, self, n, 1.0, delta)
 		velocity.x = _push_v.x
 		velocity.z = _push_v.z
 		move_and_slide()
@@ -1104,7 +1108,8 @@ func _physics_work(delta: float) -> void:
 ## Makes a sound (Sfx.play_animal: a dropped-in recording if there is one, and a subtitle), at most once per
 ## `cooldown` seconds per kind of sound.
 func voice(event: StringName, cooldown := 4.0) -> void:
-	if _uptime < float(_voice_next.get(event, -1.0)) or not is_inside_tree():
+	if _uptime < float(_voice_next.get(event, -1.0)) or not is_inside_tree() \
+			or behavior.has("quiet") and event not in [&"hurt", &"death"]:   # a hare only ever screams
 		return
 	_voice_next[event] = _uptime + cooldown
 	Sfx.play_animal(species, event, global_position + Vector3.UP * float(def.get("height", 1.0)) * 0.8)
@@ -1495,6 +1500,7 @@ func _blood_trail(delta: float) -> void:
 	var fresh := clampf(_bleed_t / 120.0, 0.2, 1.0)
 	var run := clampf(moving / 7.0, 0.0, 1.0)
 	var size := lerpf(0.07, 0.18, fresh) * lerpf(1.15, 0.75, run)
+	size *= 0.55 if max_health < 30.0 else 1.0
 	var along := Vector3.ZERO
 	if run > 0.3:
 		along = -global_transform.basis.z * lerpf(1.2, 2.3, run)

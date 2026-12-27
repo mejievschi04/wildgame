@@ -164,6 +164,8 @@ celule). Apa nu mai umple locurile unde tavanul coboară în ea (cel puțin 25 c
 
 ## Harum și Varkai mutate pe sistemul nou (8 decembrie)
 
+(Istoric. De atunci toate peșterile au fost mutate în lumea nouă cu `tools/move_caves.py`; uneltele vechi nu mai există.)
+
 Cele două peșteri vechi erau un șanț tăiat în teren de `bake_reference_world.py` (`gen_terrain.carve_caves`), cu un
 movilă înălțată peste el și un acoperiș de mesh (`world/cave.gd`). Acum sunt peșteri coapte ca Trei Focuri:
 

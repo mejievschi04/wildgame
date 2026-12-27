@@ -2,7 +2,7 @@ extends TestCase
 
 
 func test_stacking_and_overflow() -> void:
-	var inv := Inventory.new(3, 30.0)
+	var inv := Inventory.new(3)
 	eq(inv.add_item(&"stick", 25), 0, "25 sticks fit in one stack (limit 30)")
 	eq(inv.add_item(&"stick", 70), 5, "overflow beyond 3×30 returned")
 	eq(inv.count_of(&"stick"), 90, "total sticks")
@@ -41,12 +41,24 @@ func test_equip_and_wear() -> void:
 	check(not inv.equip_slot(0), "food is not equippable")
 
 
-func test_weight_factor() -> void:
-	var inv := Inventory.new(10, 10.0)
-	inv.add_item(&"wood", 6)  # 9 kg
-	near(inv.weight_factor(), 1.0, 0.001, "under limit → full speed")
-	inv.add_item(&"wood", 4)  # 15 kg = 1.5×
-	near(inv.weight_factor(), 0.5, 0.001, "1.5× limit → half speed")
+func test_bag_grows_and_is_saved() -> void:
+	var inv := Inventory.new()
+	eq(inv.size, 24, "the first bag")
+	check(not inv.enlarge(), "nothing to sew from")
+	inv.add_item(&"hide", 3)
+	inv.add_item(&"rope", 1)
+	check(inv.enlarge(), "a bigger bag is sewn")
+	eq(inv.size, 30, "it holds more")
+	eq(inv.count_of(&"hide"), 1, "two hides went into it")
+	inv.slots[29] = ItemStack.new(&"stone", 4)
+	var back := Inventory.new()
+	back.from_dict(JSON.parse_string(JSON.stringify(inv.to_dict())))
+	eq(back.size, 30, "the bag is saved")
+	eq(back.count_of(&"stone"), 4, "with what lies in its new slots")
+	back.from_dict({"slots": []})
+	eq(back.size, 24, "an older save has the first bag")
+	inv.bag = Inventory.BAGS.size()
+	check(inv.next_bag().is_empty() and not inv.can_enlarge(), "there is a biggest one")
 
 
 func test_swap_merges_stacks() -> void:
@@ -98,3 +110,44 @@ func test_weapon_wheel_and_cycling() -> void:
 	check(p.inventory.hand == null and is_equal_approx(Engine.time_scale, 1.0), "bare hands sector puts the weapon away, time back to normal")
 	s.queue_free()
 	await tree.process_frame
+
+
+## The bag's page lies still when nothing changes: rebuilt every frame, its buttons went before a click was over.
+func test_bag_page_rests_and_drops() -> void:
+	Game.pending_save = {}
+	var s: GameSession = load("res://scenes/game.tscn").instantiate()
+	tree.root.add_child(s)
+	for i in 4:
+		await tree.physics_frame
+	s.world.story.active = false
+	s.world.wildlife.enabled = false
+	for id: StringName in [&"stick", &"stone", &"fiber", &"flint"]:
+		s.player.inventory.add_item(id, 5)
+	var page := s.inventory_screen
+	page.open()
+	for i in 30:
+		await tree.process_frame
+	for slot in 4:
+		page._select(slot)
+		for i in 10:
+			await tree.process_frame
+		var built := [0]
+		var count := func(_c: Node) -> void: built[0] += 1
+		page._detail_buttons.child_entered_tree.connect(count)
+		for i in 20:
+			await tree.process_frame
+		page._detail_buttons.child_entered_tree.disconnect(count)
+		check(built[0] == 0, "the page is not rebuilt while nothing changes (slot %d)" % slot)
+	page._select(0)
+	for i in 5:
+		await tree.process_frame
+	var had := s.player.inventory.get_slot(0).count
+	(page._detail_buttons.get_child(-2) as Button).pressed.emit()
+	eq(s.player.inventory.get_slot(0).count, had - 1, "the small button drops one piece")
+	for i in 5:
+		await tree.process_frame
+	(page._detail_buttons.get_child(-1) as Button).pressed.emit()
+	check(s.player.inventory.get_slot(0) == null, "the big one drops the stack")
+	s.queue_free()
+	await tree.process_frame
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

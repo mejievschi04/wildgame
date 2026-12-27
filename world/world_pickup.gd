@@ -1,6 +1,6 @@
 class_name WorldPickup
 extends RigidBody3D
-## A dropped item stack lying in the world (PLACEHOLDER box visual tinted by the item colour).
+## A dropped item stack lying in the world, in its own model.
 
 var stack: ItemStack
 
@@ -14,19 +14,17 @@ func setup(p_stack: ItemStack) -> void:
 	mass = 1.0
 	continuous_cd = true
 	var path := AssetLib.item_model_path(&"arrow" if stack.get_data() and stack.get_data().has_tag(&"arrow") else stack.id)
-	var copper := path == "" and HandModels.COPPER_OF.has(stack.id)
-	if copper:
-		path = HandModels.model_path(stack.id)
 	var size := Vector3(0.3, 0.18, 0.3)
 	if path != "":
 		var m := AssetLib.instance(path)
-		if copper:
-			HandModels._copper_head(stack.id, m)
 		add_child(m)
 		var box := AssetLib.aabb(m)
 		# Lay long items (tools, sticks) on their side.
 		if box.size.y > maxf(box.size.x, box.size.z) * 1.5:
 			m.rotation_degrees = Vector3(90, 0, 0)
+			box = Transform3D(m.basis, Vector3.ZERO) * box
+		elif stack.id == &"fish_raw":   # the swimming fish's model: out of the water it lies on its side
+			m.rotation_degrees = Vector3(0, 0, 90)
 			box = Transform3D(m.basis, Vector3.ZERO) * box
 		m.position = -(box.position + box.size * 0.5)
 		size = box.size.max(Vector3(0.12, 0.08, 0.12))

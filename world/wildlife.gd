@@ -446,6 +446,8 @@ func _good_spot(x: float, z: float) -> bool:
 
 
 func _on_died(a: Animal) -> void:
+	if a.has_meta(&"staged"):
+		return
 	# A kill empties the species locally for a while; dangerous ones stay gone for good until then.
 	_set_cooldown(a.species, float(a.def.get("respawn_h", 4)))
 	if a.killed_by == &"player" and a.species == &"wolf":
@@ -475,7 +477,7 @@ func max_awareness() -> Dictionary:
 func save_state() -> Array:
 	var out: Array = []
 	for a: Animal in get_tree().get_nodes_in_group("carcass"):
-		if a.is_dead() and not a.butchered and not a.is_queued_for_deletion():
+		if a.is_dead() and not a.butchered and not a.has_meta(&"staged") and not a.is_queued_for_deletion():
 			out.append(a.save_state())
 	return out
 

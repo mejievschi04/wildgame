@@ -1,0 +1,161 @@
+import sys,os,glob,json
+sys.path.insert(0,sys.argv[2]); import cook; from cook import *
+cook.HERE=sys.argv[1]; OUT=sys.argv[3]
+for d in (OUT,OUT+'/animals'): os.makedirs(d,exist_ok=True)
+man={}; used=set()
+_s=cook.src
+def tsrc(k): used.add(str(k)); return _s(k)
+cook.src=tsrc
+def S(name,l,lv,lo=45):
+    # name e.g. Step_Grass
+    ps=[]
+    for i,x in enumerate(l,1):
+        p=f'SFX_{name}_{i:02d}.wav'; save(f'{OUT}/{p}',shot(x,lv,lo)); ps.append(p)
+    man[name]=ps
+def A(name,l,lv,lo=45):
+    for i,x in enumerate(l,1): save(f'{OUT}/animals/{name}_{i:02d}.wav',shot(x,lv,lo))
+    man['animals/'+name]=[name]*len(l)
+def L_(name,x): save(f'{OUT}/AMB_{name}_Loop.wav',x); man['AMB_'+name]=[f'AMB_{name}_Loop.wav']
+one=lambda k,**a: pick(k,**a)
+W=whole
+# ---- steps
+S('Step_Grass',W(4840)+W(4842)+W(4841)[:1]+best(2618,5,.12,.25)+best(2094,2,.15,.22),-15,90)
+S('Step_Leaves',best(2932,8,.25,.7,drop=22),-15,90)
+S('Step_Dirt',W(926)+W(927)+P(W(926),.92)+P(W(927),1.08)+F(best(2618,4,.12,.25),0,3500),-15,60)
+S('Step_Gravel',W(3751)+W(3752)+best(3753,6,.2,.33),-15,60)
+S('Step_Sand',F(W(4841)+W(4840)+W(3751)+W(3752)+P(W(4840),.85),0,2600),-16,60)
+S('Step_Rock',best(4113,6,.12,.22)+best(2096,2,.08,.14),-15,60)
+S('Step_Mud',W(4390)+best(6344,4,.2,.7),-15,60)
+S('Step_Snow',W(4399)+W(4401)+W(4398)+best(2193,5,.3,.6),-13,60)
+S('Step_Wood',W(928)+W(929)+best(6346,3,.1,.3)+P(W(928),.92),-16,50)
+S('Step_Water',best(5610,8,.12,.85,tail=.2),-12,90)
+# ---- blows on bodies
+S('Hit_Club',mix(W(634),W(1631),-1)+mix(W(636),W(2941),-1)+mix(W(1188),W(1632),-2)+mix(best(7201,2,.2,.4),W(636),-3),-11,40)
+S('Hit_Stab',W(629)+W(862)+mix(best(2223,3,.03,.1,tail=.2),W(1188),-5)+pick(3696,0,2,tail=.2),-12,60)
+S('Hit_Axe',best(6790,4,.3,.7)+mix(W(4393),W(5705),-3)+mix(best(5705,1,.2,.5),W(629),-3),-10,45)
+S('Hit_Bone',W(614)+W(617)+best(5706,2,.3,.55)+best(2222,2,.3,.6),-11,60)
+S('Body_Fall',one(3940)+W(3942)+mix(W(2940),W(716,b=.5),-8)+P(one(3940),.86),-10,35)
+# ---- wood on wood, shafts
+S('Parry',best(7225,6,.1,.3)+W(1296)+pick(1295,0,1),-12,70)
+S('Whoosh',W(1195)+W(4530)+W(4532)+pick(6070,0,4,tail=.15),-16,80)
+S('Whoosh_Heavy',W(4531)+W(5891)+W(4529)+best(4073,3,.35,.45),-14,50)
+# ---- the bow
+S('Bow_Draw',pick(1969,0,1,maxlen=1.0)+P(pick(5836,0,1,maxlen=.9),1.25)+P(pick(1968,0,1,maxlen=1.0),.9),-26,150)
+S('Bow_Release',mix(W(3485),W(1195),-6)+mix(W(3140,b=.6),W(3485),-4)+mix(P(W(3485),.88),W(4530),-6),-15,70)
+S('Arrow_Wood',mix(W(5210),pick(1295,0,1),-4)+mix(P(W(2859),1.1),W(5210),-3)+P(W(5210),1.12),-13,60)
+S('Arrow_Ground',mix(W(926),W(4842),-4)+mix(W(927),W(5210),-8)+mix(P(W(926),1.15),W(4840),-4),-17,60)
+S('Spear_Ground',mix(W(716,b=.45),W(926),-3)+mix(W(927),W(1550),-9),-14,45)
+# ---- wood, trees (the axe strokes: axe.py)
+S('Wood_Hit',W(1550)+W(1549)+W(5893)+pick(2221,0,1),-13,50)
+S('Branch_Break',W(3424)+W(5834)+pick(6731,0,2)+pick(7053,0,2),-13,80)
+S('Tree_Creak',pick(4377,0,1,maxlen=2.6)+pick(5836,0,1)+pick(6823,0,1,maxlen=3.3),-14,60)
+rs=[]
+for i,k in enumerate((3,4,7)):
+    x=pitch(pick(2240,k,1,maxlen=1.0)[0],.72); y=pitch(W(4531)[0] if i%2 else W(4529)[0],.75); n=int(1.05*SR); x=np.resize(x,n); y=np.resize(np.pad(y,(0,n)),n)
+    rs.append((x*10**(-level(x)/20)+.5*y*10**(-level(y)/20))*np.linspace(.12,1,n)**1.5)
+S('Tree_Rush',rs,-13,60)
+S('Tree_Landing',mix(W(2880),W(5837),-1)+mix(W(5837),W(2940),-1),-7,30)
+# ---- stone and earth
+S('Stone_Knock',mix(F(P(pick(4071,0,3,maxlen=.3),.55),0,6000),F(P(W(713,b=.5),1.15),0,5000),-2)+W(713,b=.6)+P(W(713,b=.6),1.2)+pick(258,0,1,maxlen=.5),-17,90)
+S('Stone_Break',pick(260,0,1)+pick(256,0,1)+pick(2886,0,1)+W(713),-10,50)
+S('Rockslide',W(714)+W(2889),-10,45)
+S('Dig',W(1777)+pick(3690,0,1,maxlen=.8)+pick(3690,1,1)+pick(2888,0,1,maxlen=.9)+W(716,b=.7),-14,60)
+# ---- foliage, cloth, hands
+S('Rustle',best(2240,5,.35,1.6)+W(5834)+pick(2878,0,1,maxlen=1.2),-19,120)
+S('Pickup',W(692)+W(2493)+W(1517)+pick(3434,0,2),-19,90)
+S('Cloth',W(2979,0,1.3)+pick(5526,0,2,maxlen=1.1)+pick(2978,0,1),-20,120)
+S('Butcher',mix(best(2222,2,.3,.6),W(1517),-6)+pick(5706,0,1)+pick(7207,0,1),-16,90)
+# ---- making things
+S('Craft_Wood',W(6732)+pick(6734,0,1)+pick(6734,3,1)+pick(2879,0,1)+pick(3065,0,1,maxlen=.9),-16,90)
+S('Craft_Stone',F(P(pick(4071,4,2,maxlen=.5),.6),0,6500)+P(pick(258,0,1),1.2)+P(W(713),1.25),-15,120)
+S('Craft_Hide',pick(5526,2,2,maxlen=1.0)+W(1517)+pick(1968,0,1,maxlen=.9)+pick(3434,1,1),-17,90)
+S('Craft_Fiber',W(5835,b=1.0)+pick(2240,1,2,maxlen=.8)+pick(2879,1,1),-17,120)
+S('Place',W(6733)+W(1548)+W(5856)+P(W(1548),.85),-15,50)
+S('Build',best(5631,3,.06,.1,tail=.3)+W(5893)+W(1549),-13,50)
+S('Dismantle',W(1546)+W(1551)+W(1547)+W(5946,b=1.4),-14,60)
+S('Collapse',mix(W(5946),W(1546),1)+mix(W(3946,0,2.6),W(5837),0),-9,35)
+S('Door',W(1901)+pick(7023,1,1,maxlen=1.4)+pick(7023,3,1,maxlen=1.4),-15,60)
+S('Tool_Break',mix(pick(6731,0,1,tail=.3),W(1550),-3)+mix(W(1547),pick(6731,1,1),0),-12,60)
+# ---- mouth
+S('Eat',[seqn(best(2131,8,.15,.6)[i:i+3],[.12,.1]) for i in (0,3,5)]+[seqn(best(1717,4,.3,.6)[:2],[.1])],-19,120)
+S('Drink',[filt(np.concatenate([x]),0) for x in W('d1')+W('d2')+W('d3')],-18,90)
+# ---- fire
+S('Fire_Ignite',W(4392)+W(2912),-13,50)
+S('Fire_Crackle',best(6465,6,.05,.3,tail=.1),-16,150)
+S('Fire_Hiss',W(7402,27,30)+W(7402,31,34),-16,400)
+# ---- people
+men=W(770)+W(3345)+W(4218)+W(1203)
+S('Hurt',men+P(W(770),.88)+P(W(3345),.92)+P(W(4218),.86),-15,90)
+S('Hurt_Woman',W(3343)+W(3361)+P(W(3343),.93)+P(W(3361),1.08),-16,120)
+S('Shout',W(1628)+W(4218)+W(1203)+W(4233)+P(W(1628),.88)+P(W(4233),1.1)+pick(2943,0,1,maxlen=.9),-13,90)
+S('Shout_Woman',W(1626)+W(4232)+P(W(1626),1.07)+P(W(4232),.93),-14,120)
+S('Raid_Cry',pick(872,0,1,maxlen=2.8)+W(4233)+P(pick(872,1,1,maxlen=2.8),.86)+P(W(1628),.82),-10,90)
+S('Raid_Call',P(pick(872,2,1,maxlen=2.0),.8)+P(W(4233),.8)+P(W(1628),.74)+P(W(3344),.8),-11,90)
+ch=[]
+for a,p in ((3,.92),(17,.86),(31,.98),(48,.8)): ch.append(fade(filt(pitch(_s(34)[int(a*SR):int((a+2.6)*SR)],p),160,2600),.15,.4))
+used.add('34'); S('Raid_Chatter',ch,-16,120)
+S('Raid_Scream',W(1204)+W(5753)+P(pick(1629,0,1),1.0)+P(W(1204),.86),-10,90)
+S('Death',pick(1629,0,1)+pick(1629,4,1)+P(W(1204),.8)+P(W(5753),.85),-12,90)
+S('Death_Woman',P(W(3361),.86)+P(W(4232),.84),-13,120)
+# ---- screens: wood, bone, hide
+S('UI_Click',W(5856)+pick(7089,0,1)+pick(6733,0,1),-20,150)
+S('UI_Open',W(7301)+pick(5526,3,1,maxlen=.7),-20,120)
+S('UI_Craft',pick(7089,1,1)+pick(2504,0,3),-18,120)
+# ---- far voices of the valley
+S('Far_Owl',pick(6780,0,5,maxlen=2.4,tail=.4),-14,250)
+S('Far_Raven',P(pick(2360,0,1),1,.93)+pick(2361,0,2,gap=.4,maxlen=1.5),-15,700)
+S('Far_Kite',pick(6765,0,3)+pick(4080,1,1),-15,800)
+S('Far_Branch',pick(7053,1,1)+pick(6731,1,1)+W(3424),-14,100)
+S('Thunder',W(5989,0,14,tail=3)+W(521,0,16,tail=3)+W(520,0,11,tail=3)+W(5991,0,8,tail=2),-9,25)
+# ---- beds (all level -20 dB; the game sets the mix)
+L_('Wind',loop(524,2,40,-20,lo=60,even=.4))
+L_('Grass_Wind',loop(1698,5,34,-20,lo=80,even=.4))
+L_('Birds',loop(977,2,44,-20,lo=500,even=.3))
+L_('Dawn_Birds',loop(2926,2,44,-20,lo=400,even=.3))
+L_('Crickets',loop(3596,2,40,-20,lo=700,even=.4))
+L_('Rain',loop(516,2,34,-20,lo=90,even=.3))
+L_('Rain_Leaves',loop(6784,5,34,-20,lo=120,even=.3))
+L_('Stream',loop(2897,1,30,-20,lo=100,even=.3))
+L_('River',loop(2896,1,34,-20,lo=60,even=.3))
+L_('Waterfall',loop(439,2,24,-20,lo=60,even=.3))
+L_('Campfire',loop(6465,3,30,-20,lo=70,even=.2))
+L_('Fire_Hiss',loop(7402,24,7,-20,x=1.5,lo=500,even=.4))
+L_('Cave_Wind',loop(524,2,24,-20,lo=60,hi=520,even=.2))
+L_('Cave_Wind_High',loop(1698,5,24,-20,lo=380,hi=1700,even=.2))
+L_('Cave_Sump',loop(np.concatenate(pick(6803,0,8,maxlen=2.4)),0,14,-20,x=1.5,lo=60,hi=3000))
+L_('Cave_Stream',loop(6067,1,24,-20,lo=100,even=.3))
+S('Cave_Drip',P(W(6674),1,1.2,.85)+pick(2890,1,3,tail=.4),-18,300)
+# ---- beasts
+t='w_tiger2'
+A('wolf_growl',pick(53,2,2)+pick(4662,0,1,maxlen=1.8)+pick(56,0,1),-14)
+A('wolf_attack',pick(53,4,1,maxlen=1.3)+P(pick(53,3,1),1.05)+P(pick(4662,0,1,maxlen=1.2),1.05),-12)
+A('wolf_hurt',P(pick(56,0,1,maxlen=.5),1.7)+P(pick(53,0,2),1.5),-13)
+A('wolf_death',P(pick(56,0,1),1.2)+P(pick(53,2,1),.8),-13)
+A('bear_growl',W(2252)+P(W(4276),.85)+P(W(4277),.8),-10)
+A('bear_roar',P(W(4275),.72)+P(pick(2251,0,1),.9),-8)
+A('bear_attack',P(W(4275),.85)+P(W(4277),.95),-9)
+A('bear_hurt',P(W(4276),1.05)+P(W(4275,b=.9),1.0),-11)
+A('bear_death',P(pick(2251,5,1),.8)+P(W(4276),.65),-11)
+tg=[cut(cook.src(t),a,min(b,a+2.2*SR)) for a,b in segs(src(t),22,.12) if .6<(b-a)/SR]
+tg=sorted(tg,key=lambda x:-level(x)); print('tiger',len(tg),[round(len(x)/SR,1) for x in tg])
+A('lion_roar',P(tg[:3],.74),-8); A('lion_attack',P(tg[3:6],.9),-9); A('lion_growl',P(tg[6:9],.78),-13); A('lion_hurt',P(tg[1:3],1.12),-11); A('lion_death',P(tg[4:5],.6),-11)
+A('smilodon_roar',P(tg[2:5],.64),-8); A('smilodon_attack',P(tg[:3],.82),-9); A('smilodon_growl',P(tg[8:11],.68),-13); A('smilodon_hurt',P(tg[3:5],1.0),-11); A('smilodon_death',P(tg[5:6],.54),-11)
+e=W('w_eleph')
+A('mammoth_roar',P(e,.72,.64),-7); A('mammoth_alarm',P(e,.85),-9); A('mammoth_call',P(pick(7209,1,1),.9),-10); A('mammoth_growl',P(pick(7209,1,1),.75)+P(W(148),.6),-11); A('mammoth_attack',P(e,.8),-7); A('mammoth_hurt',P(e,.95),-8); A('mammoth_death',P(pick(7209,0,1,maxlen=3.4),.8),-9)
+cow=[x for x in pick(1165,0,13,maxlen=2.4)]; cow=sorted(cow,key=lambda x:-level(x))
+A('bison_call',P(cow[3:5],.7),-13); A('bison_growl',P(cow[:2],.55),-12); A('bison_roar',P(cow[1:3],.6),-10); A('bison_alarm',P(W(7094),.7)+P(W(7093),.7),-13); A('bison_attack',P(W(7094),.62)+P(cow[:1],.62),-11); A('bison_hurt',P(cow[2:4],.85),-11); A('bison_death',P(cow[4:5],.5),-11)
+A('rhino_growl',P(W(4303),.6)+P(W(4305),.55),-11); A('rhino_alarm',P(W(7094),.55),-12); A('rhino_attack',P(W(6813),.5)+P(W(7094),.5),-9); A('rhino_roar',P(W(6813,b=.9),.45),-9); A('rhino_hurt',P(W(6813),.6),-10); A('rhino_death',P(W(4303),.45),-11); A('rhino_call',P(W(4303),.7),-13)
+st=pick(4660,0,12,maxlen=2.6,drop=20,gap=.2,minlen=.7)
+A('megaloceros_call',P(st[:3],.8),-10); A('deer_call',st[2:5],-11); A('megaloceros_hurt',P(st[3:4],1.0),-12); A('megaloceros_death',P(st[1:2],.6),-12)
+ro=pick(2594,0,5,tail=.25)
+A('deer_alarm',P(ro[:3],.9),-13); A('roe_alarm',P(ro[2:5],1.05),-14); A('deer_hurt',P(ro[1:3],1.25),-13); A('deer_death',P(ro[3:4],.75),-14); A('reindeer_hurt',P(ro[3:5],1.1),-13)
+A('boar_growl',W(4303)+W(4305)+P(W(4305),.85),-14); A('boar_attack',W(6813)+P(W(6813),.88),-11); A('boar_hurt',P(W(6813),1.12),-11)
+sq=W(5982)
+A('hare_hurt',P(sq,.5),-14); A('hare_death',P(sq,.42),-14); A('hare_alarm',P(sq,.55),-18)
+A('any_bite',W(2668)+W(5708)+mix(pick(5706,1,1),W(1188),-3),-13)
+A('any_strike',mix(W(1631),W(636),-4)+mix(W(2941),W(1550),-9)+W(1632),-11)
+A('any_fall',one(3940)+mix(W(2940),W(716,b=.6),-6)+P(one(3940),.8),-9,30)
+A('any_step',mix(W(926),W(2941),-8)+mix(W(927),W(2940),-8)+best(5930,3,.1,.3),-13,35)
+A('any_eat',pick(7207,0,3,maxlen=1.0),-17)
+json.dump(dict(man=man,used=sorted(used)),open(cook.HERE+'/man.json','w'))
+print('names',len(man),'files',sum(len(v) for v in man.values()))

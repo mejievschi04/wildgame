@@ -20,8 +20,8 @@ const EYE_STAND := 1.62
 const EYE_CROUCH := 1.0
 const INTERACT_RANGE := 2.7
 const CHOP_REACH := 1.45
-# Centre of the exposed edge in SM_Item_stone_axe, also used by the copper variant.
-const AXE_EDGE := Vector3(-0.193, 0.357, 0.035)
+# Centre of the exposed edge of each axe, in its model's space (tripo_items.py prints the copper one).
+const AXE_EDGE := {&"stone_axe": Vector3(-0.193, 0.357, 0.035), &"copper_axe": Vector3(-0.132, 0.443, 0.0)}
 var _chop_weight := 0.0
 var _chop_point := Vector3.ZERO
 const INSULATION := 4.0  # basic hide clothing (°C); clothing items later
@@ -57,7 +57,13 @@ const HAND_REST := Vector3(0.33, -0.33, -0.6)
 var placement: PlacementController
 var build: BuildController
 
-var input_enabled := true
+## False while a screen (or an ending) holds the player. Button releases are not heard then, so whatever was held is let go.
+var input_enabled := true:
+	set(on):
+		var taken := input_enabled and not on
+		input_enabled = on
+		if taken:
+			_drop_hands()
 var is_sleeping := false
 var dead := false
 ## How deep the feet are (metres). swimming is a surface stroke; diving is the head under, with a breath timer.
@@ -79,6 +85,8 @@ var hold_ratio := 0.0
 var _hold_time := 0.0
 var _swing_cd := 0.0
 var _crouching := false
+## Knocked to the ground (game/opening.gd): he can look about and crawl, nothing more.
+var floored := false
 var _sprint_toggled := false
 var _bob_t := 0.0
 var _bleed_drip := 0.0
@@ -136,7 +144,7 @@ func _ready() -> void:
 	head.position.y = EYE_STAND
 	add_child(head)
 	camera = Camera3D.new()
-	camera.near = 0.05
+	camera.near = 0.02  # the view models are drawn at VIEW_Z_CLIP of their depth: at 0.05 a punch showed the arm cut off
 	camera.far = 16000.0  # the border mountains and volcanoes (Backdrop) stand up to ~13 km away
 	camera.current = true
 	head.add_child(camera)
@@ -170,8 +178,6 @@ func _ready() -> void:
 	body = PlayerBody.new()
 	add_child(body)
 	body.setup(self)
-	if world and world.snow:
-		SnowInteractor3D.attach(self,body.shadow_model.find_children("*","Skeleton3D",true,false)[0],world.snow,&"human",body._anims[1],body._skel)
 	for item: ItemData in ItemDB.items.values():
 		if item.is_equippable():
 			_prepare_hand_model(item.id)
@@ -208,7 +214,7 @@ func capture_mouse() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not input_enabled or dead or is_sleeping:
+	if not input_enabled or dead or is_sleeping or (floored and not event is InputEventMouseMotion):
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		# Capturing the pointer can send a motion from its desktop position to the window centre.
@@ -231,6 +237,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			cycle_weapon(-1)
 	if event.is_action_pressed("gesture") and not is_carrying_logs():
 		gesture()
+	if event.is_action_pressed("call_mate") and world and world.get("story") and world.story.call_mates():
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("cycle_arrow") and _hand_is(&"bow") and not drawing and not build.active and not placement.active \
 			and not is_carrying_logs():
 		cycle_arrow()
@@ -333,7 +342,9 @@ func _physics_work(delta: float) -> void:
 	if swimming and is_carrying_logs():
 		_drop_all_logs()  # the water takes them off the shoulder
 	var speed := SPRINT_SPEED if sprinting else (CROUCH_SPEED if _crouching else WALK_SPEED)
-	speed *= inventory.weight_factor()
+	if floored:
+		speed = 0.5
+		sprinting = false
 	if stats.has_condition(&"fracture"):
 		speed *= 0.6
 	if is_carrying_body():
@@ -392,7 +403,7 @@ func _physics_work(delta: float) -> void:
 	else:
 		diving = false
 		oxygen = minf(oxygen + delta * 0.5, 1.0)
-		if active and is_on_floor() and Input.is_action_just_pressed("jump") and stats.use_stamina(JUMP_COST):
+		if active and not floored and is_on_floor() and Input.is_action_just_pressed("jump") and stats.use_stamina(JUMP_COST):
 			velocity.y = JUMP_VELOCITY
 			_noise_burst = maxf(_noise_burst, 0.4)
 	if entered:
@@ -569,7 +580,7 @@ func start_mantle(ledge: Dictionary) -> void:
 	_mantle_cool = 0.6
 	_noise_burst = maxf(_noise_burst, 0.3)
 	_view.add_land(4.0, 1.0)  # the arms take the weight: a small dip of the view
-	Sfx.play(&"stone_knock", top, -14.0, 0.2, 0.7)
+	Sfx.play(&"cloth", null, -4.0)
 
 
 ## The ledge in front of the body: {rise, top, low} (where the body goes straight up to, where it ends on top, and
@@ -717,13 +728,14 @@ func _begin_charge() -> void:
 		return
 	_charging = true
 	_charge_t = 0.0
+	_left_fist = false
 	_clench(true)
 	# Held past a click: the heavy move's wind-up (over the shoulder for an axe) rises while the button is held.
 	var wind: Array = MOVES[_swing_move(true)].windup
 	var tw := _new_swing_tween()
 	tw.tween_interval(HEAVY_SHOW)
 	_tween_pose(tw, [(wind[0] as Vector3) * 0.85, (wind[1] as Vector3) * 0.85, float(wind[2])], HEAVY_CHARGE - HEAVY_SHOW + 0.08,
-		Tween.TRANS_SINE, Tween.EASE_OUT, (_cams(MOVES[_swing_move(true)])[0] as Vector3) * 0.85)
+		Tween.TRANS_SINE, Tween.EASE_OUT, (_cams(MOVES[_swing_move(true)])[0] as Vector3) * 0.85, _extra(MOVES[_swing_move(true)], 0))
 
 
 func _release_charge() -> void:
@@ -746,6 +758,8 @@ func _set_blocking(on: bool) -> void:
 	blocking = on
 	if on:
 		_block_started = Time.get_ticks_msec() / 1000.0
+	elif _swinging:
+		return  # the blow under way owns the arm and brings it back to rest itself
 	# The guard is an arm pose like a blow (turned round the elbow, so the forearm stays in the corner of the view):
 	# the weapon raised before the face, its shaft across the view, the head out to the left.
 	var tw := _new_swing_tween()
@@ -818,7 +832,7 @@ func take_hit(amount: float, cause: StringName, bleed_chance: float = 0.0, from_
 			var now := Time.get_ticks_msec() / 1000.0
 			if now - _block_started <= PARRY_WINDOW:
 				# Perfect parry: no damage, attacker knocked off balance.
-				Sfx.play(&"stone_knock", null, 0.0, 0.05)
+				Sfx.play(&"parry", null, 2.0, 0.05)
 				Events.toast(Loc.t("MSG_PARRY"), &"good")
 				if attacker and attacker.has_method("stagger"):
 					attacker.stagger(1.2)
@@ -827,7 +841,7 @@ func take_hit(amount: float, cause: StringName, bleed_chance: float = 0.0, from_
 			stats.use_stamina(minf(15.0, stats.stamina))
 			amount *= 0.25
 			bleed_chance = 0.0
-			Sfx.play(&"stone_knock", null, -4.0, 0.1)
+			Sfx.play(&"parry", null, -2.0, 0.1, 0.85)
 			if stats.stamina <= 0.5:
 				_set_blocking(false)
 				Events.toast(Loc.t("MSG_GUARD_BROKEN"), &"warn")
@@ -858,6 +872,8 @@ func take_hit(amount: float, cause: StringName, bleed_chance: float = 0.0, from_
 			_reeling = maxf(_reeling, 0.95)  # a bear or a bull puts you down for a beat
 	if not blocking:
 		_reel(amount)  # the blow breaks whatever you were swinging and shoves the view
+		if from_pos != Vector3.ZERO and cause != &"trap":
+			Sfx.play(&"hit_stab" if cause == &"human" and amount > 12.0 else &"hit_club", null, -5.0)
 	Sfx.play(&"hurt", null)
 	hurt.emit(amount)
 
@@ -902,7 +918,7 @@ func throw_spear() -> void:
 	var vel := ThrownSpear.aim_velocity(from, _aim_point(SPEAR_AIM_RANGE), SPEAR_SPEED, 9.8 * SPEAR_GRAVITY)
 	spear.launch(st, from, vel + Vector3(velocity.x, 0, velocity.z), self)
 	_noise_burst = maxf(_noise_burst, 0.6)
-	Sfx.play(&"whoosh", null, -4.0)
+	Sfx.play(&"whoosh_heavy", null, -4.0)
 
 
 # ---------------------------------------------------------------- bow
@@ -977,7 +993,7 @@ func _begin_draw() -> void:
 		Events.toast(Loc.t("MSG_NO_ARROWS"), &"warn")
 		return
 	drawing = true
-	Sfx.play(&"whoosh", null, -14.0, 0.04)
+	Sfx.play(&"bow_draw", null, 0.0, 0.05)
 	if _bow_snap:
 		_bow_snap.kill()
 	aiming = true
@@ -1046,7 +1062,7 @@ func _release_draw() -> void:
 	vel = (vel.normalized() + cb.x * randf_range(-wobble, wobble) + cb.y * randf_range(-wobble, wobble)).normalized() * speed
 	arrow.launch(ItemStack.new(arrow_id, 1), from, vel + Vector3(velocity.x, 0, velocity.z), self)
 	_noise_burst = maxf(_noise_burst, 0.3)  # bows are quiet
-	Sfx.play(&"whoosh", null, -6.0, 0.15)
+	Sfx.play(&"bow_release", null, -3.0, 0.06)
 	if inventory.wear_hand(1):
 		Events.toast(Loc.t("MSG_TOOL_BROKE", {"item": ItemDB.get_item(&"bow").display_name()}), &"danger")
 		Sfx.play(&"tool_break", null)
@@ -1054,17 +1070,22 @@ func _release_draw() -> void:
 
 ## Sleep needs safety: no hostile/wary armed strangers nearby, no predator hunting you.
 func _safe_to_sleep() -> bool:
+	return _threat_near() == ""
+
+
+## Who keeps him from sleeping ("" when nobody does).
+func _threat_near() -> String:
 	for n: HumanNPC in get_tree().get_nodes_in_group("npc"):
-		if n.is_dead() or n.global_position.distance_to(global_position) > 40.0:
+		if n.is_dead() or n is Companion or n.global_position.distance_to(global_position) > 40.0:
 			continue
 		if n.armed and world.factions and world.factions.stance(n.faction) in [&"hostile", &"wary"]:
-			return false
+			return n.get_display_name()
 		if n.state == HumanNPC.State.COMBAT:
-			return false
+			return n.get_display_name()
 	for a: Animal in get_tree().get_nodes_in_group("animal"):
 		if a.is_predator() and not a.is_dead() and a.state in [Animal.State.CHASE, Animal.State.ATTACK]:
-			return false
-	return true
+			return a.get_display_name()
+	return ""
 
 
 func _on_landed(speed: float) -> void:
@@ -1092,7 +1113,8 @@ func _update_head(delta: float, moving: bool, sprinting: bool) -> void:
 	else:
 		camera.h_offset = 0.0
 		camera.v_offset = 0.0
-	var target := EYE_CROUCH if _crouching else EYE_STAND
+	var target := 0.72 if floored else (EYE_CROUCH if _crouching else EYE_STAND)
+	head.rotation.z = lerpf(head.rotation.z, 0.22 if floored else 0.0, 1.0 - exp(-3.0 * delta))
 	var reduce := bool(Settings.get_value("accessibility", "reduce_motion"))
 	var bob := 0.0
 	if moving:
@@ -1100,7 +1122,7 @@ func _update_head(delta: float, moving: bool, sprinting: bool) -> void:
 		if not reduce:
 			bob = sin(_bob_t) * (0.045 if sprinting else 0.025)
 		var sgn := signf(sin(_bob_t))
-		if sgn != _last_step_sign and sgn < 0.0:
+		if sgn != _last_step_sign:  # both feet: one at the top of the sway, one at the bottom
 			_footstep(sprinting)
 		_last_step_sign = sgn
 	head.position.y = lerpf(head.position.y, target + bob, 1.0 - exp(-12.0 * delta))
@@ -1110,6 +1132,8 @@ func _update_head(delta: float, moving: bool, sprinting: bool) -> void:
 ## smoothing: a second lerp on top of it was what made every weapon feel like the same piece of rubber.
 ## Reduce-motion keeps it still. Hold and aiming poses are in the item's ViewmodelProfile.
 func _process(delta: float) -> void:
+	if _carry_visual:
+		_place_carry()
 	if view_root == null:
 		return
 	var calm := 0.0 if bool(Settings.get_value("accessibility", "reduce_motion")) else 1.0
@@ -1134,10 +1158,19 @@ func _process(delta: float) -> void:
 		_log_carry.step(_planar_speed, _bob_t, _view.lag, calm, not is_on_floor(), _sprinting)
 	# the body turning with a blow, and the jolt of a blade stopping in something (decays; frozen by a hit stop)
 	_cam_kick = _cam_kick.lerp(Vector3.ZERO, 1.0 - exp(-11.0 * delta))
-	camera.rotation_degrees = (swing_cam + _cam_kick) * calm
+	var turned := swing_cam
+	if _left_fist and _hand_item_id == &"":
+		turned *= Vector3(1, -1, -1)
+	camera.rotation_degrees = (turned + _cam_kick) * calm
+	camera.position = swing_step * calm
+	# what is hit and how far he reaches do not change with it: the ray stays where the head is
+	ray.position = camera.basis.inverse() * -camera.position
 	# empty hands hang out of view; they come up only to fight (punch, wind-up, guard)
 	var fight := _hand_item_id == &"" and (_swinging or _charging or blocking)
+	var were_down := _bare_raise <= 0.0
 	_bare_raise = move_toward(_bare_raise, 1.0 if fight else 0.0, delta / (BARE_RAISE_TIME if fight else BARE_LOWER_TIME))
+	if were_down != (_bare_raise <= 0.0):
+		_sync_arms()
 	if _hand_item_id == &"bow":
 		_apply_swing_pose()
 		_place_bow(delta)
@@ -1204,10 +1237,8 @@ func _footstep(sprinting: bool) -> void:
 		for i in get_slide_collision_count():
 			if get_slide_collision(i).get_collider().is_in_group("terrain"):
 				return  # the planted foot emits its snow sound
-	var surface := &"step_grass"
-	if water_depth > 0.12:
-		surface = &"step_water"
-	else:
+	var surface := &"step_water"
+	if water_depth <= 0.12:
 		var on_wood := false
 		for i in get_slide_collision_count():
 			if get_slide_collision(i).get_collider() is BuildingPiece:
@@ -1215,14 +1246,9 @@ func _footstep(sprinting: bool) -> void:
 				break
 		if on_wood:
 			surface = &"step_wood"
-		elif _terrain_ghost and world.cave_system and world.cave_system.cave_at(global_position + Vector3.UP * 0.3):
-			var cave := world.cave_system.cave_at(global_position + Vector3.UP * 0.3)
-			var cave_step := cave.step_sound(global_position + Vector3.UP * 0.3, get_floor_normal())
-			if Sfx.stream(cave_step):  # (synthesised once the cave has loaded)
-				surface = cave_step
-		elif ForestWorld.tundra_at(global_position.x, global_position.z) > 0.55:
-			surface = &"step_snow"
-	var vol := -8.0 if sprinting else (-16.0 if _crouching else -12.0)
+		else:
+			surface = world.step_surface(global_position) if world else &"step_grass"
+	var vol := -12.0 if sprinting else (-20.0 if _crouching else -15.0)
 	Sfx.play(surface, global_position, vol, 0.12)
 
 
@@ -1258,9 +1284,7 @@ func _update_interaction(delta: float) -> void:
 	if _indoor_t <= 0.0:
 		_indoor_t = 0.25
 		_indoors = world != null and world.is_indoors(global_position)
-	if target == null and world != null and world.chapter != null and world.chapter.wants_examine(self):
-		look_options = [{"action": &"interact", "text": Loc.t("ACT_EXAMINE_WOUNDS"), "hold": 0.6, "enabled": true, "op": &"examine_wounds"}]
-	elif target == null and _indoors:
+	if target == null and _indoors:
 		look_options = [{"action": &"interact", "text": Loc.t("ACT_SLEEP"), "hold": 0.0, "enabled": true, "op": &"sleep_here"}]
 	if is_carrying_body():  # with a body on the shoulder there are two things to do: burn it, or set it down
 		if target is Campfire and (target as Campfire).is_lit():
@@ -1317,11 +1341,6 @@ func _update_interaction(delta: float) -> void:
 			raise_effigy()
 			_reset_hold()
 			return
-		if pressed_opt.get("op", &"") == &"examine_wounds":
-			if world != null and world.chapter != null:
-				world.chapter.examine(self)
-			_reset_hold()
-			return
 		target.perform_interaction(self, pressed_opt.action)
 		_noise_burst = maxf(_noise_burst, 0.5)
 		_hold_time = 0.0  # holding keeps repeating (e.g. gathering several times)
@@ -1371,6 +1390,10 @@ func give_item(id: StringName, count: int, durability: int = -1) -> void:
 ## is zero at the contact so the hit ray is where the player aimed), "kick" (the view's jolt when the blade stops in
 ## something), "hold" (seconds held at the top of the wind-up), "roll" (degrees the item turns round its handle from
 ## its combat hold for this blow, the fist kept). The axe's local -X edge leads both blows.
+## "cock" ([wind-up, through], degrees) turns the weapon in the fist: the head hangs back behind the hand as the arm
+## comes round and whips through at the last moment (at the contact it is zero, on the crosshair); after a miss it
+## runs on ahead of the hand. "step" ([wind-up, strike, through], metres) moves the eyes: the weight goes back on the
+## rear foot and then forward into the blow. "small" keeps the short recovery of a light weapon.
 const MOVES := {
 	# cocked up and to the right with the fist still in the corner, swept edge-first onto the crosshair, and on a
 	# miss on to the left. The arc stays short enough that the hand never leaves the view.
@@ -1378,6 +1401,8 @@ const MOVES := {
 		"strike": [Vector3(-7, -1, 0), Vector3(0.025, 0.02, -0.03), 0.0],
 		"through": [Vector3(-18, 36, 6), Vector3(-0.05, 0.04, -0.04), 0.0],
 		"cam": [Vector3(1.2, -2.5, -1.5), Vector3(-1.5, 2.5, 2.0)], "kick": Vector3(0.8, -1.4, -1.2),
+		"cock": [Vector3(8, -34, -14), Vector3(-6, 30, 10)],
+		"step": [Vector3(0.03, 0.01, 0.05), Vector3(-0.03, -0.03, -0.12), Vector3(-0.05, -0.05, -0.13)],
 		"hold": 0.05, "t": [0.17, 0.1, 0.36]},
 	# raised over the right shoulder with the head still in view, then brought down edge-first (roll) onto the
 	# crosshair, and on a miss a short way past it. The hand stays in the frame the whole way.
@@ -1385,17 +1410,23 @@ const MOVES := {
 		"strike": [Vector3(-5, -2, 2), Vector3(0.02, 0.02, -0.04), 0.0],
 		"through": [Vector3(-40, 14, -4), Vector3(-0.02, 0.14, -0.04), 0.0],
 		"cam": [Vector3(3.0, -1.0, -1.0), Vector3(-3.5, 0.5, 1.0)], "kick": Vector3(1.8, -0.3, -0.4),
+		"cock": [Vector3(34, -6, 0), Vector3(-26, 0, 0)],
+		"step": [Vector3(0.0, 0.04, 0.07), Vector3(0.0, -0.07, -0.16), Vector3(0.0, -0.12, -0.17)],
 		"hold": 0.07, "t": [0.3, 0.12, 0.44]},
 	# a pick always comes down from over the shoulder, point first: short on a click, the whole body behind it when held
 	&"pick": {"windup": [Vector3(20, -16, -4), Vector3(0.04, 0.07, 0.02), 0.0], "roll": 60.0,
 		"strike": [Vector3(-3, -8, 2), Vector3(0.03, 0.05, -0.06), 0.0],
 		"through": [Vector3(-30, 4, -4), Vector3(0.0, 0.1, -0.05), 0.0],
 		"cam": [Vector3(2.0, -0.8, -0.6), Vector3(-2.5, 0.4, 0.8)], "kick": Vector3(1.6, -0.3, -0.4),
+		"cock": [Vector3(24, 0, 0), Vector3(-16, 0, 0)],
+		"step": [Vector3(0.0, 0.02, 0.04), Vector3(0.0, -0.04, -0.08), Vector3(0.0, -0.06, -0.08)],
 		"hold": 0.04, "t": [0.22, 0.11, 0.38]},
 	&"pick_heavy": {"windup": [Vector3(30, -20, -4), Vector3(0.04, 0.1, 0.03), 0.0], "roll": 60.0,
 		"strike": [Vector3(-3, -8, 2), Vector3(0.03, 0.05, -0.08), 0.0],
 		"through": [Vector3(-42, 6, -4), Vector3(-0.02, 0.14, -0.06), 0.0],
 		"cam": [Vector3(3.5, -1.0, -1.0), Vector3(-4.0, 0.5, 1.0)], "kick": Vector3(2.4, -0.4, -0.5),
+		"cock": [Vector3(34, 0, 0), Vector3(-20, 0, 0)],
+		"step": [Vector3(0.0, 0.04, 0.06), Vector3(0.0, -0.08, -0.13), Vector3(0.0, -0.12, -0.13)],
 		"hold": 0.08, "t": [0.34, 0.12, 0.5]},
 	# a spade of earth: drawn up, driven down into the ground under the crosshair, then levered up and tipped aside
 	&"dig": {"windup": [Vector3(16, 4, 0), Vector3(0.0, 0.08, 0.14), 0.0],
@@ -1405,17 +1436,33 @@ const MOVES := {
 		"t": [0.2, 0.12, 0.3]},
 	# knives and torches: alternating slashes, forehand (right to left) then backhand
 	# (re-tuned in the ViewmodelTestLab for the knives' fist-forward hold: the blade crosses the crosshair at the strike)
-	&"slash_r": {"windup": [Vector3(6, -30, 8), Vector3(0.05, 0.03, 0.03), 0.0],
-		"strike": [Vector3(8, 18, 0), Vector3(-0.03, 0.0, -0.06), 0.0], "t": [0.14, 0.08, 0.22]},
+	&"slash_r": {"windup": [Vector3(12, -38, 14), Vector3(0.08, 0.06, 0.05), 0.0],
+		"strike": [Vector3(8, 18, 0), Vector3(-0.03, 0.0, -0.06), 0.0],
+		"through": [Vector3(-6, 52, -10), Vector3(-0.12, -0.04, -0.06), 0.0], "small": true,
+		"cock": [Vector3(6, -40, -20), Vector3(0, 36, 10)],
+		"cam": [Vector3(0.6, -2.0, -1.2), Vector3(-0.8, 2.4, 1.6)],
+		"step": [Vector3(0.03, 0.0, 0.03), Vector3(-0.02, -0.02, -0.09), Vector3(-0.04, -0.03, -0.09)], "t": [0.14, 0.08, 0.22]},
 	&"slash_l": {"windup": [Vector3(14, 34, -10), Vector3(-0.04, 0.03, 0.03), 0.0],
-		"strike": [Vector3(8, 4, 10), Vector3(0.0, 0.02, -0.06), 0.0], "t": [0.14, 0.08, 0.22]},
+		"strike": [Vector3(8, 4, 10), Vector3(0.0, 0.02, -0.06), 0.0],
+		"through": [Vector3(0, -34, 16), Vector3(0.1, -0.02, -0.05), 0.0], "small": true,
+		"cock": [Vector3(4, 38, 20), Vector3(0, -34, -10)],
+		"cam": [Vector3(0.4, 2.0, 1.2), Vector3(-0.6, -2.2, -1.5)],
+		"step": [Vector3(-0.03, 0.0, 0.02), Vector3(0.02, -0.02, -0.09), Vector3(0.04, -0.03, -0.09)], "t": [0.14, 0.08, 0.22]},
 	# a torch pushed at the face of whatever comes close: drawn back low, then jabbed forward and in to the crosshair
 	&"jab": {"windup": [Vector3(-8, -6, 4), Vector3(0.02, -0.06, 0.03), 0.0],
 		"strike": [Vector3(6, 34, -10), Vector3(-0.18, 0.05, -0.14), 0.0], "t": [0.16, 0.09, 0.26]},
-	&"thrust": {"windup": [Vector3(6, 0, 0), Vector3(0.0, -0.02, 0.16), 0.0],
-		"strike": [Vector3(-4, 0, 0), Vector3(0.0, 0.03, -0.24), 0.0], "t": [0.22, 0.09, 0.3]},
-	&"punch": {"windup": [Vector3(10, 0, 0), Vector3(0.0, -0.05, 0.1), 0.0],
-		"strike": [Vector3(-10, 0, 0), Vector3(0.0, 0.0, -0.25), 0.0], "t": [0.12, 0.07, 0.18]},
+	# driven along its own shaft (hand anchor space (-0.35, 0.18, -0.92)), the whole body behind it
+	&"thrust": {"windup": [Vector3(2, 3, 0), Vector3(0.09, -0.05, 0.24), 0.0],
+		"strike": [Vector3(3, 4, 0), Vector3(-0.14, 0.11, -0.33), 0.0],
+		"through": [Vector3(1, 5, 0), Vector3(-0.15, 0.1, -0.36), 0.0], "small": true,
+		"cam": [Vector3(0.5, -2.2, -1.0), Vector3(-1.0, 1.2, 0.8)], "kick": Vector3(1.2, -0.4, -0.5),
+		"step": [Vector3(0.03, 0.0, 0.08), Vector3(-0.02, -0.06, -0.2), Vector3(-0.02, -0.07, -0.2)], "t": [0.22, 0.09, 0.3]},
+	# the fists have poses of their own (FIST_*): "reach" is how far the striking one is out, -1 drawn back .. 1 landed.
+	# Left and right in turn; a held blow is the right with the shoulder behind it
+	&"punch": {"windup": [Vector3(1, 0, 0), Vector3.ZERO, 0.0], "strike": [Vector3(-1, 0, 0), Vector3.ZERO, 0.0],
+		"through": [Vector3(-1, 0, 0), Vector3.ZERO, 0.0], "small": true, "reach": [-1.0, 1.0, 0.9],
+		"cam": [Vector3(0.4, -2.4, -1.2), Vector3(-0.8, 2.0, 1.4)], "kick": Vector3(1.0, -0.6, -0.6),
+		"step": [Vector3(0.02, 0.0, 0.04), Vector3(-0.02, -0.03, -0.13), Vector3(-0.02, -0.03, -0.12)], "t": [0.12, 0.07, 0.18]},
 }
 ## Held this long the press becomes a heavy blow (a different move for axes and clubs: overhead instead of sideways).
 const HEAVY_SHOW := 0.12  # before this a press is a click: the arm only starts to rise once it is clearly held
@@ -1432,6 +1479,10 @@ var swing_twist := 0.0
 ## body's coil and uncoil, tweened with the pose. _cam_kick is the jolt of a blade stopping in wood or flesh.
 var swing_cam := Vector3.ZERO
 var _cam_kick := Vector3.ZERO
+var swing_cock := Vector3.ZERO  # the weapon turned in the fist (MOVES "cock")
+var swing_step := Vector3.ZERO  # the eyes moved by the weight of the body (MOVES "step")
+var swing_reach := 0.0          # the striking fist, bare-handed (MOVES "reach")
+var _left_fist := false
 var _swing_tw: Tween
 var _contact_at := 0.0  # Time (s) the blade of the blow under way reaches the target
 var _glanced := false  # the blow under way was caught on a raised guard (it bounces off instead of biting)
@@ -1479,11 +1530,27 @@ func _new_swing_tween() -> Tween:
 ## Tweens the swing pose to `pose` ([rot, pos, twist]) and the view to `cam` in `seconds`, after what `tw` already
 ## holds. Every pose that names no view offset brings the view back to straight.
 func _tween_pose(tw: Tween, pose: Array, seconds: float, trans: Tween.TransitionType, easing: Tween.EaseType,
-		cam := Vector3.ZERO) -> void:
+		cam := Vector3.ZERO, extra: Array = NO_EXTRA) -> void:
 	tw.tween_property(self, "swing_rot", pose[0], seconds).set_trans(trans).set_ease(easing)
 	tw.parallel().tween_property(self, "swing_pos", pose[1], seconds).set_trans(trans).set_ease(easing)
 	tw.parallel().tween_property(self, "swing_twist", pose[2], seconds).set_trans(trans).set_ease(easing)
 	tw.parallel().tween_property(self, "swing_cam", cam, seconds).set_trans(trans).set_ease(easing)
+	# in the strike the head stays back until the hand is nearly there, then whips round
+	tw.parallel().tween_property(self, "swing_cock", extra[0], seconds) \
+		.set_trans(Tween.TRANS_QUART if easing == Tween.EASE_IN else trans).set_ease(easing)
+	tw.parallel().tween_property(self, "swing_step", extra[1], seconds).set_trans(Tween.TRANS_SINE if easing == Tween.EASE_IN else trans).set_ease(easing)
+	tw.parallel().tween_property(self, "swing_reach", extra[2], seconds).set_trans(trans).set_ease(easing)
+
+
+const NO_EXTRA := [Vector3.ZERO, Vector3.ZERO, 0.0]
+
+
+## The rest of a move's pose at phase 0 wind-up, 1 strike, 2 through: [cock, step, reach].
+static func _extra(mv: Dictionary, phase: int) -> Array:
+	var cock: Array = mv.get("cock", [Vector3.ZERO, Vector3.ZERO])
+	var step: Array = mv.get("step", [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
+	var reach: Array = mv.get("reach", [0.0, 0.0, 0.0])
+	return [Vector3.ZERO if phase == 1 else cock[mini(phase, 1)], step[phase], reach[phase]]
 
 
 ## `a` carried on past `b` by `k` of the way from `b` to `a` (k < 0) or drawn back toward `b` (0..1): poses lerped.
@@ -1511,11 +1578,15 @@ func _apply_swing_pose() -> void:
 	var b := Basis.from_euler(swing_rot * (PI / 180.0))
 	if swing_twist != 0.0:
 		b = b * Basis(HandModels.forearm_toward(_hand_item_id).normalized(), deg_to_rad(swing_twist))
-	var lowered := Vector3.ZERO
 	if _hand_item_id == &"":
-		var e := _bare_raise * _bare_raise * (3.0 - 2.0 * _bare_raise)
-		lowered = BARE_LOWERED * (1.0 - e)
-	_hand_visual.transform = Transform3D(b, pivot - b * pivot + swing_pos + lowered)
+		_place_fists()
+		return
+	var arm := Transform3D(b, pivot - b * pivot + swing_pos)
+	if swing_cock != Vector3.ZERO:  # the weapon turned about the fist, where the fist is now
+		var fist := HandModels.profile(_hand_item_id).position(false, true)
+		var c := Basis.from_euler(swing_cock * (PI / 180.0))
+		arm = arm * Transform3D(c, fist - c * fist)
+	_hand_visual.transform = arm
 
 	if _hand_item_id not in [&"stone_axe", &"copper_axe"]:
 		return
@@ -1530,7 +1601,7 @@ func _apply_swing_pose() -> void:
 		return
 	# The first-person arm uses compressed depth. Preserve its apparent
 	# size as the edge moves onto the surface, including during camera kick.
-	var edge := model.to_global(AXE_EDGE)
+	var edge := model.to_global(AXE_EDGE[_hand_item_id])
 	var depth := -camera.to_local(edge).z
 	var goal := -camera.to_local(_chop_point).z
 	if depth < camera.near or goal < camera.near:
@@ -1580,8 +1651,62 @@ func _release_chop(tw: Tween, duration: float) -> void:
 		tw.parallel().tween_property(self, "_chop_weight", 0.0, duration).set_trans(Tween.TRANS_SINE)
 
 
-## Empty hands: how far below the view they hang at rest (hand anchor space), and how fast they come up / go down.
-const BARE_LOWERED := Vector3(0.05, -0.55, 0.2)
+## The bare fists in the view (camera space, the right one; the left is its mirror image): [place, thumb side of the
+## fist]. Guard: both up before the chest. Back: drawn to the ribs. Out: at arm's length on the crosshair, turned
+## over. The other hand comes back to the chin meanwhile. The wrist stays straight: the fist follows the forearm that
+## ArmIK will draw (_forearm_of).
+static var FIST_GUARD := [Vector3(0.15, -0.14, -0.45), Vector3(0.3, 0.3, 0.9)]
+static var FIST_BACK := [Vector3(0.23, -0.2, -0.38), Vector3(0.3, 0.5, 0.8)]
+static var FIST_OUT := [Vector3(0.0, -0.045, -0.64), Vector3(-0.95, 0.3, 0.1)]
+static var FIST_CHIN := [Vector3(0.12, -0.12, -0.4), Vector3(0.2, 0.35, 0.9)]
+## In the hand model (gen_fp_hand.py): from the wrist to the elbow with the wrist straight, and the thumb's side.
+const FIST_ARM := Vector3(0.0, -0.52, 0.854)
+const FIST_THUMB := Vector3(0.2, 0.9, 0.3)
+const ARM_HALF := 0.33  # upper arm, forearm: metres as drawn in the view
+
+
+## From the fist toward the elbow, for the arm ArmIK bends (camera space, right arm).
+static func _forearm_of(at: Vector3) -> Vector3:
+	return ArmIK.elbow(ArmIK.SHOULDER, at, ArmIK.POLE, ARM_HALF, ARM_HALF) - at
+
+
+func _place_fists() -> void:
+	_hand_visual.transform = Transform3D.IDENTITY
+	var e := _bare_raise * _bare_raise * (3.0 - 2.0 * _bare_raise)
+	var guard := clampf(swing_rot.x / float(BLOCK_POSE[0].x), 0.0, 1.0) if not _swinging and not _charging else 0.0
+	for left: bool in [false, true]:
+		var node := _hand_visual.get_node_or_null("ModelL" if left else "Model") as Node3D
+		if node == null:
+			continue
+		var pose: Array
+		if left == _left_fist:
+			pose = _fist_between(FIST_GUARD, FIST_OUT if swing_reach > 0.0 else FIST_BACK, absf(swing_reach))
+		else:
+			pose = _fist_between(FIST_GUARD, FIST_CHIN, maxf(swing_reach, 0.0))
+		pose = _fist_between(pose, FIST_CHIN, guard)
+		var flip := Vector3(-1, 1, 1) if left else Vector3.ONE
+		var at := (pose[0] as Vector3) * flip + BARE_LOWERED * flip * (1.0 - e)
+		var along := _forearm_of((pose[0] as Vector3) + BARE_LOWERED * (1.0 - e)).normalized()
+		var thumb: Vector3 = pose[1]
+		thumb -= along * thumb.dot(along)
+		var built := ViewmodelProfile.frame(FIST_THUMB - FIST_ARM * FIST_THUMB.dot(FIST_ARM), FIST_ARM)
+		var turn := ViewmodelProfile.frame(thumb, along) * built.inverse()
+		if left:  # the mirror image of that turn; the hand's own scale mirrors the hand
+			var m := Basis.from_scale(flip)
+			turn = m * turn * m
+		var size := hand_root.scale.x * (1.0 if left else HandModels.VIEW_SCALE)
+		node.transform = hand_root.transform.affine_inverse() * Transform3D(turn.scaled(Vector3.ONE * size), at)
+		var hand := node.get_child(0) as Node3D
+		hand.basis = Basis.from_scale(HandModels.mirror_left(Vector3.ONE * HandModels.VIEW_SCALE * HandModels.HAND_SCALE)
+			if left else Vector3.ONE * HandModels.HAND_SCALE)
+
+
+static func _fist_between(a: Array, b: Array, w: float) -> Array:
+	return [(a[0] as Vector3).lerp(b[0], w), (a[1] as Vector3).normalized().slerp((b[1] as Vector3).normalized(), w)]
+
+
+## Empty hands: how far below the view they hang at rest (camera space), and how fast they come up / go down.
+const BARE_LOWERED := Vector3(0.05, -0.5, 0.15)
 const BARE_RAISE_TIME := 0.1
 const BARE_LOWER_TIME := 0.45
 var _bare_raise := 0.0
@@ -1597,15 +1722,14 @@ func swing(heavy: bool = false) -> void:
 	_heavy = heavy
 	if not stats.use_stamina(SWING_COST * (1.8 if heavy else 1.0)):
 		Events.toast(Loc.t("MSG_NO_STAMINA"), &"warn")
-		var back := _new_swing_tween()  # lower a weapon drawn back while charging
-		_tween_pose(back, REST_POSE, 0.2, Tween.TRANS_SINE, Tween.EASE_IN_OUT)
-		_clench(false)
+		_lower_arm()  # a weapon drawn back while charging
 		return
 	_move = _swing_move(heavy)
+	_left_fist = not heavy and _combo % 2 == 0
 	_combo += 1
 	_clench(true)
 	var mv: Dictionary = MOVES[_move]
-	var big := mv.has("through")  # a tool swung in a full arc (axe, club), not a jab or a slash
+	var big := mv.has("through") and not mv.has("small")  # a tool swung in a full arc (axe, club), not a jab or a slash
 	var t: Array = mv.t
 	# a heavy blow was already wound up while the button was held
 	var windup: float = float(t[0]) * (0.45 if heavy else 1.0)
@@ -1619,19 +1743,27 @@ func swing(heavy: bool = false) -> void:
 	var cams := _cams(mv)
 	var tw := _new_swing_tween()
 	# drawn back: fast off the rest, slowing into the top of the arc
-	_tween_pose(tw, mv.windup, windup, Tween.TRANS_CUBIC if big else Tween.TRANS_SINE, Tween.EASE_OUT, cams[0])
+	_tween_pose(tw, mv.windup, windup, Tween.TRANS_CUBIC if big else Tween.TRANS_SINE, Tween.EASE_OUT, cams[0], _extra(mv, 0))
 	if hold > 0.0:
 		# loaded: not a dead stop, the arm still creeps a little further back while the weight settles
 		_tween_pose(tw, _pose_lerp(mv.windup, mv.strike, -0.05), hold, Tween.TRANS_SINE, Tween.EASE_IN_OUT,
-			(cams[0] as Vector3) * 1.1)
-	tw.tween_callback(func() -> void: Sfx.play(&"whoosh", null, -8.0 if not heavy else -5.0, 0.1))
+			(cams[0] as Vector3) * 1.1, _extra(mv, 0))
+	if body:
+		body.strike(_hand_item_id, windup + hold + strike)
+	tw.tween_callback(func() -> void: Sfx.play(&"whoosh_heavy" if heavy or big else &"whoosh", null, -5.0, 0.08))
 	# the strike speeds up all the way to the contact; the view comes back straight at that moment (the ray aims)
-	_tween_pose(tw, mv.strike, strike, Tween.TRANS_CUBIC if big else Tween.TRANS_QUAD, Tween.EASE_IN)
+	_tween_pose(tw, mv.strike, strike, Tween.TRANS_CUBIC if big else Tween.TRANS_QUAD, Tween.EASE_IN, Vector3.ZERO, _extra(mv, 1))
 	if _hand_item_id in [&"stone_axe", &"copper_axe"]:
 		tw.parallel().tween_method(_track_chop, 0.0, 1.0, strike).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func() -> void:
 		var hit := _resolve_swing()
 		_after_impact(hit, mv, recover))
+
+
+## Back to the rest pose without a blow.
+func _lower_arm() -> void:
+	_tween_pose(_new_swing_tween(), REST_POSE, 0.2, Tween.TRANS_SINE, Tween.EASE_IN_OUT)
+	_clench(false)
 
 
 ## After the blow: on a hit the tool bites a little deeper, stops dead in the wood or body (the view jolts back
@@ -1640,7 +1772,8 @@ func swing(heavy: bool = false) -> void:
 func _after_impact(hit: bool, mv: Dictionary, recover: float) -> void:
 	var wind: Array = mv.windup
 	var strike: Array = mv.strike
-	var big := mv.has("through")
+	var big := mv.has("through") and not mv.has("small")
+	var landed := _extra(mv, 1)
 	var tw := _new_swing_tween()
 	var lead := 0.0  # seconds before the recovery starts
 	var pace := -1.0  # the lead the swing cooldown counts from, when it differs from the animation's (see below)
@@ -1648,7 +1781,7 @@ func _after_impact(hit: bool, mv: Dictionary, recover: float) -> void:
 		# caught on the shaft of a raised guard: the blow rebounds the way it came, the arm jars, the view jolts back
 		_glanced = false
 		var rebound := _pose_lerp(strike, wind, 0.35)
-		_tween_pose(tw, rebound, 0.09, Tween.TRANS_QUAD, Tween.EASE_OUT)
+		_tween_pose(tw, rebound, 0.09, Tween.TRANS_QUAD, Tween.EASE_OUT, Vector3.ZERO, [_extra(mv, 0)[0] * 0.5, landed[1] * 0.6, 0.3])
 		tw.tween_interval(0.08)
 		lead = 0.17
 		var k: Vector3 = mv.get("kick", Vector3(0.8, 0.0, 0.0))
@@ -1659,7 +1792,7 @@ func _after_impact(hit: bool, mv: Dictionary, recover: float) -> void:
 	elif hit and _hit_on == &"stone":
 		# stone does not take the blade: the blow stops dead, jars the arm and bounces back off the face
 		var jar := _pose_lerp(strike, wind, 0.28)
-		_tween_pose(tw, jar, 0.06, Tween.TRANS_QUAD, Tween.EASE_OUT)
+		_tween_pose(tw, jar, 0.06, Tween.TRANS_QUAD, Tween.EASE_OUT, Vector3.ZERO, [_extra(mv, 0)[0] * 0.3, landed[1] * 0.8, 0.5])
 		_release_chop(tw, 0.06)
 		tw.tween_interval(0.05)
 		lead = 0.11
@@ -1670,7 +1803,7 @@ func _after_impact(hit: bool, mv: Dictionary, recover: float) -> void:
 			_shake = maxf(_shake, 0.4)
 	elif hit and _hit_on == &"soft":
 		# brush gives: the blade cuts on through with hardly a check
-		_tween_pose(tw, _pose_lerp(strike, wind, -0.18), 0.06, Tween.TRANS_SINE, Tween.EASE_OUT)
+		_tween_pose(tw, _pose_lerp(strike, wind, -0.18), 0.06, Tween.TRANS_SINE, Tween.EASE_OUT, Vector3.ZERO, landed)
 		_release_chop(tw, 0.06)
 		tw.tween_interval(0.03)
 		lead = 0.09
@@ -1678,7 +1811,7 @@ func _after_impact(hit: bool, mv: Dictionary, recover: float) -> void:
 		_kick(mv.get("kick", Vector3(0.8, 0.0, 0.0)) * 0.35)
 	elif hit:
 		var bite := _pose_lerp(strike, wind, -0.1 if _fatal else -0.04)
-		_tween_pose(tw, bite, 0.035, Tween.TRANS_SINE, Tween.EASE_OUT)
+		_tween_pose(tw, bite, 0.035, Tween.TRANS_SINE, Tween.EASE_OUT, Vector3.ZERO, landed)
 		if _chop_weight > 0.0 and _hit_on == &"wood":
 			var into := (blow_point - camera.global_position).normalized()
 			var seat := blow_point + into * (0.065 if _heavy else 0.04)
@@ -1692,7 +1825,7 @@ func _after_impact(hit: bool, mv: Dictionary, recover: float) -> void:
 		# wrenched out: a short tug back toward the wind-up (and toward the body) before the arm comes home
 		var tug := _pose_lerp(strike, wind, 0.2)
 		tug[1] = (strike[1] as Vector3).lerp(wind[1], 0.3) + Vector3(0, 0, 0.04)
-		_tween_pose(tw, tug, 0.12, Tween.TRANS_BACK, Tween.EASE_OUT)
+		_tween_pose(tw, tug, 0.12, Tween.TRANS_BACK, Tween.EASE_OUT, Vector3.ZERO, [Vector3.ZERO, landed[1] * 0.45, 0.2])
 		_release_chop(tw, 0.12)
 		lead = 0.035 + stuck + 0.12
 		_kick(mv.get("kick", Vector3(0.8, 0.0, 0.0)) * (1.8 if stuck > 0.2 else (1.4 if _heavy else 1.0)))
@@ -1701,11 +1834,11 @@ func _after_impact(hit: bool, mv: Dictionary, recover: float) -> void:
 		var through := _through(mv)
 		var carry := 0.18 if _heavy else 0.16
 		# leaves the contact as fast as the strike reached it (expo out starts steep), then brakes hard
-		_tween_pose(tw, through, carry, Tween.TRANS_EXPO, Tween.EASE_OUT, cams[1])
+		_tween_pose(tw, through, carry, Tween.TRANS_EXPO, Tween.EASE_OUT, cams[1], _extra(mv, 2))
 		tw.tween_interval(0.05)  # the weight of the tool at the end of the arc
 		lead = carry + 0.05
 	else:
-		_tween_pose(tw, _through(mv), 0.1, Tween.TRANS_SINE, Tween.EASE_OUT)
+		_tween_pose(tw, _through(mv), 0.1, Tween.TRANS_SINE, Tween.EASE_OUT, _cams(mv)[1], _extra(mv, 2))
 		lead = 0.1
 	# lifted back: slow out of the low pose, settling into the hold
 	_tween_pose(tw, REST_POSE, recover, Tween.TRANS_CUBIC if big else Tween.TRANS_SINE, Tween.EASE_IN_OUT)
@@ -1754,9 +1887,11 @@ func _dig_lands(tool_id: StringName, mv: Dictionary, recover: float) -> void:
 func _clench(on: bool) -> void:
 	if _hand_item_id != &"" or _hand_visual == null:
 		return
-	var right := _hand_visual.get_node_or_null("Model/Hand")
-	if right:
-		HandModels.set_fingers(right, &"Fist" if on else &"Partial", 0.07 if on else 0.2)
+	for path in ["Model/Hand", "ModelL/HandL"]:
+		var fist := _hand_visual.get_node_or_null(path)
+		if fist == null:
+			continue
+		HandModels.set_fingers(fist, &"Fist" if on else &"Partial", 0.07 if on else 0.2)
 
 
 ## Impact: the view jolts back against the swing (degrees pitch/yaw/roll, decays in _process) and shakes a little.
@@ -1838,7 +1973,7 @@ func _resolve_swing() -> bool:
 		if is_instance_valid(hit) and hit.has_method("hit_impulse") and not cramped:
 			hit.hit_impulse(HitPhysics.melee_impulse(item, heavy_blow), -camera.global_transform.basis.z)
 		if not _glanced:  # a parried blow only knocks on the shaft (HumanNPC plays that)
-			Sfx.play(&"axe_chop" if item and item.has_tag(&"tool_axe") else &"chop", ray.get_collision_point(), -4.0)
+			Sfx.play(Sfx.body_hit(item), ray.get_collision_point(), 1.0 if heavy_blow else -2.0)
 		_hit_stop(0.12 if _fatal else (0.07 if _heavy else 0.04))
 		if item and inventory.wear_hand(1):
 			Events.toast(Loc.t("MSG_TOOL_BROKE", {"item": item.display_name()}), &"danger")
@@ -1855,7 +1990,7 @@ func _resolve_swing() -> bool:
 			_chop_weight = 1.0
 			_apply_swing_pose()
 			var model := _hand_visual.get_node_or_null("Model") as Node3D
-			if not model or model.to_global(AXE_EDGE).distance_to(blow_point) > 0.01:
+			if not model or model.to_global(AXE_EDGE[_hand_item_id]).distance_to(blow_point) > 0.01:
 				_chop_weight = 0.0
 				return false
 	var target := _find_interactable(hit as Node)
@@ -1893,6 +2028,9 @@ func _reel(amount: float) -> void:
 			_swing_tw.kill()
 		swing_rot *= 0.35
 		swing_pos = Vector3(0.04, -0.08, 0.08)
+		# the arm, the weapon in the fist and the eyes all come back from the broken blow
+		_tween_pose(_new_swing_tween(), REST_POSE, _reeling, Tween.TRANS_SINE, Tween.EASE_IN_OUT)
+		_clench(false)
 	if not bool(Settings.get_value("accessibility", "reduce_motion")):
 		_shake = maxf(_shake, 0.85)
 		_cam_kick += Vector3(clampf(amount * 0.055, 0.5, 2.2), 0.4, 0.12)
@@ -2034,14 +2172,23 @@ func consume_slot(i: int) -> void:
 			give_item(data.use_result, 1)
 	if sick:
 		Events.toast(Loc.t("MSG_FEEL_SICK"), &"danger")
-	if world != null and world.chapter != null and data.cures.has("bleeding"):
-		world.chapter.examine(self)
 
 
-func drop_slot(i: int) -> void:
-	var st := inventory.take_from_slot(i)
-	if st and world:
-		world.spawn_pickup(st, camera.global_position - camera.global_transform.basis.z * 0.8)
+## Throws out `count` pieces of the slot (-1: all of them).
+func drop_slot(i: int, count := -1) -> void:
+	if world:
+		_toss(inventory.take_from_slot(i, count))
+
+
+## Onto the ground in front, each a little aside, so that several do not lie in one spot.
+func _toss(st: ItemStack) -> void:
+	if st == null:
+		return
+	var b := camera.global_transform.basis
+	var p: WorldPickup = world.spawn_pickup(st, camera.global_position - b.z * 0.8 + b.x * randf_range(-0.3, 0.3))
+	if p and not p is LogPiece:
+		p.linear_velocity = -b.z * randf_range(0.6, 1.6) + b.x * randf_range(-0.7, 0.7)
+	Sfx.play(&"rustle", null, -8.0, 0.1)
 
 
 func drop_hand() -> void:
@@ -2050,7 +2197,7 @@ func drop_hand() -> void:
 	var st := inventory.hand
 	inventory.hand = null
 	inventory.changed.emit()
-	world.spawn_pickup(st, camera.global_position - camera.global_transform.basis.z * 0.8)
+	_toss(st)
 
 
 func drop_worn() -> void:
@@ -2059,7 +2206,7 @@ func drop_worn() -> void:
 	var st := inventory.worn
 	inventory.worn = null
 	inventory.changed.emit()
-	world.spawn_pickup(st, camera.global_position - camera.global_transform.basis.z * 0.8)
+	_toss(st)
 
 
 func _prepare_hand_model(id: StringName) -> Node3D:
@@ -2290,12 +2437,12 @@ func _tick_torch(delta: float) -> void:
 	# under the hill the torch is the only light: let it throw shadows there (one omni shadow, cheap enough)
 	var ug: float = world.day_night.underground if world and world.day_night else 0.0
 	_torch_light.shadow_enabled = ug > 0.25
-	_torch_light.omni_range = lerpf(9.0, 11.0, ug)
+	_torch_light.omni_range = lerpf(14.0, 11.0, ug)  # in the open there is no rock near to throw the light back
 	# water puts it out: the head of the torch is about at the shoulder
 	if world and world.submersion_depth(_torch_light.global_position) > 0.02:
 		inventory.wear_hand(100000)
 		Events.toast(Loc.t("MSG_TORCH_DOUSED"), &"warn")
-		Sfx.play(&"fire_hiss" if Sfx.stream(&"fire_hiss") else &"step_water", global_position, -4.0)
+		Sfx.play(&"fire_hiss", global_position, -4.0)
 		return
 	if water_depth > 0.9 and not _torch_wet_warned:
 		_torch_wet_warned = true
@@ -2307,7 +2454,7 @@ func _tick_torch(delta: float) -> void:
 		_torch_wear_accum -= 1.0
 		if inventory.wear_hand(1):
 			Events.toast(Loc.t("MSG_TORCH_OUT"), &"warn")
-	_torch_light.light_energy = 1.3 + sin(Time.get_ticks_msec() * 0.013) * 0.12
+	_torch_light.light_energy = (1.3 + sin(Time.get_ticks_msec() * 0.013) * 0.12) * lerpf(1.7, 1.0, ug)
 
 
 # ---------------------------------------------------------------- carrying a body
@@ -2329,11 +2476,7 @@ func pick_up_body(info: Dictionary) -> void:
 	_drop_all_logs()  # the body needs both hands and the shoulder: the logs go down first
 	carried_body = info.duplicate()
 	carried_body["rot"] = float(info.get("rot", 0.0))
-	aiming = false
-	_charging = false
-	_set_blocking(false)
-	if drawing:
-		_cancel_draw()
+	_drop_hands()
 	_show_carry(true)
 	Sfx.play(&"rustle", null, -2.0)
 	Events.toast(Loc.t("MSG_CARRY_BODY", {"key": InputSetup.label(&"alt_interact")}), &"info")
@@ -2347,7 +2490,8 @@ func drop_body() -> BodyBundle:
 	f.y = 0.0
 	var at := global_position + (f.normalized() if f.length() > 0.01 else Vector3.FORWARD) * 1.1
 	var b := world.spawn_structure(&"body", Transform3D(Basis(Vector3.UP, rotation.y + PI * 0.5), world.ground_point(at.x, at.z)),
-		{"rot": float(carried_body.get("rot", 0.0)), "faction": str(carried_body.get("faction", ""))}) as BodyBundle
+		{"rot": float(carried_body.get("rot", 0.0)), "faction": str(carried_body.get("faction", "")),
+			"look": carried_body.get("look", {})}) as BodyBundle
 	carried_body = {}
 	_show_carry(false)
 	Sfx.play(&"place", at, -4.0)
@@ -2379,7 +2523,8 @@ func raise_effigy() -> Effigy:
 	f.y = 0.0
 	var at := global_position + (f.normalized() if f.length() > 0.01 else Vector3.FORWARD) * 1.6
 	inventory.remove_item(&"stick", EFFIGY_STICKS)
-	var e := world.spawn_structure(&"effigy", Transform3D(Basis(Vector3.UP, rotation.y + PI), world.ground_point(at.x, at.z))) as Effigy
+	var e := world.spawn_structure(&"effigy", Transform3D(Basis(Vector3.UP, rotation.y + PI), world.ground_point(at.x, at.z)),
+		{"look": carried_body.get("look", {}), "faction": str(carried_body.get("faction", ""))}) as Effigy
 	carried_body = {}
 	_show_carry(false)
 	Sfx.play(&"build", at)
@@ -2389,17 +2534,42 @@ func raise_effigy() -> Effigy:
 
 
 ## The body seen over the right shoulder: the hips and legs across the bottom of the view, the hand item put away.
+const CARRY_HIPS := Vector3(0.4, -0.24, -0.3)  # from the eyes
+const CARRY_YAW := 0.12
+
+
+## He lies on the shoulder, not in the eyes: looking up or down mostly leaves him where he is.
+func _place_carry() -> void:
+	var pitch := head.rotation.x
+	var walk := Vector2(velocity.x, velocity.z).length()
+	var t := Time.get_ticks_msec() * 0.001
+	var sway := minf(walk / 3.0, 1.0)
+	_carry_visual.transform = Transform3D(Basis(Vector3.RIGHT, -pitch * 0.85), Vector3.ZERO)
+	_carry_visual.position = _carry_visual.basis * Vector3(sin(t * 5.0) * 0.008, sin(t * 10.0) * 0.012, 0.0) * sway
+
+
 func _show_carry(on: bool) -> void:
-	if on and _carry_visual == null and camera:
+	if _carry_visual:
+		_carry_visual.queue_free()
+		_carry_visual = null
+	if on and head:
+		var look: Dictionary = carried_body.get("look", {})
+		if look.is_empty():
+			look = DeadBody.some_look(StringName(str(carried_body.get("faction", ""))), world.factions if world else null)
+			carried_body["look"] = look
 		_carry_visual = Node3D.new()
 		_carry_visual.name = "CarriedBody"
-		camera.add_child(_carry_visual)
-		var skin := Graybox.tex("Leather", Color(0.62, 0.48, 0.38), 1.4)
-		Graybox.part_mat(_carry_visual, Graybox.cylinder(0.17, 0.2, 0.9, 10), skin, Vector3(0.42, -0.36, -0.42), Vector3(0, 0, 78))
-		for z in [-0.5, -0.36]:
-			Graybox.part_mat(_carry_visual, Graybox.cylinder(0.07, 0.06, 0.8, 8), skin, Vector3(0.05, -0.52, z), Vector3(0, 0, 70))
-	if _carry_visual:
-		_carry_visual.visible = on
+		head.add_child(_carry_visual)
+		var dead_man := DeadBody.build(look)
+		_carry_visual.add_child(dead_man)
+		dead_man.hang()
+		# belly down across the shoulder, the head behind him, the legs in front
+		var turn := Basis(Vector3.UP, CARRY_YAW) * Basis(Vector3.RIGHT, Vector3.BACK, Vector3.DOWN)
+		var hips := dead_man.skel.global_transform.affine_inverse() * dead_man.middle()
+		hips = dead_man.global_transform.affine_inverse() * dead_man.skel.global_transform * hips
+		dead_man.transform = Transform3D(turn, CARRY_HIPS - turn * hips)
+		HandModels._no_shadows(dead_man)
+		_place_carry()
 	if hand_root:
 		hand_root.visible = not on and not is_carrying_logs()
 
@@ -2436,8 +2606,8 @@ func pick_up_log(piece: LogPiece) -> bool:
 	piece.queue_free()
 	_show_logs(true)
 	_noise_burst = maxf(_noise_burst, 0.4)
-	Sfx.play(&"step_wood", null, -3.0, 0.1, 0.8)
-	Sfx.play(&"rustle", null, -10.0)
+	Sfx.play(&"place", null, -3.0, 0.08, 0.85)
+	Sfx.play(&"cloth", null, -6.0)
 	if not _log_hint_shown:
 		_log_hint_shown = true
 		Events.toast(Loc.t("MSG_CARRY_LOG", {"key": InputSetup.label(&"primary_action")}), &"info")
@@ -2476,7 +2646,7 @@ func drop_log() -> LogPiece:
 		piece.linear_velocity = Vector3(velocity.x, 0.0, velocity.z) + fwd * 2.0 + Vector3.DOWN * 0.3
 		piece.angular_velocity = across.cross(Vector3.UP) * randf_range(-0.6, 0.6)
 	_noise_burst = maxf(_noise_burst, 0.5)
-	Sfx.play(&"whoosh", null, -16.0, 0.1, 0.7)
+	Sfx.play(&"cloth", null, -5.0)
 	return piece
 
 
@@ -2490,13 +2660,16 @@ func _drop_all_logs() -> void:
 			_show_logs(false)
 
 
-## Whatever the hands were doing stops: the load takes them.
+## Whatever the hands were holding (guard, drawn string, aim, charged blow) is let go, without a shot or a blow: a load
+## or a screen takes them. A swing under way goes on.
 func _drop_hands() -> void:
-	aiming = false
-	_charging = false
+	if _charging:
+		_charging = false
+		_lower_arm()
 	_set_blocking(false)
 	if drawing:
 		_cancel_draw()
+	aiming = false  # last: _cancel_draw reads the aim button again
 
 
 ## With logs up, LMB lets one go (in build or placement mode it still confirms the ghost, RMB cancels it).
@@ -2538,7 +2711,9 @@ func _sync_arms() -> void:
 	if is_carrying_logs():
 		body.set_hidden_arms(true, false)
 	else:
-		body.set_hidden_arms(HandModels.shows_hand(id) or id == &"bow", HandModels.shows_left_hand(id))
+		# empty hands hang at the body's sides (look down and they are there); the view's own fists come up to fight
+		var bare := id == &"" and _bare_raise <= 0.0
+		body.set_hidden_arms(not bare and (HandModels.shows_hand(id) or id == &"bow"), not bare and HandModels.shows_left_hand(id))
 
 
 # ---------------------------------------------------------------- sleep
@@ -2548,8 +2723,11 @@ func can_sleep() -> Dictionary:
 		return {"ok": true, "reason": ""}
 	if stats.rest > 85.0 and not world.day_night.is_night():
 		return {"ok": false, "reason": Loc.t("SLEEP_NOT_TIRED")}
-	if not _safe_to_sleep():
-		return {"ok": false, "reason": Loc.t("SLEEP_UNSAFE")}
+	if swimming or is_carrying_body() or is_carrying_logs() or not ladder_path.is_empty():
+		return {"ok": false, "reason": Loc.t("SLEEP_BUSY")}
+	var threat := _threat_near()
+	if threat != "":
+		return {"ok": false, "reason": Loc.t("SLEEP_UNSAFE", {"who": threat})}
 	if world.weather and world.weather.rain_at(global_position + Vector3.UP * 0.5) > 0.1:
 		return {"ok": false, "reason": Loc.t("SLEEP_RAIN")}
 	var env := survival_env(true)
@@ -2566,7 +2744,8 @@ func can_sleep() -> Dictionary:
 func sleep_at(bed: Node3D) -> void:
 	if not can_sleep().ok:
 		return
-	respawn_point = bed.global_position + Vector3(0, 0.4, 0)
+	if bed != self or world.is_indoors(global_position):  # a nap on bare ground is no home
+		respawn_point = bed.global_position + Vector3(0, 0.4, 0)
 	is_sleeping = true
 	var total := world.day_night.seconds_until(WAKE_HOUR)
 	if not world.day_night.is_night():

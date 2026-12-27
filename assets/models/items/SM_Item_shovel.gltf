@@ -1,411 +1,165 @@
 {
-	"asset":{
-		"generator":"Khronos glTF Blender I/O v5.3.43",
-		"version":"2.0"
-	},
-	"extensionsUsed":[
-		"KHR_texture_transform"
-	],
-	"extensionsRequired":[
-		"KHR_texture_transform"
-	],
-	"scene":0,
-	"scenes":[
-		{
-			"name":"Scene",
-			"nodes":[
-				0
-			]
-		}
-	],
-	"nodes":[
-		{
-			"mesh":0,
-			"name":"SM_Item_shovel"
-		}
-	],
-	"materials":[
-		{
-			"doubleSided":true,
-			"name":"M_Willow",
-			"normalTexture":{
-				"index":0
-			},
-			"pbrMetallicRoughness":{
-				"baseColorFactor":[
-					1,
-					1,
-					0.8999999761581421,
-					1
-				],
-				"baseColorTexture":{
-					"index":1
-				},
-				"metallicFactor":0,
-				"metallicRoughnessTexture":{
-					"index":2
-				}
-			}
-		},
-		{
-			"doubleSided":true,
-			"name":"M_ShovelBone",
-			"pbrMetallicRoughness":{
-				"baseColorTexture":{
-					"index":3
-				},
-				"metallicFactor":0,
-				"roughnessFactor":0.6200000047683716
-			}
-		},
-		{
-			"doubleSided":true,
-			"name":"M_Rope",
-			"normalTexture":{
-				"extensions":{
-					"KHR_texture_transform":{
-						"offset":[
-							0,
-							-3
-						],
-						"scale":[
-							4,
-							4
-						]
-					}
-				},
-				"index":4
-			},
-			"pbrMetallicRoughness":{
-				"baseColorFactor":[
-					0.8500000238418579,
-					0.75,
-					0.550000011920929,
-					1
-				],
-				"baseColorTexture":{
-					"extensions":{
-						"KHR_texture_transform":{
-							"offset":[
-								0,
-								-3
-							],
-							"scale":[
-								4,
-								4
-							]
-						}
-					},
-					"index":5
-				},
-				"metallicFactor":0,
-				"metallicRoughnessTexture":{
-					"extensions":{
-						"KHR_texture_transform":{
-							"offset":[
-								0,
-								-3
-							],
-							"scale":[
-								4,
-								4
-							]
-						}
-					},
-					"index":6
-				}
-			}
-		}
-	],
-	"meshes":[
-		{
-			"name":"tube",
-			"primitives":[
-				{
-					"attributes":{
-						"POSITION":0,
-						"NORMAL":1,
-						"TEXCOORD_0":2
-					},
-					"indices":3,
-					"material":0
-				},
-				{
-					"attributes":{
-						"POSITION":4,
-						"NORMAL":5,
-						"TEXCOORD_0":6
-					},
-					"indices":7,
-					"material":1
-				},
-				{
-					"attributes":{
-						"POSITION":8,
-						"NORMAL":9,
-						"TEXCOORD_0":10
-					},
-					"indices":11,
-					"material":2
-				}
-			]
-		}
-	],
-	"textures":[
-		{
-			"sampler":0,
-			"source":0
-		},
-		{
-			"sampler":0,
-			"source":1
-		},
-		{
-			"sampler":0,
-			"source":2
-		},
-		{
-			"sampler":0,
-			"source":3
-		},
-		{
-			"sampler":0,
-			"source":4
-		},
-		{
-			"sampler":0,
-			"source":5
-		},
-		{
-			"sampler":0,
-			"source":6
-		}
-	],
-	"images":[
-		{
-			"mimeType":"image/jpeg",
-			"name":"bark_willow_02_nor_gl_1k",
-			"uri":"textures/bark_willow_02_nor_gl_1k.jpg"
-		},
-		{
-			"mimeType":"image/jpeg",
-			"name":"bark_willow_02_diff_1k",
-			"uri":"textures/bark_willow_02_diff_1k.jpg"
-		},
-		{
-			"mimeType":"image/png",
-			"name":"bark_willow_02_arm_1k",
-			"uri":"textures/bark_willow_02_arm_1k.png"
-		},
-		{
-			"mimeType":"image/png",
-			"name":"T_ShovelBone_diff",
-			"uri":"textures/T_ShovelBone_diff.png"
-		},
-		{
-			"mimeType":"image/jpeg",
-			"name":"thatch_roof_angled_nor_gl_2k",
-			"uri":"textures/thatch_roof_angled_nor_gl_2k.jpg"
-		},
-		{
-			"mimeType":"image/jpeg",
-			"name":"thatch_roof_angled_diff_2k",
-			"uri":"textures/thatch_roof_angled_diff_2k.jpg"
-		},
-		{
-			"mimeType":"image/png",
-			"name":"thatch_roof_angled_arm_2k",
-			"uri":"textures/thatch_roof_angled_arm_2k.png"
-		}
-	],
-	"accessors":[
-		{
-			"bufferView":0,
-			"componentType":5126,
-			"count":219,
-			"max":[
-				0.026692014187574387,
-				0.5301418900489807,
-				0.021147819235920906
-			],
-			"min":[
-				-0.01963179185986519,
-				-0.35068973898887634,
-				-0.020651429891586304
-			],
-			"type":"VEC3"
-		},
-		{
-			"bufferView":1,
-			"componentType":5126,
-			"count":219,
-			"type":"VEC3"
-		},
-		{
-			"bufferView":2,
-			"componentType":5126,
-			"count":219,
-			"type":"VEC2"
-		},
-		{
-			"bufferView":3,
-			"componentType":5123,
-			"count":1068,
-			"type":"SCALAR"
-		},
-		{
-			"bufferView":4,
-			"componentType":5126,
-			"count":245,
-			"max":[
-				0.06440000236034393,
-				0.6983983516693115,
-				0.0805789977312088
-			],
-			"min":[
-				0.006381328217685223,
-				0.4050000011920929,
-				-0.08069754391908646
-			],
-			"type":"VEC3"
-		},
-		{
-			"bufferView":5,
-			"componentType":5126,
-			"count":245,
-			"type":"VEC3"
-		},
-		{
-			"bufferView":6,
-			"componentType":5126,
-			"count":245,
-			"type":"VEC2"
-		},
-		{
-			"bufferView":7,
-			"componentType":5123,
-			"count":1176,
-			"type":"SCALAR"
-		},
-		{
-			"bufferView":8,
-			"componentType":5126,
-			"count":878,
-			"max":[
-				0.047588713467121124,
-				0.5034195184707642,
-				0.04164428263902664
-			],
-			"min":[
-				-0.03563784435391426,
-				0.4085414707660675,
-				-0.041220128536224365
-			],
-			"type":"VEC3"
-		},
-		{
-			"bufferView":9,
-			"componentType":5126,
-			"count":878,
-			"type":"VEC3"
-		},
-		{
-			"bufferView":10,
-			"componentType":5126,
-			"count":878,
-			"type":"VEC2"
-		},
-		{
-			"bufferView":11,
-			"componentType":5123,
-			"count":4368,
-			"type":"SCALAR"
-		}
-	],
-	"bufferViews":[
-		{
-			"buffer":0,
-			"byteLength":2628,
-			"byteOffset":0,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":2628,
-			"byteOffset":2628,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":1752,
-			"byteOffset":5256,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":2136,
-			"byteOffset":7008,
-			"target":34963
-		},
-		{
-			"buffer":0,
-			"byteLength":2940,
-			"byteOffset":9144,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":2940,
-			"byteOffset":12084,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":1960,
-			"byteOffset":15024,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":2352,
-			"byteOffset":16984,
-			"target":34963
-		},
-		{
-			"buffer":0,
-			"byteLength":10536,
-			"byteOffset":19336,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":10536,
-			"byteOffset":29872,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":7024,
-			"byteOffset":40408,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":8736,
-			"byteOffset":47432,
-			"target":34963
-		}
-	],
-	"samplers":[
-		{
-			"magFilter":9729,
-			"minFilter":9987
-		}
-	],
-	"buffers":[
-		{
-			"byteLength":56168,
-			"uri":"SM_Item_shovel.bin"
-		}
-	]
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "SM_Item_shovel",
+   "mesh": 0
+  }
+ ],
+ "materials": [
+  {
+   "name": "M_Item_shovel",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0,
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   },
+   "normalTexture": {
+    "index": 1
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "name": "T_Item_shovel_color",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_shovel_color.jpg"
+  },
+  {
+   "name": "T_Item_shovel_normal",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_shovel_normal.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "T_Item_shovel_rm",
+   "uri": "textures/T_Item_shovel_rm.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SM_Item_shovel",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 212960,
+   "uri": "SM_Item_shovel.bin"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 4405,
+   "type": "VEC3",
+   "min": [
+    -0.0816529244184494,
+    -0.3569999933242798,
+    -0.10465943813323975
+   ],
+   "max": [
+    0.07001081109046936,
+    0.6930000185966492,
+    0.11229682713747025
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 4405,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 4405,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 18000,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 52860,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 52860,
+   "byteLength": 52860,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 105720,
+   "byteLength": 35240,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 140960,
+   "byteLength": 72000,
+   "target": 34963
+  }
+ ],
+ "asset": {
+  "version": "2.0",
+  "generator": "WILDBOUND rig_tripo_people.py",
+  "extras": {
+   "bin": "bbd494c9055b5ba21b80e522025bc5ad"
+  }
+ }
 }

@@ -34,11 +34,11 @@ autoload/   Global services (no gameplay state of a running world)
   settings.gd      user://settings.cfg, input remapping, video/audio apply
   save_manager.gd  versioned save slots
   game.gd          scene flow: menu ↔ session, pending save data
-  sfx.gd           procedural sound streams + pooled 2D/3D players, captions
+  sfx.gd           recorded sound variants (docs/SUNETE.md) + pooled 2D/3D players, captions
 
 core/       Pure logic, no scene tree dependency → unit-testable
   item_data.gd, recipe_data.gd, item_stack.gd
-  inventory.gd     slots + hand slot + simplified weight
+  inventory.gd     slots + hand slot; the bag grows by sewing (`BAGS`), nothing weighs
   crafting.gd      recipe checks/execution
   survival_stats.gd health, stamina, hunger, thirst, body temperature, rest, conditions
   input_setup.gd   default action map (keyboard physical keys + gamepad)
@@ -82,6 +82,10 @@ Runtime-spawned objects (pickups, structures) are serialized as lists and re-spa
 **Map marker** (group `map_marker`): `get_map_marker() -> Dictionary` — `{id, kind, at: Vector2(x, z), name, desc}`,
 optionally `min_zoom`, `label`, `area`, `color`, `hidden` (see `ui/map_markers.gd`); `{}` = nothing to show now.
 
+**People at work**: `HumanNPC.errand` is a list of stops made with `Bands.stop(at, face, chore, time, carry)`; `ChorePose` (`world/chore_pose.gd`)
+shows the chore. `world.bands` (`Bands`) sets one busy band ahead of the player at a time and saves nothing; an animal it stages carries the
+meta `staged`, which `Wildlife` neither saves nor counts as a kill. See `docs/PROGRESIE.md`.
+
 **Time simulation** (group `time_sim`): `simulate(seconds)` — used for sleeping/time skips
 so fires, regrowth and needs advance consistently without running physics.
 
@@ -100,14 +104,23 @@ Support is a graph of structure ids; `ForestWorld.remove_piece()` cascades colla
 | `world/map_data.gd` | world (x, z) ↔ map uv, exploration grid (fog) |
 | `world/map_atlas.gd` | textures of this session's ground: height grid, distance to rivers/creeks, canopy (worker thread) |
 | `ui/map_relief.gdshader` | paints them as an illustrated hide; unwalked land stays dark |
-| `ui/map_markers.gd` | reads the signs from Camps, CaveSystem, Landmarks, Wildlife, Missions, Chapter, Campaign… |
+| `ui/map_markers.gd` | reads the signs from Camps, CaveSystem, Landmarks, Wildlife, Story… |
 | `ui/map_icons.gd` | the signs themselves (SVG) |
 | `ui/map_screen.gd` | view, mouse, selection card, legend |
-| `ui/minimap.gd` | the round dial: same shader (`radar`), atlas (`ForestWorld.map_atlas`) and signs |
+| `ui/minimap.gd` | the round dial (150 m across): same shader (`radar`), atlas (`ForestWorld.map_atlas`) and signs |
+| `ui/radar_sense.gd` | what is near, for the dial: people by stance, beasts, gatherables (read a slice per frame) |
 
-The 3D world is never rendered for the map. `Chapter.objective_spot()` / `Campaign.objective_spot()` give the open
-step's place (`Vector2.INF` = it has none); `HUD.story_line()` gives its words. The valley is square and the map is
+The 3D world is never rendered for the map. `Story.spot()` gives the open
+step's place (`Vector2.INF` = it has none); `HUD.story_line()` gives its words. The realm is square and the map is
 drawn `MapScreen.ASPECT` times wider than deep; the scale bar therefore shows both axes.
+
+## 3d. Towns on their hills
+
+The bake leaves each town a level plate. `world/settlement_relief.gd` turns it into shelves when `ForestWorld` loads the
+bake (`carve`, before anything reads the ground), so houses, streets, ramparts, people and navigation follow by
+themselves. `HILLS` holds the numbers; raise `REV` when shapes change (map and far-forest caches depend on it).
+`world/settlement_ledges.gd` dresses the steps: rock scans, log treads, rim stakes, painted stones, torches. A save
+without `world.relief` was made on level ground: `raise_save` lifts what it holds.
 
 ## 4. Data tables
 
@@ -140,3 +153,20 @@ server-authoritative RPCs. No networking exists yet.
 
 Shared meshes/materials/shapes per resource kind; static terrain trimesh; no per-animal simulation yet.
 Targets per GDD §17 are measured, not assumed.
+
+## Windows (ui/)
+
+| File | Job |
+|---|---|
+| `ui/ui_theme.gd` | palette and shared parts: `slab_box`, `hide_box`, `cell_box`, `chosen_box`, `page_head`, `paint_tab`, `main_button`, `picture`, `show_animated` |
+| `ui/inventory_screen.gd` | the paged window (pouch, craft, build, skills, tribe, journal) and the item card |
+| `ui/craft_screen.gd` | recipe cards (ready first), needs with have/need, quantity, craft bar |
+| `ui/skill_screen.gd` | the skill tree in four columns; `SkillBook.needs(id)` says what is missing |
+| `ui/tribe_screen.gd` | people of the camp, neighbours' stance, story road |
+| `tools/ui/portraits.tscn`, `tools/ui/item_icons.tscn` | bake `assets/ui/people/` and `assets/icons/` from the game's own models |
+
+## Sound
+
+`Sfx.play*` takes a name; `Sfx.variant(name)` picks one of its recordings and `Sfx.body_hit(item)` the hit sound of a
+weapon. `ForestWorld.step_surface(p)` names the ground for footsteps (player and NPCs). `world/ambience.gd` mixes the
+beds from the place, hour and weather it reads through `amb.world`.

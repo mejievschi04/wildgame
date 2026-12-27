@@ -226,6 +226,7 @@ def b_fiber(rng):
 
 def b_hide(rng):
     bm = bmesh.new()
+    bm.loops.layers.uv.new("UVMap")  # calc_uvs fills a layer that is there, it does not make one
     bmesh.ops.create_grid(bm, x_segments=16, y_segments=12, size=0.3, calc_uvs=True)
     for v in bm.verts:
         v.co.x *= 1.25

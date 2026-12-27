@@ -1,108 +1,159 @@
 {
-	"asset":{
-		"generator":"Khronos glTF Blender I/O v5.3.43",
-		"version":"2.0"
-	},
-	"scene":0,
-	"scenes":[
-		{
-			"name":"Scene",
-			"nodes":[
-				0
-			]
-		}
-	],
-	"nodes":[
-		{
-			"mesh":0,
-			"name":"SM_Item_nuts_roasted"
-		}
-	],
-	"materials":[
-		{
-			"doubleSided":true,
-			"name":"M_HazelRoast",
-			"pbrMetallicRoughness":{
-				"baseColorFactor":[
-					0.3199999928474426,
-					0.20000000298023224,
-					0.10000000149011612,
-					1
-				],
-				"metallicFactor":0,
-				"roughnessFactor":0.44999998807907104
-			}
-		}
-	],
-	"meshes":[
-		{
-			"name":"sphere",
-			"primitives":[
-				{
-					"attributes":{
-						"POSITION":0,
-						"NORMAL":1
-					},
-					"indices":2,
-					"material":0
-				}
-			]
-		}
-	],
-	"accessors":[
-		{
-			"bufferView":0,
-			"componentType":5126,
-			"count":310,
-			"max":[
-				0.04644419997930527,
-				0.037699997425079346,
-				0.04585365951061249
-			],
-			"min":[
-				-0.0402982234954834,
-				-0.003699997439980507,
-				-0.04409583657979965
-			],
-			"type":"VEC3"
-		},
-		{
-			"bufferView":1,
-			"componentType":5126,
-			"count":310,
-			"type":"VEC3"
-		},
-		{
-			"bufferView":2,
-			"componentType":5123,
-			"count":1800,
-			"type":"SCALAR"
-		}
-	],
-	"bufferViews":[
-		{
-			"buffer":0,
-			"byteLength":3720,
-			"byteOffset":0,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":3720,
-			"byteOffset":3720,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":3600,
-			"byteOffset":7440,
-			"target":34963
-		}
-	],
-	"buffers":[
-		{
-			"byteLength":11040,
-			"uri":"SM_Item_nuts_roasted.bin"
-		}
-	]
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "SM_Item_nuts_roasted",
+   "mesh": 0
+  }
+ ],
+ "materials": [
+  {
+   "name": "M_Item_nuts_roasted",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.85,
+    "baseColorFactor": [
+     0.55,
+     0.42,
+     0.32,
+     1.0
+    ]
+   },
+   "normalTexture": {
+    "index": 1
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "name": "T_Item_set_plants_color",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_set_plants_color.jpg"
+  },
+  {
+   "name": "T_Item_set_plants_normal",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_set_plants_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SM_Item_nuts_roasted",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 119584,
+   "uri": "SM_Item_nuts_roasted.bin"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2987,
+   "type": "VEC3",
+   "min": [
+    -0.05999999865889549,
+    0.0,
+    -0.05968472734093666
+   ],
+   "max": [
+    0.05999999865889549,
+    0.0807473212480545,
+    0.05968472734093666
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2987,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2987,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 6000,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 35844,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 35844,
+   "byteLength": 35844,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 71688,
+   "byteLength": 23896,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 95584,
+   "byteLength": 24000,
+   "target": 34963
+  }
+ ],
+ "asset": {
+  "version": "2.0",
+  "generator": "WILDBOUND rig_tripo_people.py",
+  "extras": {
+   "bin": "5cc7847812a5f5bf124e9fbb180a354f"
+  }
+ }
 }

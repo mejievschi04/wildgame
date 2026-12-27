@@ -26,6 +26,11 @@ uniform float water_level = 0.0;
 uniform float rain_wetness = 0.0;
 // TerrainLod's far mesh: drop its pixels inside the window the full-resolution chunks cover (xz min, xz max)
 uniform bool far_mesh = false;
+// The hills towns stand on (settlement_relief.gd): xz centre, reach. Their steps are bare rock, not a bank of turf.
+uniform vec4 town_hill[4];
+// Holes dug with the shovel (ground_dig.gd): xz, radius, depth. The hole's own mesh is drawn there instead.
+uniform vec4 dug[24];
+uniform int dug_count = 0;
 uniform vec4 hole = vec4(0.0);
 // CaveSystem: the openings of each cave (the heightmap is neither drawn nor solid there: the cave's own copy of the
 // hillside, cut open, is). cave_cover = 1 on that copy, which uses this material too. One mask and its rect (x0, z0,
@@ -48,6 +53,16 @@ void fragment() {
 	float cam_d = length(wpos - CAMERA_POSITION_WORLD);
 	if (far_mesh && wpos.x > hole.x && wpos.z > hole.y && wpos.x < hole.z && wpos.z < hole.w) {
 		discard;
+	}
+	for (int i = 0; i < dug_count; i++) {
+		vec2 off = wpos.xz - dug[i].xy;
+		float away = length(off) / dug[i].z;
+		if (away < 1.2) {
+			// the same ragged outline as GroundDig._form
+			float turn = atan(off.y, off.x);
+			float own = dug[i].x * 1.7 + dug[i].y * 2.3;
+			if (away * (1.0 + 0.035 * sin(turn * 3.0 + own) + 0.035 * sin(turn * 7.0 - own)) < 1.05) { discard; }
+		}
 	}
 	float cave_rim = 0.0;
 	for (int i = 0; i < CAVE_HOLES; i++) {
@@ -105,9 +120,6 @@ void fragment() {
 	rock = max(rock, shoulder * smoothstep(0.32, 0.64, n1 * 0.58 + n2 * 0.42 + crest * 0.32 - hollow * 0.22));
 	float northern_range = smoothstep(0.1, 0.6, taiga_at(wpos.xz) + tundra_at(wpos.xz) * 0.5);   // the snowy plateau
 	float snow_line = mix(278.0, 165.0, northern_range);
-	// Snow clings to the cool western divide, streaked by exposed ribs of rock.
-	float divide = 1.0 - smoothstep(0.62, 1.0, length((wpos.xz - vec2(-2810.0, -772.0)) / vec2(186.0, 510.0)));
-	snow_line = mix(snow_line, 134.0 + (n1 - 0.5) * 46.0, divide);
 	// snow lies longest in the gullies and the shaded hollows, and the wind strips it from the crests
 	float snow = smoothstep(snow_line, snow_line + 30.0, h + n1 * 6.0 + hollow * 45.0 - crest * 25.0)
 		* (1.0 - smoothstep(0.4, 0.58, slope - hollow * 0.12));
@@ -120,12 +132,11 @@ void fragment() {
 	// the open tundra keeps a mosaic: snow fills the hollows, the wind strips the crests, lichen shows between
 	float tundra_snow = tn * (0.2 + 0.8 * hollow) * (1.0 - 0.85 * scour) * (1.0 - smoothstep(0.42, 0.68, slope));
 	snow = clamp(max(snow, max(cover, tundra_snow)) * (1.0 + 0.2 * snow_loading), 0.0, 1.0);
-	// On the north massif, expose the new ribs using the actual surface normal.
-	// The pre-baked ridge mask predates these folds.
-	float massif = 1.0 - smoothstep(0.62, 1.0, length((wpos.xz - vec2(200.0, -3704.0)) / vec2(680.0, 450.0)));
-	float ledge = massif * smoothstep(0.095, 0.36, slope + 0.14 * (n1 - 0.5) + 0.07 * (n2 - 0.5));
+	// The ribs of the high ranges stand out of the snow.
+	float heights = smoothstep(150.0, 260.0, h);
+	float ledge = heights * smoothstep(0.16, 0.42, slope + 0.14 * (n1 - 0.5) + 0.07 * (n2 - 0.5));
 	rock = max(rock, ledge);
-	snow *= 1.0 - ledge * 0.94;
+	snow *= 1.0 - ledge * 0.9;
 	if (cam_d < 28.0 && snow>0.01) {
 		for (int i=0;i<4;i++) {
 			float melt = (1.0-smoothstep(3.8,8.5,distance(wpos,local_heat[i].xyz)))*local_heat[i].w;
@@ -135,7 +146,7 @@ void fragment() {
 	// scree: loose stones on the mountains' middling slopes and in their gullies, below the bare rock
 	float scree = max(smoothstep(0.1, 0.22, slope + (n2 - 0.5) * 0.1) * smoothstep(25.0, 70.0, h), gully * 0.8)
 		* (1.0 - smoothstep(0.55, 0.9, forest)) * (1.0 - 0.8 * rr);
-	float fan = massif * smoothstep(0.035, 0.15, slope) * (1.0 - smoothstep(0.16, 0.31, slope)) * scour;
+	float fan = heights * smoothstep(0.035, 0.15, slope) * (1.0 - smoothstep(0.16, 0.31, slope)) * scour;
 	scree = max(scree, fan);
 	// Water sorts loose gravel onto the approach. Exposed ribs break through
 	// the soil on the flanks, with patches of the local ground left between.
@@ -144,6 +155,13 @@ void fragment() {
 	scree = max(scree, wash * (0.24 + 0.58 * n1));
 	rock = max(rock, wash * smoothstep(0.04, 0.35, slope + (n2 - 0.5) * 0.21));
 	snow *= 1.0 - fan * 0.68;
+	float step_face = 0.0;
+	for (int i = 0; i < 4; i++) {
+		step_face = max(step_face, 1.0 - smoothstep(town_hill[i].z - 14.0, town_hill[i].z, distance(wpos.xz, town_hill[i].xy)));
+	}
+	step_face *= smoothstep(0.075, 0.19, slope + (n2 - 0.5) * 0.09);
+	rock = max(rock, step_face);
+	snow *= 1.0 - step_face * 0.9;
 	// Apply in priority order (each layer covers the ones below it).
 	w[0] *= (1.0 - mud); w[1] *= (1.0 - mud); w[7] *= (1.0 - mud); w[9] *= (1.0 - mud);
 	w[2] = mud * (1.0 - pebbles);
@@ -259,9 +277,9 @@ void fragment() {
 			float ls = dot(a, vec3(0.299, 0.587, 0.114));
 			float grain = clamp(0.84 + (ls - 0.52) * 1.25, 0.6, 1.2);
 			// Under the noon sun an albedo of 0.9+ clipped to one flat white and the slope's shading was lost:
-			// 0.8 keeps every drift, ridge and hollow readable. Wind drifts and blue hollows break the sheet.
+			// 0.6 (with the eye opened for the dark spruce wood) keeps every drift, ridge and hollow readable. Wind drifts and blue hollows break the sheet.
 			float drift = texture(macro_noise, wpos.xz * 0.045 + vec2(0.71, 0.29)).r;
-			vec3 snow_col = vec3(0.78, 0.82, 0.87) * grain * (0.9 + 0.16 * drift);
+			vec3 snow_col = vec3(0.6, 0.645, 0.7) * grain * (0.9 + 0.16 * drift);
 			snow_col = mix(snow_col, snow_col * vec3(0.86, 0.92, 1.04), hollow * 0.55);
 			a = mix(snow_col, snow_col * water_glint * vec3(1.15, 1.05, 0.92), 0.28);
 		}
@@ -348,7 +366,7 @@ void fragment() {
 	float far = smoothstep(18.0, 90.0, cam_d);
 	// Under the 3D grass the ground is the dark, shaded base of the sward: gaps between clumps read as grass, not dirt.
 	// (wherever MeadowGrass grows: open, dry ground up to fairly steep slopes, including the rock layer's edge)
-	float grassy = (1.0 - smoothstep(0.42, 0.62, slope)) * (1.0 - w[2] - w[4] - w[5]) * (1.0 - smoothstep(0.62, 0.9, forest));
+	float grassy = (1.0 - step_face) * (1.0 - smoothstep(0.42, 0.62, slope)) * (1.0 - w[2] - w[4] - w[5]) * (1.0 - smoothstep(0.62, 0.9, forest));
 	// Out to where the clumps fade, so the gaps between them never show pale earth: the field read as dots of
 	// grass on bare ground past the first few metres.
 	float sward = clamp(grassy, 0.0, 1.0) * (1.0 - smoothstep(grass_radius * 0.45, grass_radius * 0.95, cam_d)) * (1.0 - wet);
@@ -357,7 +375,7 @@ void fragment() {
 	alb = mix(alb, sward_col * (0.8 + 0.4 * n2) * grain, sward * 0.8);
 	// under the trees: dark, damp humus between the forest-floor plants
 	// out to where the 3D plants thin, so the walk through a stand is litter and moss, not the pale scan
-	float humus = smoothstep(0.35, 0.75, forest) * (1.0 - smoothstep(0.45, 0.65, slope)) * (1.0 - w[2] - w[4] - w[5])
+	float humus = (1.0 - step_face) * smoothstep(0.35, 0.75, forest) * (1.0 - smoothstep(0.45, 0.65, slope)) * (1.0 - w[2] - w[4] - w[5])
 		* (1.0 - smoothstep(22.0, 80.0, cam_d)) * (1.0 - wet);
 	// ... broken by low moss and sward in broad patches: in an open grove a sunlit slope was one sheet of bare earth
 	float mossy = smoothstep(0.35, 0.65, n2 + (n1 - 0.5) * 0.5 + (texture(macro_noise, wpos.xz * 0.11).r - 0.5) * 0.35);
@@ -403,7 +421,7 @@ void fragment() {
 	// dark ground between grass clumps blue-grey, and dry meadow read as puddles. Wet ground still shines.
 	SPECULAR = mix(0.12, 0.5, wet);
 	// standing water: a flat mirror of the sky (the ground's bumps are under it)
-	ROUGHNESS = mix(ROUGHNESS, 0.04, puddle);
+	ROUGHNESS = mix(ROUGHNESS, 0.13, puddle);  // rain-pocked: a mirror turned a campfire into a second sun
 	SPECULAR = mix(SPECULAR, 0.5, puddle);
 	NORMAL_MAP = mix(nrm, vec3(0.5, 0.5, 1.0), puddle);
 	// The filtered scan supplies crystal normals at distance as well as up close.

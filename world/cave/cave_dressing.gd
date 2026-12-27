@@ -842,7 +842,7 @@ func _lights() -> void:
 				o.light_energy = 0.0
 				o.shadow_enabled = false
 				o.light_specular = 0.15
-				o.light_cull_mask = 1 | SUNLESS_LAYER
+				o.light_cull_mask = 1 | SUNLESS_LAYER | Gore.BODY_LAYER
 				add_child(o)
 				o.global_position = _v(L.pos)
 				_mouth_lights.append(o)

@@ -283,6 +283,35 @@ func _lock_fall_pose() -> void:
 	_pose_lock = lock
 
 
+var tipped := false
+
+
+## The death of a rig without joints (the bison, the rhino: every bone hangs off the root, so a clip can only slide
+## them apart): it stiffens as it stands and goes over on its side, all its weight at once.
+func tip_over() -> void:
+	tipped = true
+	if a._anim:
+		a._anim.pause()
+	thud(0.55)
+	if a._model == null:
+		return
+	var size := a._model.basis.get_scale()
+	var side := 1.0 if a.rng.randf() < 0.5 else -1.0
+	var girth := float(a.def.get("radius", 0.7)) * 0.8
+	var from := a._model.position
+	var n := a.world.normal_at(a.global_position.x, a.global_position.z) if a.world else Vector3.UP
+	var lie := Quaternion(Vector3.UP, (a.global_basis.inverse() * n).normalized())
+	var over := func(k: float) -> void:
+		var roll := Quaternion(Vector3.BACK, side * k * deg_to_rad(84.0))
+		a._model.basis = Basis(Quaternion.IDENTITY.slerp(lie, k) * roll).scaled(size)
+		# the flank comes to the ground, and the middle of the body stays over the spot it died on
+		a._model.position = from.lerp(lie * Vector3(side * girth * 1.6, girth, 0), k)
+	var tw := a.create_tween()
+	tw.tween_method(over, 0.0, 1.0, 0.75).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_method(over, 1.0, 0.96, 0.12)
+	tw.tween_method(over, 0.96, 1.0, 0.14)
+
+
 func _unlock_fall_pose() -> void:
 	if _pose_lock and is_instance_valid(_pose_lock):
 		_pose_lock.queue_free()

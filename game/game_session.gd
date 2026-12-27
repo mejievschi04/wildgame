@@ -32,20 +32,31 @@ func _ready() -> void:
 	Game.pending_save = {}
 	if save.is_empty():
 		save = AutoShot.requested_save()
-	if save.is_empty():
+	var fresh := save.is_empty()
+	if fresh:
 		_start_new()
 	else:
 		_apply_save(save)
 	_build_ui()
 	var amb := Ambience.new()
 	amb.day_night = world.day_night
+	amb.world = world
 	add_child(amb)
+	var music := Music.new()
+	music.name = "Music"
+	music.world = world
+	add_child(music)
 	player.died.connect(_on_player_died)
 	player.slept.connect(func(_h: float) -> void: save_to("autosave"))
+	if world.story:
+		world.story.finished.connect(func() -> void: save_to("autosave"))
 	player.capture_mouse()
 	if OS.get_environment("SHOT_TOUR") == "" or OS.get_environment("SHOT_DYNRES") == "1":
 		add_child(DynamicResolution.new())  # (off in benchmark tours, so their numbers compare at a fixed resolution)
 	AutoShot.attach_if_requested(self)
+	if fresh and Game.opening:
+		add_child(Opening.new())
+	Game.opening = false
 
 
 ## The world this session plays in (the Beast Arena session gives an empty one).
@@ -62,19 +73,18 @@ func _start_new() -> void:
 	world.day_night.time_hours = FirstNight.START_HOUR
 	world.add_journal("JOURNAL_START")
 	FirstNight.start(self)
-	if world.chapter:
-		world.chapter.begin(player)
+	if world.story:
+		world.story.begin()
 
 
 func _apply_save(d: Dictionary) -> void:
+	if int((d.get("world", {}) as Dictionary).get("relief", 0)) == 0:
+		ForestWorld.Relief.raise_save(d)  # made when the towns stood on level ground
 	var saved_world: Dictionary = d.get("world", {})
 	world.apply_save(saved_world)
 	player.from_dict(d.get("player", {}))
 	FirstNight.resume(self, d.get("first_night", {}))
-	if world.uses_current_layout(saved_world):
-		player.global_position = world.restored_position(player.global_position, saved_world)
-		player.respawn_point = world.restored_position(player.respawn_point, saved_world)
-	else:
+	if not world.uses_current_layout(saved_world):
 		player.global_position = world.spawn_position()
 		player.respawn_point = player.global_position
 
@@ -140,8 +150,8 @@ func build_save() -> Dictionary:
 
 
 func save_to(slot: String) -> bool:
-	if player.dead:
-		return false
+	if player.dead or has_node("Opening"):
+		return false  # (the night of the raid is not a place to come back to)
 	if AutoShot.active():
 		return false  # screenshot / benchmark runs (often from a copy of a real save) never write the player's slots
 	return SaveManager.save_game(slot, build_save())
@@ -158,7 +168,8 @@ func is_ui_open() -> bool:
 	if inventory_screen == null:
 		return true
 	return inventory_screen.visible or pause_menu.visible or death_screen.visible \
-		or build_menu.visible or storage_screen.visible or map_screen.visible or weapon_wheel.visible
+		or build_menu.visible or storage_screen.visible or map_screen.visible or weapon_wheel.visible \
+		or (world != null and world.story != null and world.story.card_open())
 
 
 func open_inventory(tab: int = 0) -> void:
@@ -225,6 +236,8 @@ func respawn() -> void:
 	var fell_at := player.global_position
 	if world.raids:
 		world.raids.call_off()
+	if world.bands:
+		world.bands.clear()
 	var left := player.revive(respawn_spot())
 	for i in left.size():
 		var a := TAU * i / maxf(left.size(), 1.0)
@@ -247,17 +260,12 @@ func respawn() -> void:
 	save_to("autosave")
 
 
-## Where he comes to. The last bed he placed himself, anywhere he owns one. A freed outpost (depot, else the
-## ash gate, else the ford) is home only while he has no bed of his own. Then the last bed he slept in, then
-## his own fire or shelter, then the start.
+## Where he comes to: the last bed he placed himself, then the last bed he slept in, then his own fire or
+## shelter, then the start.
 func respawn_spot() -> Vector3:
 	var owned := _last_owned_bed()
 	if owned != Vector3.INF:
 		return owned
-	if world.campaign != null:
-		var post: Vector3 = world.campaign.respawn_at()
-		if post != Vector3.INF:
-			return post
 	var p := player.respawn_point
 	var start := world.spawn_position()
 	if p == Vector3.ZERO or p.distance_to(start) < 2.0:
@@ -301,6 +309,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			open_pause()
 		get_viewport().set_input_as_handled()
+	elif has_node("Opening"):
+		return
 	elif event.is_action_pressed("inventory"):
 		open_inventory(0)
 		get_viewport().set_input_as_handled()

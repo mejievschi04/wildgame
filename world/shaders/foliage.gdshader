@@ -24,6 +24,7 @@ uniform bool snow_crown = false;   // conifers: snow sits on the upper boughs, t
 uniform float crown_center = 9.0;    // model-space height of the crown's middle
 uniform float crown_radius = 3.5;
 uniform vec3 color_mul = vec3(1.0);
+uniform bool upright = false;      // cards whose normals point up on purpose: both faces are lit the same
 uniform float far_begin = 0.0;   // FarForest copies: hidden closer than this (the streamed, fellable trees are there)
 uniform bool shadow_caster = false;  // the shadow-only copy: same wind and the same alpha cut, nothing else
 
@@ -93,6 +94,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (upright && !FRONT_FACING) {
+		NORMAL = -NORMAL;
+	}
 	vec4 c = texture(albedo_tex, UV) * albedo_tint;
 	ALPHA = c.a;
 	// Mip levels average a leaf's alpha with the gaps around it, so a fixed cut thins a far crown into a lace of
@@ -121,7 +125,7 @@ void fragment() {
 			float clump = smoothstep(0.33, 0.65, texture(cloud_noise, (v_branch.xz + v_branch.y * vec2(0.45, 0.27)) * 0.15).r);
 			snow = clamp(v_snow * (0.55 + 0.55 * clump) * (0.8 + 0.25 * snow_loading), 0.0, 0.95);
 		}
-		ALBEDO = mix(ALBEDO, vec3(0.92, 0.94, 0.97), snow);
+		ALBEDO = mix(ALBEDO, vec3(0.62, 0.66, 0.71), snow);
 		AO = v_ao;
 		AO_LIGHT_AFFECT = 0.35;
 		bool near_leaf = eye < detail_dist;
@@ -131,7 +135,7 @@ void fragment() {
 		// Sun through the leaf. canopy_transmit carries the hour: gold in the afternoon, a yellower green at noon.
 		// It is the leaf's own colour that comes through. A fixed green here washed the texture out of every back-lit
 		// crown and left flat, fluorescent patches.
-		BACKLIGHT = leaf * (backlight_color + vec3(0.25)) * canopy_transmit * (crown ? 4.2 : 3.4) * (crown ? v_ao : 1.0);
+		BACKLIGHT = (1.0 - snow) * leaf * (backlight_color + vec3(0.25)) * canopy_transmit * (crown ? 4.2 : 3.4) * (crown ? v_ao : 1.0);
 		float wet = clamp(rain_amount, 0.0, 1.0);
 		ALBEDO *= mix(1.0, 0.78, wet);
 		float dry_rough = (use_rough && near_leaf) ? texture(rough_tex, UV).g : 0.86;

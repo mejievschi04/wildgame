@@ -4,6 +4,7 @@ extends Node
 ## No per-water simulation. The shader reads the rings; this node only keeps four of them.
 
 const SLOTS := 4
+const EARSHOT := 60.0  # m: how far the river is heard
 
 var world: ForestWorld
 var _ring := [Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO]
@@ -55,12 +56,11 @@ func _ready() -> void:
 		add_child(p)
 		_splash.append(p)
 	_bed = AudioStreamPlayer3D.new()
-	_bed.stream = Sfx.stream(&"rain_loop")
+	_bed.stream = Sfx.stream(&"river_loop")
 	_bed.bus = &"Ambience"
-	_bed.unit_size = 18.0
-	_bed.max_distance = 40.0
+	_bed.unit_size = 14.0
+	_bed.max_distance = 70.0
 	_bed.volume_db = -80.0
-	_bed.pitch_scale = 0.72
 	add_child(_bed)
 
 
@@ -139,22 +139,26 @@ func _bed_audio(delta: float) -> void:
 	_bed_t = 0.12
 	if _bed.stream == null or world == null or world.player == null:
 		return
-	if world.weather and world.weather.rain > 0.2:
-		_bed.volume_db = -80.0
-		return
 	var p := (world.player as Node3D).global_position
 	var d := world.water_distance(p.x, p.z)
-	if d > 28.0:
+	if d > EARSHOT:
 		if _bed.playing:
 			_bed.stop()
 		return
-	_bed.global_position = p
+	# the sound comes from the water: down the slope of the distance to it, as far as the bank
+	var creek := world.creek_distance(p.x, p.z) + 7.0 < world.river_distance(p.x, p.z)
+	var to := Vector2(world.water_distance(p.x - 1.5, p.z) - world.water_distance(p.x + 1.5, p.z),
+		world.water_distance(p.x, p.z - 1.5) - world.water_distance(p.x, p.z + 1.5)) / 3.0
+	var reach := maxf(d - 9.0, 0.0)
+	_bed.global_position = _bed.global_position.lerp(p + Vector3(to.x, 0.0, to.y).limit_length(1.0) * reach, 0.35) \
+		if _bed.playing else p
+	var bed := Sfx.stream(&"stream_loop" if creek else &"river_loop")
+	if _bed.stream != bed:
+		_bed.stream = bed
 	if not _bed.playing:
-		_bed.play()
-	var close := 1.0 - clampf(d / 28.0, 0.0, 1.0)
-	var flow := world.water_current(p.x, p.z).length()
-	_bed.volume_db = linear_to_db(maxf(close * (0.08 + flow * 0.06), 0.0001))
-	_bed.pitch_scale = lerpf(0.62, 0.95, clampf(flow / 2.0, 0.0, 1.0))
+		_bed.play(randf() * 20.0)
+	var close := 1.0 - smoothstep(6.0, EARSHOT, d)
+	_bed.volume_db = linear_to_db(maxf(close * (0.4 if creek else 0.44), 0.0001))
 
 
 func water_quality() -> float:

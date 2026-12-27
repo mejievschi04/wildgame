@@ -50,6 +50,7 @@ static func tree_scale(density: float) -> float:
 var world: ForestWorld
 var _rng := RandomNumberGenerator.new()
 var _bush_t := 0.0
+const BERRY_CLUSTERS := 11   # on one fruiting bush, near (ResourceNode) and far
 var _berry_mesh: Mesh
 var _grass_meshes: Array[Mesh] = []
 var _fern_meshes: Array[Mesh] = []
@@ -1512,7 +1513,7 @@ func _place_forest_floor(key: Vector2i, origin: Vector2, root: Node3D, occupied:
 		# offset in water_distance, so only the rivers can be within 6 m.
 		if chance > edge \
 				or Vector2(x, z).distance_to(ForestWorld.SPAWN) < 30.0 or not _ok_ground(x, z) \
-				or _within_clearance(x, z, occupied) or world.in_settlement(x, z) or _placement_water_distance(x, z, false) < 6.0:
+				or _within_clearance(x, z, occupied) or world.in_settlement(x, z) or world.in_glade(x, z, 0.8) or _placement_water_distance(x, z, false) < 6.0:
 			continue
 		var roll := rng.randf()
 		var kind: StringName
@@ -1619,7 +1620,7 @@ func _commit_floor_bushes(root: Node3D, bushes: Array, center: Vector3) -> void:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = berries
-		mm.instance_count = fruiting.size() * 6
+		mm.instance_count = fruiting.size() * BERRY_CLUSTERS
 		var n := 0
 		for rec: Dictionary in fruiting:
 			var locals: Array[Transform3D] = []
@@ -1627,19 +1628,21 @@ func _commit_floor_bushes(root: Node3D, bushes: Array, center: Vector3) -> void:
 			var s := xf.basis.get_scale().x
 			var rng := RandomNumberGenerator.new()
 			rng.seed = hash(str(rec.id) + "berries")
-			for _i in 6:
+			for _i in BERRY_CLUSTERS:
 				var a := rng.randf() * TAU
 				var rad := rng.randf_range(0.12, 0.58) * s
 				var at := Vector3(cos(a) * rad, rng.randf_range(0.2, 0.62) * s, sin(a) * rad)
-				var scl := rng.randf_range(2.4, 3.2) * s
+				# drawn in the order ResourceNode._add_berries draws them: walking up must not move a berry
+				var tilt := Vector3(rng.randf_range(-0.35, 0.35), 0.0, 0.0)
 				var yaw := rng.randf() * TAU
-				var tilt := Vector3(rng.randf_range(-0.35, 0.35), 0.0, rng.randf_range(-0.45, 0.45))
+				tilt.z = rng.randf_range(-0.45, 0.45)
+				var scl := rng.randf_range(1.0, 1.4) * s
 				var local := Transform3D(Basis.from_euler(Vector3(tilt.x, yaw, tilt.z)).scaled(Vector3.ONE * scl), xf.origin + at - center)
 				mm.set_instance_transform(n, local)
 				locals.append(local)
 				n += 1
 			rec.berry_mm = mm
-			rec.berry_i = n - 6
+			rec.berry_i = n - BERRY_CLUSTERS
 			rec.berry_locals = locals
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
@@ -1659,7 +1662,7 @@ func _load_berry_mesh() -> Mesh:
 	var path := AssetLib.item_model_path(&"berries")
 	if path == "":
 		return null
-	_berry_mesh = AssetLib.coarse_mesh(path, 120)  # a berry is a few centimetres: its 1200-triangle scan is wasted
+	_berry_mesh = AssetLib.coarse_mesh(path, 240)  # a berry is a few centimetres: its 2000-triangle scan is wasted
 	return _berry_mesh
 
 
@@ -1767,6 +1770,8 @@ func _multimesh_cell(mesh: Mesh, xfs: Array, center: Vector3, vis_range: float, 
 	mm.instance_count = xfs.size()
 	for i in xfs.size():
 		var xf: Transform3D = xfs[i]
+		if vis_range != ROCK_RANGE and GroundDig.in_hole(xf.origin.x, xf.origin.z, 1.15):
+			xf.basis = Basis.from_scale(Vector3.ZERO)
 		mm.set_instance_transform(i, Transform3D(xf.basis, xf.origin - center))
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
@@ -1868,6 +1873,60 @@ func cull_pad(xform: Transform3D, half: Vector2, min_y: float = -1.0e8, max_y: f
 				gone.append(child)
 	for n in gone:
 		n.queue_free()
+
+
+## The ground round `spots` was dug: the small plants there go down with it by moved(x, z), those in a hole are gone.
+func settle(spots: Array[Vector2], reach: float, moved: Callable) -> void:
+	var player_at: Vector3 = (world.player as Node3D).global_position if is_instance_valid(world.player) else Vector3.ZERO
+	for chunk in get_children():
+		if chunk.has_meta(&"floor_bushes"):
+			for rec: Dictionary in chunk.get_meta(&"floor_bushes"):
+				var o: Vector3 = (rec.xf as Transform3D).origin
+				var flat := Vector2(o.x, o.z)
+				if not spots.any(func(s: Vector2) -> bool: return s.distance_to(flat) < reach):
+					continue
+				var down := Vector3(0.0, float(moved.call(o.x, o.z)), 0.0)
+				rec.xf = Transform3D((rec.xf as Transform3D).basis, o + down)
+				rec.local = Transform3D((rec.local as Transform3D).basis, (rec.local as Transform3D).origin + down)
+				if rec.has("berry_locals"):
+					var berries: Array = rec.berry_locals
+					for i in berries.size():
+						berries[i] = Transform3D((berries[i] as Transform3D).basis, (berries[i] as Transform3D).origin + down)
+				if GroundDig.in_hole(o.x, o.z, 1.3):
+					rec.suppressed = true
+				rec.mode = -1   # drawn again where it stands now
+				_sync_floor_bush(chunk as Node3D, rec, player_at)
+		for mmi: Node in [chunk] + chunk.get_children():
+			if not mmi is MultiMeshInstance3D or mmi.has_meta(&"floor_bush") or (mmi as MultiMeshInstance3D).multimesh == null \
+					or (mmi as MultiMeshInstance3D).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+				continue   # what casts a shadow is a rock or a log: it lies where it is, with its collision
+			var mi := mmi as MultiMeshInstance3D
+			var box := mi.global_transform * mi.get_aabb()
+			var over := Rect2(box.position.x, box.position.z, box.size.x, box.size.z).grow(reach)
+			var near := spots.filter(func(s: Vector2) -> bool: return over.has_point(s))
+			if near.is_empty():
+				continue
+			for i in mi.multimesh.instance_count:
+				var xf := mi.multimesh.get_instance_transform(i)
+				var p := mi.global_transform * xf.origin
+				var close := false
+				for s: Vector2 in near:
+					if absf(p.x - s.x) < reach and absf(p.z - s.y) < reach:
+						close = true
+						break
+				if not close:
+					continue
+				if GroundDig.in_hole(p.x, p.z, 1.15):
+					xf.basis = Basis.from_scale(Vector3.ZERO)
+				xf.origin.y += float(moved.call(p.x, p.z))
+				mi.multimesh.set_instance_transform(i, xf)
+
+
+## People have been about here for a while: the undergrowth is trodden down until this ground is planted afresh.
+func tread(at: Vector3, r: float) -> void:
+	for chunk in get_children():
+		if chunk.has_meta(&"floor_bushes"):
+			_suppress_floor_bushes(chunk, Transform3D(Basis(), at), Vector2(r, r), -1.0e8, 1.0e8)
 
 
 func _on_pad(xform: Transform3D, half: Vector2, p: Vector3, min_y: float, max_y: float) -> bool:

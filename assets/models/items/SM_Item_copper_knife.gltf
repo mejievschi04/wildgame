@@ -1,0 +1,171 @@
+{
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "SM_Item_copper_knife",
+   "mesh": 0
+  }
+ ],
+ "materials": [
+  {
+   "name": "M_Item_copper_knife",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0,
+    "baseColorFactor": [
+     0.86,
+     0.74,
+     0.66,
+     1.0
+    ],
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   },
+   "normalTexture": {
+    "index": 1
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "name": "T_Item_copper_knife_color",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_copper_knife_color.jpg"
+  },
+  {
+   "name": "T_Item_copper_knife_normal",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_copper_knife_normal.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "T_Item_copper_knife_rm",
+   "uri": "textures/T_Item_copper_knife_rm.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SM_Item_copper_knife",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 149360,
+   "uri": "SM_Item_copper_knife.bin"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2980,
+   "type": "VEC3",
+   "min": [
+    -0.02628464251756668,
+    -0.05400000140070915,
+    -0.016698075458407402
+   ],
+   "max": [
+    0.019408151507377625,
+    0.2160000056028366,
+    0.017198896035552025
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2980,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2980,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 13500,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 35760,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 35760,
+   "byteLength": 35760,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 71520,
+   "byteLength": 23840,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 95360,
+   "byteLength": 54000,
+   "target": 34963
+  }
+ ],
+ "asset": {
+  "version": "2.0",
+  "generator": "WILDBOUND rig_tripo_people.py",
+  "extras": {
+   "bin": "5b6d7c45ace8905d41e07fa4c25f0e7c"
+  }
+ }
+}

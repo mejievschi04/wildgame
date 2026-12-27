@@ -1,1 +1,153 @@
-{"asset":{"generator":"UnityGLTF","version":"2.0"},"extensionsUsed":["KHR_texture_transform"],"scene":0,"scenes":[{"nodes":[0],"name":"fish"}],"accessors":[{"bufferView":0,"componentType":5126,"count":593,"type":"VEC3","max":[0.10242915153503418,0.1063263788819313,0.032642249017953873],"min":[-0.10242915153503418,0.0,-0.032642249017953873]},{"bufferView":1,"componentType":5126,"count":593,"type":"VEC3","max":[1.0,0.84344738721847534,0.99850547313690186],"min":[-1.0,-0.84149956703186035,-0.99918943643569946]},{"bufferView":2,"componentType":5126,"count":593,"type":"VEC4","max":[1.0,0.29257315397262573,1.0,1.0],"min":[-1.0,-0.29257318377494812,-1.0,-1.0]},{"bufferView":3,"componentType":5126,"count":593,"type":"VEC2","max":[0.46875,0.866391658782959],"min":[0.21875,0.52499997615814209]},{"bufferView":4,"componentType":5123,"count":699,"type":"SCALAR","max":[592.0],"min":[0.0]}],"buffers":[{"uri":"SM_Item_fish_cooked.bin","byteLength":29864}],"bufferViews":[{"buffer":0,"byteLength":7116,"byteStride":12,"target":34962},{"buffer":0,"byteOffset":7116,"byteLength":7116,"byteStride":12,"target":34962},{"buffer":0,"byteOffset":14232,"byteLength":9488,"target":34962},{"buffer":0,"byteOffset":23720,"byteLength":4744,"target":34962},{"buffer":0,"byteOffset":28464,"byteLength":1400,"target":34963}],"images":[{"uri":"Textures/colormap.png","name":"colormap"}],"materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0,"extensions":{"KHR_texture_transform":{"texCoord":0}}},"baseColorFactor":[0.72,0.42,0.26,1],"metallicFactor":0.0},"doubleSided":true,"name":"colormap"}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TANGENT":2,"TEXCOORD_0":3},"indices":4,"material":0}],"name":"fish"}],"nodes":[{"mesh":0,"name":"fish_cooked","rotation":[0,1,0,0],"scale":[2,2,2],"translation":[0,-0.10633,0]}],"samplers":[{"magFilter":9728,"minFilter":9984}],"textures":[{"sampler":0,"source":0,"name":"colormap"}]}
+{
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "SM_Item_fish_cooked",
+   "mesh": 0
+  }
+ ],
+ "materials": [
+  {
+   "name": "M_Item_fish_cooked",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.85
+   },
+   "normalTexture": {
+    "index": 1
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "name": "T_Item_set_meat_color",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_set_meat_color.jpg"
+  },
+  {
+   "name": "T_Item_set_meat_normal",
+   "mimeType": "image/jpeg",
+   "uri": "textures/T_Item_set_meat_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SM_Item_fish_cooked",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 52432,
+   "uri": "SM_Item_fish_cooked.bin"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1076,
+   "type": "VEC3",
+   "min": [
+    -0.1899999976158142,
+    0.0,
+    -0.05584849789738655
+   ],
+   "max": [
+    0.1899999976158142,
+    0.039274491369724274,
+    0.05584849789738655
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1076,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1076,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 4500,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 12912,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 12912,
+   "byteLength": 12912,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 25824,
+   "byteLength": 8608,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 34432,
+   "byteLength": 18000,
+   "target": 34963
+  }
+ ],
+ "asset": {
+  "version": "2.0",
+  "generator": "WILDBOUND rig_tripo_people.py",
+  "extras": {
+   "bin": "883946a47f1194a3e82fdab5fcc657ea"
+  }
+ }
+}
